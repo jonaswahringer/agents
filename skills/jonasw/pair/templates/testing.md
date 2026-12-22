@@ -1,12 +1,11 @@
 # Testing
 
-For test strategy: deciding what to test, at which level, and how much is enough for a project or feature. The Work side is a strategy, often with the first tests that prove it; the Learn side is whatever the goal asks for, from choosing behaviours to the tooling that runs them. Ask which at Start.
+For test strategy: deciding what to test, at which level, and how much is enough for a project or feature. The Work side is a strategy, often with the first tests that prove it; in Work and Learn, the Learn side is whatever the goal asks for, from choosing behaviours to the tooling that runs them.
 
 ## Start questions
 
 - What would hurt most if it broke, and who would notice first?
 - What runs today: which tests, how long, how flaky, and what do they catch?
-- Is Learn about what to test and why, the tooling, or both?
 - What is the budget: run time in CI, and time to write and keep the tests?
 
 ## Taste calls
@@ -18,7 +17,7 @@ For test strategy: deciding what to test, at which level, and how much is enough
 
 ## Lessons
 
-Concepts that usually carry a lesson here:
+In Work and Learn, ask whether Learn is about what to test and why, the tooling, or both. Concepts that usually carry a lesson here:
 
 - Test behaviour, not implementation: a test that breaks on a refactor proves nothing about the product.
 - The levels: unit, integration, end-to-end, and what each one can and cannot catch, at what cost.

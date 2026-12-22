@@ -6,7 +6,6 @@ For implementing code: a feature, a fix, or a refactor. The Work side is a worki
 
 - What should change for whom, and how will we know it works?
 - Which data shape sits at the centre of the change?
-- Which part of the code is new to me?
 - Is there a test I can run now, and does it pass?
 
 ## Each chunk
@@ -22,7 +21,7 @@ Product behaviour, naming, API shape, error wording, defaults, and scope. They h
 
 ## Lessons
 
-Concepts that usually carry a lesson here:
+In Work and Learn, also ask which part of the code is new to me. Concepts that usually carry a lesson here:
 
 - Data shape and illegal states: making a wrong state impossible to write.
 - Boundaries: where input is validated, where errors are handled, which module owns what.
