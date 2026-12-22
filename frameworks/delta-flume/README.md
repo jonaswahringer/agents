@@ -264,7 +264,13 @@ The agent never names its branch and never publishes on its own:
 
 The denials are a rules file for Claude Code, `.claude/settings.local.json` in the worktree. Its rules hold in every permission mode. The list is in [src/internal/claudecode/rules.go](src/internal/claudecode/rules.go).
 
-One-time setup: in T3 Code, add a project script with the command `flume prepare` that runs when a worktree is created, and make the agent wait for it instead of running it in the background. On a branch that is not a unit's, the script does nothing.
+One-time setup, for each project: in T3 Code, add a project script that runs when a worktree is created, and make the agent wait for it (`async: false`):
+
+```sh
+case "$(git branch --show-current)" in vessel/*) flume prepare ;; esac
+```
+
+If the script fails, T3 Code does not start the agent, so no agent runs without its rules. The check on the branch keeps your own worktrees out of it: they start even when flume is not installed or its server is down.
 
 This stops mistakes, not an agent that works around it. The agent runs as you, so it can reach git and your GitHub login by other spellings. A separate GitHub identity that may only push to `vessel/` branches would close that.
 
