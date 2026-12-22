@@ -1,6 +1,6 @@
 # Testing
 
-For test strategy: deciding what to test, at which level, and how much is enough for a project or feature. The Work side is a strategy, often with the first tests that prove it; in Work and Learn, the Learn side is whatever the goal asks for, from choosing behaviours to the tooling that runs them.
+For test strategy: deciding what to test, at which level, and how much is enough for a project or feature. The Work side is a strategy, often with the first tests that prove it; the Learn side is whatever the goal asks for, from choosing behaviours to the tooling that runs them.
 
 ## Start questions
 
@@ -17,7 +17,7 @@ For test strategy: deciding what to test, at which level, and how much is enough
 
 ## Lessons
 
-In Work and Learn, ask whether Learn is about what to test and why, the tooling, or both. Concepts that usually carry a lesson here:
+Concepts that usually carry a lesson here:
 
 - Test behaviour, not implementation: a test that breaks on a refactor proves nothing about the product.
 - The levels: unit, integration, end-to-end, and what each one can and cannot catch, at what cost.

@@ -21,7 +21,7 @@ Product behaviour, naming, API shape, error wording, defaults, and scope. They h
 
 ## Lessons
 
-In Work and Learn, also ask which part of the code is new to me. Concepts that usually carry a lesson here:
+Concepts that usually carry a lesson here:
 
 - Data shape and illegal states: making a wrong state impossible to write.
 - Boundaries: where input is validated, where errors are handled, which module owns what.
