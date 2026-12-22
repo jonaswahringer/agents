@@ -151,7 +151,7 @@ Both land in Go's bin folder, `~/go/bin` by default, which has to be on `PATH`.
 | `flume serve [project]...` | The server. It holds the queue, decides which node starts which unit, and answers the other commands. With project folders it is also a node, so one machine needs nothing else. |
 | `flume node <project>...` | Makes this machine a node of a server that runs on another machine. It starts the agents of the units the server gives it. |
 | `flume scan [dir]` | Lists the dependencies that have a security advisory, heaviest first. Each finding is one line of JSON with its key and weight. The key names the instance that keeps the project's dependencies: `dependencies`, or what `-instance` says. It runs [osv-scanner](https://google.github.io/osv-scanner/) 2.x, which must be installed and which reads advisories from OSV.dev. |
-| `flume submit` | The gateway's Accept. Reads units on stdin, one JSON object per line with a `key` and a `weight`, and prints a decision for each. |
+| `flume submit` | The gateway's Accept. Reads units on stdin, one JSON object per line with a `key` and, when its trigger weighed it, a `weight`. Prints a decision for each. A unit without a weight gets `none` and leaves the queue last. |
 | `flume queue` | Lists the units waiting to start, in start order: heaviest first, then longest waiting. `-all` lists every unit with its state, its node, its agent session and its pull request. |
 | `flume log` | Shows what was decided and done, and why, newest last. |
 | `flume branch <key>` | Prints the one branch a unit's agent may write to, for example `vessel/maintenance/dependencies/lodash`. |
@@ -214,8 +214,31 @@ What is not there yet:
 - **Scans on a schedule.** Run `flume scan <project> | flume submit` yourself, or from a timer of your own.
 - **A login.** The server asks nobody who they are. Keep it on this machine, or on a network only your machines are on. It warns when `-listen` opens it further.
 - **A service.** Nothing keeps `flume serve` and `flume node` running across a restart. Run them under launchd or systemd.
-- **A lease.** When a node goes away, the units it was working on stay with it.
-- **An alert.** A dead letter shows in the server's log and in `flume queue -all`.
+- **A check on the node itself.** When a node goes away, its running units go stuck after 20 minutes and become dead letters, even if their agents still work.
+- **Stopping an agent.** A dead letter does not stop its thread. The agent may keep working, but flume refuses what it publishes.
+- **Spend.** The watcher watches time only. It reads no token count, and there is no estimate to compare with.
+
+### The watcher and alerts
+
+The watcher runs on the server, by the server's clock. With each question, a node also says what it sees of the sessions it runs.
+
+| The watcher notices | What it does |
+|---|---|
+| a running session showed no sign of life for 20 minutes | the unit is stuck: a dead letter, and an alert |
+| a unit has run for 2 hours, its ceiling | a dead letter, and an alert |
+| a session waits for a human's answer | one alert. The unit is not called stuck while it waits. |
+| a node told to start a unit has not said what came of it for 20 minutes | a failed start |
+| a queued unit has waited a day since it was weighed | one level heavier, up to high |
+
+A dead letter frees its node's room. Every verdict and every alert is a line in `flume log`.
+
+A vessel instance names the channels its alerts go to, in the front matter of its file:
+
+```yaml
+alerts: github-issue
+```
+
+`github-issue` is the one channel there is today. It opens an issue in the project's repository with `gh`, so the server's machine needs a login that may open issues. An instance that names no channel only gets the server's log and `flume log`.
 
 ### Starting a unit
 

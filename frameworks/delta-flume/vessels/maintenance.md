@@ -81,7 +81,7 @@ The markdown guides the agent loop. Everything else is enforced outside the agen
 | Estimate | a script for dependency updates, an agent for the rest | d, s |
 | Agent loop | a T3 Code thread in a git worktree on the finding's branch, guided by this file, the instance file, the project's `.delta-flume/vessels/README.md` and its AGENTS.md. It publishes only through `flume push` and `flume pr` | s |
 | Verify | CI, then the project's runtime check, then a review agent | d, s |
-| Watcher | compares spend with the estimate; the job's time limit and a token cap enforce the ceiling | d |
+| Watcher | the flume server: a finding whose agent is silent for 20 minutes or runs for 2 hours goes to dead letters, and the instance's alert channels are told. Nothing compares spend with the estimate yet, so the ceiling is a fixed time | d |
 | Land | branch protection: a human approval is required | h |
 | Record | the PR | d |
 
