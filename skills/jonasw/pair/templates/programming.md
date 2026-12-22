@@ -6,7 +6,6 @@ For implementing code: a feature, a fix, or a refactor. The Work side is a worki
 
 - What should change for whom, and how will we know it works?
 - Which data shape sits at the centre of the change?
-- Which part of the code is new to me?
 - Is there a test I can run now, and does it pass?
 
 ## Each chunk
