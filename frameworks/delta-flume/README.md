@@ -1,13 +1,16 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="logo/logo-dark.svg">
-  <img src="logo/logo.svg" alt="delta-flume logo: a flower with eight petals" width="120">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="logo/logo-name-dark.svg">
+    <img src="logo/logo-name.svg" alt="delta-flume" width="360">
+  </picture>
+</p>
 
-# delta-flume (v0)
+<p align="center">
+  A framework for agent work that stays the same while tools change.<br>
+  v0 · <a href="https://github.com/jonaswahringer/delta-flume">Standalone repo</a>
+</p>
 
-**Standalone repo:** https://github.com/jonaswahringer/delta-flume
-
-A framework for agent work that stays the same while tools change. A **delta** fans one stream of triggers out to many vessels; a **flume** carries each unit to where the work happens. Each responsibility gets a **vessel**: a fixed shape that today's agents and tools fill.
+A **delta** fans one stream of triggers out to many vessels; a **flume** carries each unit to where the work happens. Each responsibility gets a **vessel**: a fixed shape that today's agents and tools fill.
 
 
 
