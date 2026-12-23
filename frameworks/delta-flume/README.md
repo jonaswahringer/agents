@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="logo/logo-dark.svg">
+  <img src="logo/logo.svg" alt="delta-flume logo: a flower with eight petals" width="120">
+</picture>
+
 # delta-flume (v0)
 
 **Standalone repo:** https://github.com/jonaswahringer/delta-flume
