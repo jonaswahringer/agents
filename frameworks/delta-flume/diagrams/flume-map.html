@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>delta-flume: the map of flume</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --c-fg: var(--foreground, #1c1c21);
+    --c-muted: var(--muted-foreground, #6e6e78);
+    --c-card: var(--card, #ffffff);
+    --c-border: var(--border, #dcdce2);
+    --c-soft: var(--secondary, #eeeef2);
+    --c-purpose: var(--info, #2f6fde);
+    --c-human: var(--destructive, #d64545);
+    --c-agent: var(--chart-4, #8b5cf6);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --c-fg: var(--foreground, #ececf1);
+      --c-muted: var(--muted-foreground, #9a9aa6);
+      --c-card: var(--card, #17171c);
+      --c-border: var(--border, #2e2e36);
+      --c-soft: var(--secondary, #24242c);
+    }
+  }
+  body { font-family: var(--font-sans, system-ui, sans-serif); color: var(--c-fg); margin: 0; }
+  .wrap { max-width: 1000px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+  h1 { font-size: 16px; margin: 0; font-weight: 650; }
+  .sub { color: var(--c-muted); font-size: 13px; margin: 3px 0 0; line-height: 1.45; }
+  code { font-family: var(--font-mono, ui-monospace, monospace); font-size: .92em; }
+  a { color: var(--c-purpose); }
+
+  .scroll { overflow-x: auto; }
+  svg { width: 100%; min-width: 720px; height: auto; display: block; }
+  svg text { font-family: var(--font-sans, system-ui, sans-serif); fill: var(--c-fg); }
+  .col { font-size: 13px; font-weight: 700; fill: var(--c-muted) !important; letter-spacing: .06em; }
+  .t { font-size: 15px; font-weight: 650; }
+  .s { font-size: 12.5px; fill: var(--c-muted) !important; }
+  .e { font-size: 12.5px; font-weight: 600; fill: var(--c-muted) !important; }
+  .m { font-family: var(--font-mono, ui-monospace, monospace) !important; font-size: 13px; font-weight: 600; }
+
+  .outside { fill: var(--c-card); stroke: var(--c-fg); stroke-width: 1.3; }
+  .group { fill: var(--c-card); stroke: var(--c-purpose); stroke-width: 2.2; }
+  .mech { fill: var(--c-soft); stroke: var(--c-muted); stroke-width: 1.3; }
+  .agent { fill: var(--c-soft); stroke: var(--c-agent); stroke-width: 2; }
+  .human { fill: var(--c-card); stroke: var(--c-human); stroke-width: 2; }
+  .edge { stroke: var(--c-muted); stroke-width: 1.5; fill: none; marker-end: url(#arr); }
+  .edge.hum { stroke: var(--c-human); marker-end: url(#arr-human); }
+  .n circle { fill: var(--c-purpose); }
+  .n.hum circle { fill: var(--c-human); }
+  .n text { font-size: 11.5px; font-weight: 800; fill: #fff !important; text-anchor: middle; }
+
+  ol { margin: 0; padding: 0; list-style: none; counter-reset: step; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 28px; font-size: 13.5px; line-height: 1.45; }
+  li { counter-increment: step; display: grid; grid-template-columns: 20px 1fr; gap: 10px; }
+  li::before { content: counter(step); display: grid; place-items: center; width: 19px; height: 19px; border-radius: 50%; background: var(--c-purpose); color: #fff; font-size: 11.5px; font-weight: 800; }
+  li.hum::before { background: var(--c-human); }
+  @media (max-width: 640px) { ol { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div>
+    <h1>delta-flume: the map of flume</h1>
+    <p class="sub">Follow the numbers for a unit's normal path. This is the design for the next version. What v0.1 does today is in <a href="flume.html">flume.html</a>.</p>
+  </div>
+
+  <div class="scroll">
+    <svg viewBox="0 0 1010 556" role="img" aria-label="A trigger hands a unit to the server's queue. A node starts an agent for it in a sandbox. The agent reports how its run ended through flume, which pushes the unit's branch to GitHub and tells the server. The server sends a push message when it is a human's turn. The human merges or closes the pull request, answers the agent, or retries a failed unit.">
+      <defs>
+        <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--c-muted)"/></marker>
+        <marker id="arr-human" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--c-human)"/></marker>
+      </defs>
+
+      <text class="col" x="300" y="24">SERVER</text>
+      <text class="col" x="690" y="24">NODE, ONE PER MACHINE</text>
+
+      <!-- boxes -->
+      <rect class="outside" x="10" y="80" width="150" height="64" rx="8"/>
+      <text class="t" x="22" y="107">Trigger</text>
+      <text class="s" x="22" y="127">a scan, or a human</text>
+
+      <rect class="group" x="300" y="40" width="250" height="260" rx="12"/>
+      <rect class="mech" x="318" y="80" width="214" height="64" rx="8"/>
+      <text class="t" x="330" y="107">Queue</text>
+      <text class="s" x="330" y="127">every unit and its status</text>
+      <rect class="mech" x="318" y="216" width="214" height="64" rx="8"/>
+      <text class="t" x="330" y="243">Watcher</text>
+      <text class="s" x="330" y="263">silence, time, merged PRs</text>
+
+      <rect class="group" x="690" y="40" width="290" height="320" rx="12"/>
+      <rect class="mech" x="708" y="80" width="254" height="64" rx="8"/>
+      <text class="t" x="720" y="107">Starts and stops agents</text>
+      <text class="s" x="720" y="127">through the agent provider</text>
+      <rect class="agent" x="708" y="190" width="254" height="56" rx="8"/>
+      <text class="t" x="720" y="214">Agent</text>
+      <text class="s" x="720" y="233">in a sandbox</text>
+      <rect class="mech" x="708" y="288" width="254" height="56" rx="8"/>
+      <text class="m" x="720" y="312">flume pr · ask · done</text>
+      <text class="s" x="720" y="331">the agent's only way out</text>
+
+      <rect class="human" x="10" y="420" width="150" height="56" rx="8"/>
+      <text class="t" x="22" y="444">Human</text>
+      <text class="s" x="22" y="463">decides</text>
+      <rect class="outside" x="318" y="420" width="214" height="56" rx="8"/>
+      <text class="t" x="330" y="444">Push service</text>
+      <text class="s" x="330" y="463">private, reaches the phone</text>
+      <rect class="outside" x="708" y="420" width="254" height="56" rx="8"/>
+      <text class="t" x="720" y="444">GitHub</text>
+      <text class="s" x="720" y="463">the unit's branch and pull request</text>
+
+      <!-- 1 -->
+      <path class="edge" d="M160,112 H316"/>
+      <g class="n"><circle cx="230" cy="112" r="9.5"/><text x="230" y="116">1</text></g>
+      <text class="e" x="230" y="95" text-anchor="middle">key, message,</text>
+      <text class="e" x="230" y="137" text-anchor="middle">priority</text>
+      <!-- 2 -->
+      <path class="edge" d="M532,112 H706"/>
+      <g class="n"><circle cx="624" cy="112" r="9.5"/><text x="624" y="116">2</text></g>
+      <text class="e" x="624" y="95" text-anchor="middle">the unit and</text>
+      <text class="e" x="624" y="137" text-anchor="middle">its template</text>
+      <!-- 3 -->
+      <path class="edge" d="M835,144 V188"/>
+      <g class="n"><circle cx="835" cy="164" r="9.5"/><text x="835" y="168">3</text></g>
+      <text class="e" x="852" y="168">the whole task</text>
+      <!-- 4 -->
+      <path class="edge" d="M835,246 V286"/>
+      <g class="n"><circle cx="835" cy="264" r="9.5"/><text x="835" y="268">4</text></g>
+      <text class="e" x="852" y="268">how the run ended</text>
+      <!-- 5 -->
+      <path class="edge" d="M835,344 V418"/>
+      <g class="n"><circle cx="835" cy="390" r="9.5"/><text x="835" y="394">5</text></g>
+      <text class="e" x="852" y="394">its own branch only</text>
+      <path class="edge" d="M708,316 H568 V130 H534"/>
+      <g class="n"><circle cx="624" cy="316" r="9.5"/><text x="624" y="320">5</text></g>
+      <text class="e" x="624" y="299" text-anchor="middle">new status</text>
+      <!-- 6 -->
+      <path class="edge" d="M318,130 H280 V436 H316"/>
+      <g class="n"><circle cx="280" cy="360" r="9.5"/><text x="280" y="364">6</text></g>
+      <text class="e" x="297" y="364">a human's turn</text>
+      <path class="edge" d="M318,462 H162"/>
+      <text class="e" x="230" y="455" text-anchor="middle">push</text>
+      <!-- 7 -->
+      <path class="edge hum" d="M120,476 V508 H835 V478"/>
+      <g class="n hum"><circle cx="425" cy="508" r="9.5"/><text x="425" y="512">7</text></g>
+      <text class="e" x="442" y="501">merges or closes</text>
+
+      <!-- detours -->
+      <path class="edge" d="M425,216 V146"/>
+      <text class="e" x="433" y="185">failed, landed,</text>
+      <text class="e" x="433" y="201">closed</text>
+      <path class="edge hum" d="M85,420 V180 H360 V146"/>
+      <text class="e" x="93" y="300">retries a</text>
+      <text class="e" x="93" y="316">failed unit</text>
+      <path class="edge hum" d="M50,476 V540 H998 V218 H964"/>
+      <text class="e" x="425" y="534">answers the agent's question</text>
+    </svg>
+  </div>
+
+  <ol>
+    <li><span>A <b>trigger</b> submits a unit. The same key with the same message is dropped.</span></li>
+    <li><span>The <b>server</b> gives the next unit to a <b>node</b> that can run it: highest priority first, then longest waiting.</span></li>
+    <li><span>The node starts an <b>agent</b> with the vessel template, the project's instance file, the message and its time.</span></li>
+    <li><span>The agent always says how its run ended: a pull request, a question, or nothing to do.</span></li>
+    <li><span><code>flume</code> checks who owns the branch, pushes only that one, and tells the server the unit's new status.</span></li>
+    <li><span>When a unit waits for a human, the server sends one push message.</span></li>
+    <li class="hum"><span>The <b>human</b> merges or closes the pull request. The agent never does.</span></li>
+  </ol>
+</div>
+</body>
+</html>

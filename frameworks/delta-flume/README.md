@@ -184,7 +184,7 @@ Accept decides by the unit's key and its content:
 
 ### The server and its nodes
 
-flume always runs as one server with nodes, also on a single machine. It is drawn in [diagrams/flume.html](diagrams/flume.html), and [src/README.md](src/README.md) outlines the code. The server is the only program that touches the units. A node is a machine that has project folders and an agent provider; it starts agents and nothing else.
+flume always runs as one server with nodes, also on a single machine. It is drawn in [diagrams/flume.html](diagrams/flume.html); the design for the next version is one map in [diagrams/flume-map.html](diagrams/flume-map.html). [src/README.md](src/README.md) outlines the code. The server is the only program that touches the units. A node is a machine that has project folders and an agent provider; it starts agents and nothing else.
 
 A node asks the server what it should be working on. The answer is the whole picture: every unit the node should start, and every unit it started that is still running. An answer that gets lost therefore changes nothing, because the next one says the same. The server holds the question open and answers the moment something changes, so a unit starts within a second of being accepted and nothing runs on a timer.
 
@@ -294,6 +294,7 @@ At the limit flume asks the program to stop, kills it 3 seconds later if it has 
 | [diagrams/overview.html](diagrams/overview.html) | The big picture, with many triggers and several vessels. |
 | [diagrams/blueprint.html](diagrams/blueprint.html) | The inside of one vessel. |
 | [diagrams/flume.html](diagrams/flume.html) | How `flume` runs: the server and its nodes, a unit's life, and what is decided and not built yet. |
+| [diagrams/flume-map.html](diagrams/flume-map.html) | The next version of `flume` on one map: a unit's path from trigger to merge, step by step. |
 | [diagrams/why-vessels.html](diagrams/why-vessels.html) | One slide on why vessels beat role-based agents. |
 | [diagrams/vs-factory.html](diagrams/vs-factory.html) | One slide comparing delta-flume with a typical software factory. |
 | [vessels/](vessels/) | Vessel types, one file each. |
