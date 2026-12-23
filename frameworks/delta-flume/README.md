@@ -1,8 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="logo/logo-name-dark.svg">
-    <img src="logo/logo-name.svg" alt="delta-flume" width="360">
-  </picture>
+  <img src="logo/banner.svg" alt="delta-flume" width="560">
 </p>
 
 <p align="center">
