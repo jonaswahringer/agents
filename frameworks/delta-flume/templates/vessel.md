@@ -1,4 +1,11 @@
+---
+outputs:
+  <kind>: needs_decision
+---
+
 # <Name> vessel
+
+<!-- Copy to vessels/<type>@1.md. The agent gets this file with every unit, so write only what it or the trigger needs. Small wording fixes go into the same file. When the rules change, copy it to the next version, such as <type>@2.md, so instances move over one at a time. -->
 
 ## Purpose
 
@@ -8,44 +15,25 @@
 
 ### Unit
 
-<!-- What is one piece of work here, and what is its idempotency key? -->
+<!-- What is one piece of work? What is its key, and what does its message say? The same key with the same message is dropped; a new message goes to the same agent. -->
 
-### Triggers
+### Priority
 
-<!-- Which typed triggers does it accept? Loose ones only reach it after triage and a human route. -->
+<!-- Fill in only the last column. All vessels share one queue, so the levels mean the same in each. When something has a deadline, its trigger fires when it is time to act. -->
 
-### Weight
+What does it cost if this waits? The trigger decides by this table:
 
-<!-- How does a unit get its weight (low, normal, high, critical), and who or what sets it? -->
-
-### Gateway
-
-<!-- Accept: when does it decline a unit (duplicate without new input, superseded, incomplete)? Start: when does a unit wait (overloaded, paused)? Estimate: see Retry budget. -->
+| Priority | If it waits | Here, for example |
+|---|---|---|
+| critical | it costs more every hour | |
+| high | it costs something within days, or someone is stuck | |
+| normal | someone wants it, but it can wait | |
+| low | nobody would notice for a month | |
 
 ### Verify
 
-<!-- Which checks run in the agent loop, cheapest first: static analysis and tests, runtime verification, review agent? -->
-
-### Retry budget
-
-<!-- How is a unit's size estimated (a deterministic number, or an agent)? What multiple of the estimate is the hard ceiling? -->
-
-### Land
-
-<!-- Which work classes may land without a human? Only reversible ones qualify. -->
+<!-- Which checks does the agent run before a human looks, cheapest first: static analysis and tests, a runtime check, a review agent? -->
 
 ### Output
 
-<!-- What does it produce? -->
-
-### Record
-
-<!-- Where does it leave source, reasoning and decision for each unit? A PR, git history, an issue, a log? -->
-
-### Done
-
-<!-- When is a unit finished? -->
-
-## Mechanism
-
-<!-- Which agents and tools do the work today? List them as replaceable. -->
+<!-- What does the vessel produce, when, and what must each output tell its reader? List every kind under outputs at the top too. needs_decision: the unit waits until a human accepts it or turns it down. not_needed: it is only there to be read, or is easy to undo. -->
