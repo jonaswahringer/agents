@@ -135,6 +135,32 @@ The instance's `vessel` field names a type in [vessels/](vessels/) and matches i
 
 To set up a vessel in a project, follow [new-instance.md](new-instance.md).
 
+## The flume program
+
+`flume` will run the fixed parts of a vessel: queue the units, start their agents, watch them, and tell a human when it is their turn. **It is not usable yet.** [src/](src/) has the unit and its database so far.
+
+These are all the statuses a unit can have, and everything that changes one:
+
+```mermaid
+stateDiagram-v2
+  [*] --> queued: a first message arrives
+  queued --> running: a node starts the agent
+  queued --> failed: the start keeps failing
+  running --> in_review: the agent finishes, its PR is open
+  running --> input_required: the agent asks a human
+  running --> closed: the agent finds nothing to do
+  running --> failed: the agent is silent or over its limit
+  running --> queued: the run ends, a newer message waits
+  input_required --> running: a human answers
+  input_required --> queued: a new message arrives
+  in_review --> landed: a human merges
+  in_review --> closed: a human closes the PR
+  in_review --> queued: a new message arrives
+  failed --> queued: a human retries, or a new message arrives
+  landed --> queued: a new message arrives
+  closed --> queued: a new message arrives
+```
+
 ## Files
 
 | Path | What it is |
@@ -148,6 +174,7 @@ To set up a vessel in a project, follow [new-instance.md](new-instance.md).
 | [new-instance.md](new-instance.md) | Steps to set up a vessel instance in a project. |
 | [templates/instance.md](templates/instance.md) | Template for one vessel instance in a project. new-instance.md fills it. |
 | [templates/vessels-readme.md](templates/vessels-readme.md) | Template for a project's `.delta-flume/vessels/README.md`. |
+| [src/](src/) | The code of the `flume` program, in Go. |
 | [LICENSE](LICENSE) | MIT. |
 
 ## Open
