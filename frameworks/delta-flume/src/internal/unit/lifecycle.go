@@ -1,0 +1,199 @@
+package unit
+
+import (
+	"fmt"
+	"slices"
+	"time"
+)
+
+// The methods here are the arrows of the unit's statechart, and the only way
+// a unit changes its status. Each one refuses a unit that is not in the
+// status its arrow starts from, and then changes nothing.
+
+// New is the unit for the first message of a key.
+func New(s Submission, now time.Time) Unit {
+	u := Unit{Submission: s, Unread: true}
+	u.enqueue(now)
+	return u
+}
+
+// Receive takes another submission for the unit's key. It reports false and
+// changes nothing when the message is the one the unit already has. While an
+// agent runs, a new message waits until the run ends.
+func (u *Unit) Receive(s Submission, now time.Time) (bool, error) {
+	if s.Key != u.Key {
+		return false, fmt.Errorf("%s: got a submission for %s", u.Key, s.Key)
+	}
+	if s.Message == u.Message {
+		return false, nil
+	}
+	u.Submission, u.Unread, u.UpdatedAt = s, true, now
+	switch u.Status {
+	case Queued, Running: // a unit that already waits keeps its place
+	case Landed, Closed:
+		u.Outputs = nil
+		u.enqueue(now)
+	default:
+		u.enqueue(now)
+	}
+	return true, nil
+}
+
+// Start: a node started the unit's agent.
+func (u *Unit) Start(node string, vesselVersion int, now time.Time) error {
+	if err := u.must("start", Queued); err != nil {
+		return err
+	}
+	u.RoutedTo, u.VesselVersion = node, vesselVersion
+	u.Unread, u.StartedAt = false, now
+	u.set(Running, now)
+	return nil
+}
+
+// Fail: its agent would not start, went silent, or went over its limit.
+func (u *Unit) Fail(now time.Time) error {
+	if err := u.must("fail", Queued, Running); err != nil {
+		return err
+	}
+	if u.Status == Queued {
+		u.set(Failed, now)
+		return nil
+	}
+	u.endRun(Failed, now)
+	return nil
+}
+
+// HandIn: the agent produced an output, and goes on. The vessel type says
+// whether a human has to decide on it. An output with the same URL as an
+// earlier one is a new version of it, which needs a new decision.
+func (u *Unit) HandIn(kind, url string, needsDecision bool, now time.Time) error {
+	if err := u.must("hand in an output of", Running); err != nil {
+		return err
+	}
+	if kind == "" || url == "" {
+		return fmt.Errorf("%s: an output needs a kind and a URL, got %q and %q", u.Key, kind, url)
+	}
+	o := Output{Kind: kind, URL: url, Decision: NotNeeded}
+	if needsDecision {
+		o.Decision = Waiting
+	}
+	if i := u.output(url); i >= 0 {
+		u.setOutput(i, o)
+	} else {
+		u.Outputs = append(slices.Clone(u.Outputs), o)
+	}
+	u.UpdatedAt = now
+	return nil
+}
+
+// Ask: the agent stopped because it needs an answer from a human.
+func (u *Unit) Ask(now time.Time) error {
+	if err := u.must("ask", Running); err != nil {
+		return err
+	}
+	u.endRun(InputRequired, now)
+	return nil
+}
+
+// Answer: a human answered, and the same agent goes on.
+func (u *Unit) Answer(now time.Time) error {
+	if err := u.must("answer", InputRequired); err != nil {
+		return err
+	}
+	u.StartedAt = now
+	u.set(Running, now)
+	return nil
+}
+
+// Done: the agent is finished. What it handed in decides where the unit goes.
+func (u *Unit) Done(now time.Time) error {
+	if err := u.must("end", Running); err != nil {
+		return err
+	}
+	u.endRun(u.outcome(), now)
+	return nil
+}
+
+// Retry: a human wants the same message tried again.
+func (u *Unit) Retry(now time.Time) error {
+	if err := u.must("retry", Failed); err != nil {
+		return err
+	}
+	u.enqueue(now)
+	return nil
+}
+
+// Accept: a human accepted the output at url, such as by merging it.
+func (u *Unit) Accept(url string, now time.Time) error { return u.decide(url, Accepted, now) }
+
+// TurnDown: a human turned down the output at url, such as by closing it.
+func (u *Unit) TurnDown(url string, now time.Time) error { return u.decide(url, TurnedDown, now) }
+
+// decide records a human's decision on an output. It moves only a unit in
+// review: a queued, running, asking or failed one has more to do.
+func (u *Unit) decide(url string, d Decision, now time.Time) error {
+	i := u.output(url)
+	if i < 0 || u.Outputs[i].Decision != Waiting {
+		return fmt.Errorf("%s: no output at %q waits for a decision", u.Key, url)
+	}
+	o := u.Outputs[i]
+	o.Decision = d
+	u.setOutput(i, o)
+	u.UpdatedAt = now
+	if u.Status == InReview {
+		u.set(u.outcome(), now)
+	}
+	return nil
+}
+
+// outcome is where the outputs leave a unit whose agent is finished: in review
+// while one waits, landed when one was accepted or none needed a decision, and
+// closed otherwise.
+func (u *Unit) outcome() Status {
+	has := func(d Decision) bool {
+		return slices.ContainsFunc(u.Outputs, func(o Output) bool { return o.Decision == d })
+	}
+	switch {
+	case has(Waiting):
+		return InReview
+	case has(Accepted), has(NotNeeded) && !has(TurnedDown):
+		return Landed
+	}
+	return Closed
+}
+
+// endRun ends the agent's run. A message that arrived meanwhile queues the
+// unit again, however the run ended.
+func (u *Unit) endRun(next Status, now time.Time) {
+	if u.Unread {
+		u.enqueue(now)
+		return
+	}
+	u.set(next, now)
+}
+
+func (u *Unit) enqueue(now time.Time) {
+	u.QueuedAt = now
+	u.set(Queued, now)
+}
+
+func (u *Unit) set(s Status, now time.Time) { u.Status, u.UpdatedAt = s, now }
+
+// output is the index of the output at url, or -1.
+func (u *Unit) output(url string) int {
+	return slices.IndexFunc(u.Outputs, func(o Output) bool { return o.URL == url })
+}
+
+// setOutput changes a copy of Outputs, so a copy of the unit never changes
+// with it.
+func (u *Unit) setOutput(i int, o Output) {
+	u.Outputs = slices.Clone(u.Outputs)
+	u.Outputs[i] = o
+}
+
+func (u *Unit) must(do string, from ...Status) error {
+	if !slices.Contains(from, u.Status) {
+		return fmt.Errorf("%s: cannot %s a unit that is %s", u.Key, do, u.Status)
+	}
+	return nil
+}
