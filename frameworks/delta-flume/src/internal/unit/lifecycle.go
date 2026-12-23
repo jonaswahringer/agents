@@ -28,8 +28,12 @@ func (u *Unit) Receive(s Submission, now time.Time) (bool, error) {
 		return false, nil
 	}
 	u.Submission, u.Unread, u.UpdatedAt = s, true, now
-	// A unit that already waits keeps its place.
-	if u.Status != Running && u.Status != Queued {
+	switch u.Status {
+	case Queued, Running: // a unit that already waits keeps its place
+	case Landed, Closed:
+		u.Outputs = nil
+		u.enqueue(now)
+	default:
 		u.enqueue(now)
 	}
 	return true, nil
@@ -59,25 +63,26 @@ func (u *Unit) Fail(now time.Time) error {
 	return nil
 }
 
-// OpenPR: the agent finished, and its pull request at url is open. A later
-// run updates the same pull request.
-func (u *Unit) OpenPR(url string, now time.Time) error {
-	if err := u.must("open a pull request", Running); err != nil {
+// HandIn: the agent produced an output, and goes on. The vessel type says
+// whether a human has to decide on it. An output with the same URL as an
+// earlier one is a new version of it, which needs a new decision.
+func (u *Unit) HandIn(kind, url string, needsDecision bool, now time.Time) error {
+	if err := u.must("hand in an output of", Running); err != nil {
 		return err
 	}
-	if url == "" {
-		return fmt.Errorf("%s: the pull request has no URL", u.Key)
+	if kind == "" || url == "" {
+		return fmt.Errorf("%s: an output needs a kind and a URL, got %q and %q", u.Key, kind, url)
 	}
-	if pr := u.openPR(); pr >= 0 && u.Links[pr].URL != url {
-		return fmt.Errorf("%s: %s is still open, so %s cannot be a second one", u.Key, u.Links[pr].URL, url)
+	o := Output{Kind: kind, URL: url, Decision: NotNeeded}
+	if needsDecision {
+		o.Decision = Waiting
 	}
-	same := func(l Link) bool { return l.Kind == PullRequest && l.URL == url }
-	if i := slices.IndexFunc(u.Links, same); i >= 0 {
-		u.setPR(i, PROpen)
+	if i := u.output(url); i >= 0 {
+		u.setOutput(i, o)
 	} else {
-		u.Links = append(slices.Clone(u.Links), Link{Kind: PullRequest, URL: url, PR: PROpen})
+		u.Outputs = append(slices.Clone(u.Outputs), o)
 	}
-	u.endRun(InReview, now)
+	u.UpdatedAt = now
 	return nil
 }
 
@@ -100,17 +105,12 @@ func (u *Unit) Answer(now time.Time) error {
 	return nil
 }
 
-// Done: the agent found nothing to do. A pull request from an earlier run
-// still waits for its human.
+// Done: the agent is finished. What it handed in decides where the unit goes.
 func (u *Unit) Done(now time.Time) error {
 	if err := u.must("end", Running); err != nil {
 		return err
 	}
-	if u.openPR() >= 0 {
-		u.endRun(InReview, now)
-	} else {
-		u.endRun(Closed, now)
-	}
+	u.endRun(u.outcome(), now)
 	return nil
 }
 
@@ -123,25 +123,43 @@ func (u *Unit) Retry(now time.Time) error {
 	return nil
 }
 
-// Merge: a human merged the open pull request.
-func (u *Unit) Merge(now time.Time) error { return u.decide(PRMerged, Landed, now) }
+// Accept: a human accepted the output at url, such as by merging it.
+func (u *Unit) Accept(url string, now time.Time) error { return u.decide(url, Accepted, now) }
 
-// ClosePR: a human closed the open pull request without merging it.
-func (u *Unit) ClosePR(now time.Time) error { return u.decide(PRClosed, Closed, now) }
+// TurnDown: a human turned down the output at url, such as by closing it.
+func (u *Unit) TurnDown(url string, now time.Time) error { return u.decide(url, TurnedDown, now) }
 
-// decide records what became of the open pull request. Only a unit in review
-// ends with it: a queued, running, asking or failed one has more to do.
-func (u *Unit) decide(pr PRState, end Status, now time.Time) error {
-	i := u.openPR()
-	if i < 0 {
-		return fmt.Errorf("%s: there is no open pull request", u.Key)
+// decide records a human's decision on an output. It moves only a unit in
+// review: a queued, running, asking or failed one has more to do.
+func (u *Unit) decide(url string, d Decision, now time.Time) error {
+	i := u.output(url)
+	if i < 0 || u.Outputs[i].Decision != Waiting {
+		return fmt.Errorf("%s: no output at %q waits for a decision", u.Key, url)
 	}
-	u.setPR(i, pr)
+	o := u.Outputs[i]
+	o.Decision = d
+	u.setOutput(i, o)
 	u.UpdatedAt = now
 	if u.Status == InReview {
-		u.set(end, now)
+		u.set(u.outcome(), now)
 	}
 	return nil
+}
+
+// outcome is where the outputs leave a unit whose agent is finished: in review
+// while one waits, landed when one was accepted or none needed a decision, and
+// closed otherwise.
+func (u *Unit) outcome() Status {
+	has := func(d Decision) bool {
+		return slices.ContainsFunc(u.Outputs, func(o Output) bool { return o.Decision == d })
+	}
+	switch {
+	case has(Waiting):
+		return InReview
+	case has(Accepted), has(NotNeeded) && !has(TurnedDown):
+		return Landed
+	}
+	return Closed
 }
 
 // endRun ends the agent's run. A message that arrived meanwhile queues the
@@ -161,15 +179,16 @@ func (u *Unit) enqueue(now time.Time) {
 
 func (u *Unit) set(s Status, now time.Time) { u.Status, u.UpdatedAt = s, now }
 
-// openPR is the index of the open pull request in Links, or -1.
-func (u *Unit) openPR() int {
-	return slices.IndexFunc(u.Links, func(l Link) bool { return l.Kind == PullRequest && l.PR == PROpen })
+// output is the index of the output at url, or -1.
+func (u *Unit) output(url string) int {
+	return slices.IndexFunc(u.Outputs, func(o Output) bool { return o.URL == url })
 }
 
-// setPR changes a copy of Links, so a copy of the unit never changes with it.
-func (u *Unit) setPR(i int, pr PRState) {
-	u.Links = slices.Clone(u.Links)
-	u.Links[i].PR = pr
+// setOutput changes a copy of Outputs, so a copy of the unit never changes
+// with it.
+func (u *Unit) setOutput(i int, o Output) {
+	u.Outputs = slices.Clone(u.Outputs)
+	u.Outputs[i] = o
 }
 
 func (u *Unit) must(do string, from ...Status) error {

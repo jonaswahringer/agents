@@ -113,7 +113,10 @@ func TestUnitAndLogSurviveARestart(t *testing.T) {
 		}, at.Add(2*time.Minute))
 		return err
 	})
-	both("PR #7", func(u *unit.Unit) error { return u.OpenPR("https://example.com/pull/7", at.Add(3*time.Minute)) })
+	both("PR #7", func(u *unit.Unit) error {
+		return u.HandIn("pull_request", "https://example.com/pull/7", true, at.Add(3*time.Minute))
+	})
+	both("done", func(u *unit.Unit) error { return u.Done(at.Add(4 * time.Minute)) })
 	// A field nobody filled in here would hide that it is not stored.
 	for i, v := 0, reflect.ValueOf(want); i < v.NumField(); i++ {
 		if v.Field(i).IsZero() {
@@ -128,7 +131,7 @@ func TestUnitAndLogSurviveARestart(t *testing.T) {
 	if after := units(t, db); !reflect.DeepEqual(after, []unit.Unit{want}) {
 		t.Errorf("after a restart:\ngot  %+v\nwant %+v", after, want)
 	}
-	steps := []string{"queued: a first message", "running: on minj", "running: a newer message", "queued: PR #7"}
+	steps := []string{"queued: a first message", "running: on minj", "running: a newer message", "running: PR #7", "queued: done"}
 	if got := lines(t, db, vite.Key, 10); !slices.Equal(got, steps) {
 		t.Errorf("log after a restart:\ngot  %q\nwant %q", got, steps)
 	}
@@ -139,6 +142,44 @@ func TestUnitAndLogSurviveARestart(t *testing.T) {
 	for i, e := range entries {
 		if !e.At.Equal(at.Add(time.Duration(i)*time.Minute)) || e.Key != vite.Key {
 			t.Errorf("entry %d is for %s at %s", i, e.Key, e.At)
+		}
+	}
+}
+
+// TestTextIsNeverRunAsSQL puts SQL into every text a unit has. It must come
+// back as it went in, and leave the other unit alone.
+func TestTextIsNeverRunAsSQL(t *testing.T) {
+	db := open(t, filepath.Join(t.TempDir(), "flume.db"))
+	other := newUnit("vite", "a message")
+	add(t, db, other, "a first message")
+
+	for _, sql := range []string{
+		`'; DROP TABLE units; --`,
+		`"; DELETE FROM log; --`,
+		`' OR '1'='1`,
+		`x', 'x'); UPDATE units SET status = 'landed'; --`,
+		`? ?1 :key @key $key %s %d \' \\`,
+		"a zero byte \x00' and a new line\n--",
+	} {
+		// A key takes no such text, so everything else gets it.
+		u := newUnit("lodash", sql)
+		u.Status, u.RoutedTo, u.TriggerName, u.TriggeredBy = unit.Status(sql), sql, sql, sql
+		u.Outputs = []unit.Output{{Kind: sql, URL: sql, Decision: unit.Decision(sql)}}
+		move := func(old *unit.Unit) (*unit.Unit, string, error) { return &u, sql, nil }
+		if err := db.Change(t.Context(), u.Key, move); err != nil {
+			t.Fatalf("%q: %v", sql, err)
+		}
+		if got := units(t, db); !reflect.DeepEqual(got, []unit.Unit{u, other}) {
+			t.Errorf("%q: the units are now %+v", sql, got)
+		}
+		if got, err := db.Units(t.Context(), unit.Status(sql)); err != nil || !reflect.DeepEqual(got, []unit.Unit{u}) {
+			t.Errorf("%q as a status: got %+v, %v", sql, got, err)
+		}
+		if got, err := db.Log(t.Context(), unit.Key{Subject: sql}, 100); err != nil || len(got) != 0 {
+			t.Errorf("%q in a key: got %+v, %v", sql, got, err)
+		}
+		if got := lines(t, db, u.Key, 1); !slices.Equal(got, []string{sql + ": " + sql}) {
+			t.Errorf("%q in the log: got %q", sql, got)
 		}
 	}
 }

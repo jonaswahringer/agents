@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -15,17 +16,17 @@ var chart = []string{
 	"queued > failed: fail",
 	"running > failed: fail",
 	"running > input_required: ask",
-	"running > in_review: open PR",
-	"running > in_review: done", // an earlier run's PR is still open
-	"running > closed: done",
-	"running > queued: fail", // these four: a newer message waits
+	"running > in_review: done", // an output waits for a decision
+	"running > landed: done",    // there are outputs, and none waits
+	"running > closed: done",    // nothing came of it
+	"running > queued: fail",    // these three: a newer message waits
 	"running > queued: ask",
-	"running > queued: open PR",
 	"running > queued: done",
 	"input_required > running: answer",
 	"input_required > queued: message",
-	"in_review > landed: merge",
-	"in_review > closed: close PR",
+	"in_review > landed: accept",
+	"in_review > landed: turn down", // another output was accepted
+	"in_review > closed: turn down",
 	"in_review > queued: message",
 	"landed > queued: message",
 	"closed > queued: message",
@@ -69,14 +70,19 @@ func TestLifecycleMatchesTheChart(t *testing.T) {
 			}
 			return err
 		},
-		"fail":     func(s *state) error { return s.unit.Fail(at) },
-		"open PR":  func(s *state) error { return s.unit.OpenPR(fmt.Sprintf("pr/%d", s.read), at) },
-		"ask":      func(s *state) error { return s.unit.Ask(at) },
-		"answer":   func(s *state) error { return s.unit.Answer(at) },
-		"done":     func(s *state) error { return s.unit.Done(at) },
-		"retry":    func(s *state) error { return s.unit.Retry(at) },
-		"merge":    func(s *state) error { return s.unit.Merge(at) },
-		"close PR": func(s *state) error { return s.unit.ClosePR(at) },
+		"fail":                func(s *state) error { return s.unit.Fail(at) },
+		"hand in a PR":        func(s *state) error { return s.unit.HandIn("pull_request", "pr", true, at) },
+		"hand in a prototype": func(s *state) error { return s.unit.HandIn("prototype", "prototype", true, at) },
+		"hand in a report":    func(s *state) error { return s.unit.HandIn("report", "report", false, at) },
+		"ask":                 func(s *state) error { return s.unit.Ask(at) },
+		"answer":              func(s *state) error { return s.unit.Answer(at) },
+		"done":                func(s *state) error { return s.unit.Done(at) },
+		"retry":               func(s *state) error { return s.unit.Retry(at) },
+		// What follows the colon is not part of the arrow's name.
+		"accept: PR":           func(s *state) error { return s.unit.Accept("pr", at) },
+		"accept: prototype":    func(s *state) error { return s.unit.Accept("prototype", at) },
+		"turn down: PR":        func(s *state) error { return s.unit.TurnDown("pr", at) },
+		"turn down: prototype": func(s *state) error { return s.unit.TurnDown("prototype", at) },
 	}
 	id := func(s state) string {
 		text, err := json.Marshal(s.unit)
@@ -104,7 +110,8 @@ func TestLifecycleMatchesTheChart(t *testing.T) {
 				continue
 			}
 			if to.unit.Status != from.unit.Status {
-				arrows[fmt.Sprintf("%s > %s: %s", from.unit.Status, to.unit.Status, name)] = true
+				why, _, _ := strings.Cut(name, ":")
+				arrows[fmt.Sprintf("%s > %s: %s", from.unit.Status, to.unit.Status, why)] = true
 			}
 			if broken := brokenRule(to.unit, to.sent, to.read); broken != "" {
 				t.Errorf("%s after %s: %s", broken, name, id(to))
@@ -125,27 +132,75 @@ func TestLifecycleMatchesTheChart(t *testing.T) {
 
 // brokenRule names the first rule the unit breaks, if any.
 func brokenRule(u Unit, sent, read int) string {
-	open := 0
-	for _, l := range u.Links {
-		if l.PR == PROpen {
-			open++
-		}
+	has := func(d Decision) bool {
+		return slices.ContainsFunc(u.Outputs, func(o Output) bool { return o.Decision == d })
 	}
+	finished := u.Status == Landed || u.Status == Closed
 	switch {
-	case open > 1:
-		return "two open pull requests"
-	case u.Status == InReview && open == 0:
-		return "in review without an open pull request"
-	case (u.Status == Landed || u.Status == Closed) && open > 0:
-		return "finished with an open pull request"
-	case u.Status == Landed && !slices.ContainsFunc(u.Links, func(l Link) bool { return l.PR == PRMerged }):
-		return "landed without a merged pull request"
+	case u.Status == InReview && !has(Waiting):
+		return "in review, and no output waits for a decision"
+	case finished && has(Waiting):
+		return "finished, and an output still waits for a decision"
+	case u.Status == Landed && !has(Accepted) && !has(NotNeeded):
+		return "landed without an output that counts"
+	case u.Status == Closed && has(Accepted):
+		return "closed with an accepted output"
+	case u.Status == Closed && has(NotNeeded) && !has(TurnedDown):
+		return "closed with an output nobody turned down"
 	case u.Status != Running && u.Status != Queued && u.Status != Failed && read != sent:
 		return "stopped before an agent got the newest message"
 	case u.Unread != (read != sent):
 		return "unread is wrong"
 	}
 	return ""
+}
+
+// TestOutputs plays the runs that a vessel can end with.
+func TestOutputs(t *testing.T) {
+	pr := func(u *Unit) error { return u.HandIn("pull_request", "pr", true, at) }
+	page := func(u *Unit) error { return u.HandIn("prototype", "page", true, at) }
+	report := func(u *Unit) error { return u.HandIn("report", "report", false, at) }
+	accept := func(url string) func(*Unit) error { return func(u *Unit) error { return u.Accept(url, at) } }
+	turnDown := func(url string) func(*Unit) error { return func(u *Unit) error { return u.TurnDown(url, at) } }
+	done := func(u *Unit) error { return u.Done(at) }
+	again := func(u *Unit) error {
+		if _, err := u.Receive(submission("a newer version"), at); err != nil {
+			return err
+		}
+		return u.Start("mac", 1, at)
+	}
+	type steps = []func(*Unit) error
+
+	for name, tc := range map[string]struct {
+		steps   steps
+		want    Status
+		outputs int
+	}{
+		"nothing to do":                        {steps{done}, Closed, 0},
+		"only a report":                        {steps{report, done}, Landed, 1},
+		"a PR":                                 {steps{pr, done}, InReview, 1},
+		"a PR, merged":                         {steps{pr, done, accept("pr")}, Landed, 1},
+		"a PR, turned down":                    {steps{pr, done, turnDown("pr")}, Closed, 1},
+		"a PR and its report, turned down":     {steps{pr, report, done, turnDown("pr")}, Closed, 2},
+		"two to decide, one accepted":          {steps{pr, page, done, accept("pr")}, InReview, 2},
+		"two to decide, one of each":           {steps{pr, page, done, accept("pr"), turnDown("page")}, Landed, 2},
+		"the open PR is updated":               {steps{pr, done, again, pr, done}, InReview, 1},
+		"a merged PR, then nothing to do":      {steps{pr, done, accept("pr"), again, done}, Closed, 0},
+		"merged while a newer message is read": {steps{pr, done, again, accept("pr"), done}, Landed, 1},
+	} {
+		u := New(submission("lodash 4.17.20 is vulnerable"), at)
+		if err := u.Start("mac", 1, at); err != nil {
+			t.Fatal(err)
+		}
+		for i, step := range tc.steps {
+			if err := step(&u); err != nil {
+				t.Fatalf("%s: step %d: %v", name, i+1, err)
+			}
+		}
+		if u.Status != tc.want || len(u.Outputs) != tc.outputs {
+			t.Errorf("%s: got %s with %d outputs, want %s with %d", name, u.Status, len(u.Outputs), tc.want, tc.outputs)
+		}
+	}
 }
 
 func TestReceive(t *testing.T) {

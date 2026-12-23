@@ -32,7 +32,7 @@ CREATE TABLE units (
   unread         INTEGER NOT NULL,
   routed_to      TEXT NOT NULL,
   vessel_version INTEGER NOT NULL,
-  links          TEXT NOT NULL, -- JSON
+  outputs        TEXT NOT NULL, -- JSON
   trigger_name   TEXT NOT NULL,
   triggered_by   TEXT NOT NULL,
   triggered_at   INTEGER NOT NULL,
@@ -236,11 +236,11 @@ func newestLines(key unit.Key, limit int) (text string, args []any) {
 }
 
 // columns are a unit's columns, in the order that save and scanUnit use.
-const columns = "key, status, priority, unread, routed_to, vessel_version, links, trigger_name, triggered_by, triggered_at, queued_at, started_at, updated_at, message"
+const columns = "key, status, priority, unread, routed_to, vessel_version, outputs, trigger_name, triggered_by, triggered_at, queued_at, started_at, updated_at, message"
 
 // save writes a unit over the one with its key, and returns its id.
 func save(ctx context.Context, tx *sql.Tx, u *unit.Unit) (id int64, err error) {
-	links, err := json.Marshal(u.Links)
+	outputs, err := json.Marshal(u.Outputs)
 	if err != nil {
 		return 0, err
 	}
@@ -248,12 +248,12 @@ func save(ctx context.Context, tx *sql.Tx, u *unit.Unit) (id int64, err error) {
 		INSERT INTO units (`+columns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (key) DO UPDATE SET
 		  status = excluded.status, priority = excluded.priority, unread = excluded.unread,
-		  routed_to = excluded.routed_to, vessel_version = excluded.vessel_version, links = excluded.links,
+		  routed_to = excluded.routed_to, vessel_version = excluded.vessel_version, outputs = excluded.outputs,
 		  trigger_name = excluded.trigger_name, triggered_by = excluded.triggered_by, triggered_at = excluded.triggered_at,
 		  queued_at = excluded.queued_at, started_at = excluded.started_at, updated_at = excluded.updated_at,
 		  message = excluded.message
 		RETURNING id`,
-		u.Key.String(), string(u.Status), int(u.Priority), u.Unread, u.RoutedTo, u.VesselVersion, string(links),
+		u.Key.String(), string(u.Status), int(u.Priority), u.Unread, u.RoutedTo, u.VesselVersion, string(outputs),
 		u.TriggerName, u.TriggeredBy, millis(u.TriggeredAt),
 		millis(u.QueuedAt), millis(u.StartedAt), millis(u.UpdatedAt), u.Message,
 	).Scan(&id)
@@ -264,9 +264,9 @@ func save(ctx context.Context, tx *sql.Tx, u *unit.Unit) (id int64, err error) {
 type scanner interface{ Scan(...any) error }
 
 func scanUnit(row scanner) (u unit.Unit, err error) {
-	var key, links string
+	var key, outputs string
 	var triggered, queued, started, updated int64
-	if err := row.Scan(&key, &u.Status, &u.Priority, &u.Unread, &u.RoutedTo, &u.VesselVersion, &links,
+	if err := row.Scan(&key, &u.Status, &u.Priority, &u.Unread, &u.RoutedTo, &u.VesselVersion, &outputs,
 		&u.TriggerName, &u.TriggeredBy, &triggered, &queued, &started, &updated, &u.Message); err != nil {
 		return u, err
 	}
@@ -274,8 +274,8 @@ func scanUnit(row scanner) (u unit.Unit, err error) {
 	if u.Key, err = unit.ParseKey(key); err != nil {
 		return u, fmt.Errorf("stored unit: %w", err)
 	}
-	if err := json.Unmarshal([]byte(links), &u.Links); err != nil {
-		return u, fmt.Errorf("stored unit %s: links: %w", key, err)
+	if err := json.Unmarshal([]byte(outputs), &u.Outputs); err != nil {
+		return u, fmt.Errorf("stored unit %s: outputs: %w", key, err)
 	}
 	return u, nil
 }

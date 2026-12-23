@@ -101,15 +101,16 @@ stateDiagram-v2
   [*] --> queued: a first message arrives
   queued --> running: a node starts the agent
   queued --> failed: the start keeps failing
-  running --> in_review: the agent finishes, its PR is open
+  running --> in_review: the agent finishes, an output waits for a human
+  running --> landed: the agent finishes, no output needs a decision
   running --> input_required: the agent asks a human
-  running --> closed: the agent finds nothing to do
+  running --> closed: the agent finishes, nothing came of it
   running --> failed: the agent is silent or over its limit
   running --> queued: the run ends, a newer message waits
   input_required --> running: a human answers
   input_required --> queued: a new message arrives
-  in_review --> landed: a human merges
-  in_review --> closed: a human closes the PR
+  in_review --> landed: a human accepts, such as by merging
+  in_review --> closed: a human turns it down
   in_review --> queued: a new message arrives
   failed --> queued: a human retries, or a new message arrives
   landed --> queued: a new message arrives
