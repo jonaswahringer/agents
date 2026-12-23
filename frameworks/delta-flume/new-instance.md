@@ -6,7 +6,7 @@ Result: `<project>/.delta-flume/vessels/<type>/<instance>.md`, and an AGENTS.md 
 
 ## Before you start
 
-You need the project's path, the vessel type (`vessels/<type>.md` in this framework, not in the project) and the instance name: what the instance keeps, such as `dependencies` or `docs`.
+You need the project's path, the vessel type and version (`vessels/<type>@<version>.md` in this framework, not in the project) and the instance name: what the instance keeps, such as `dependencies` or `docs`.
 
 Stop if:
 
@@ -15,13 +15,13 @@ Stop if:
 
 ## 1. Read
 
-1. The type file. Its Policy and Mechanism say what the vessel needs from a project.
+1. The type file. Its Policy says what the vessel needs from a project.
 2. [templates/instance.md](templates/instance.md).
 3. The project's AGENTS.md, and every file that copies or links it, such as CLAUDE.md.
 4. The project's `.delta-flume/vessels/README.md` and the other instances of this type in `.delta-flume/vessels/<type>/`, if any. They show what is already covered.
 5. Whatever confirms AGENTS.md: the package manifest, Makefile, CI config.
 
-Done when you can name every command, check and secret the type's Mechanism needs.
+Done when you can name every command, check and secret the type's Policy needs.
 
 ## 2. Check the how
 
@@ -66,7 +66,7 @@ Ask in one round, with the user-input tool if there is one. Ask:
 | Here | What would go wrong in this project if the instance never ran? |
 | Scope | Where would a correct change still hurt, because the code is fragile, owned elsewhere, or about to be rewritten? |
 | Overrides | What would you reject even with every check green? |
-| Weight | Which part, if it broke, is critical rather than high? |
+| Allowance | How many minutes should one unit take? |
 | Runtime check | What do you do by hand to convince yourself a change works? |
 | Secrets | Which credential must never reach an agent, even if the work needs it? |
 | Status | Start active, or paused until you've seen a first unit? |
@@ -83,7 +83,7 @@ Done when every instance section and every finding has an answer.
 
 ## 5. Check
 
-- `vessel` names an existing type and matches the instance's folder, and `status` is `active` or `paused`.
+- `vessel` names an existing type and version and matches the instance's folder, `status` is `active` or `paused`, and `allowance_minutes` is a number.
 - The scope claims no subject that another instance of the same type covers.
 - `.delta-flume/vessels/README.md` lists the instance with its trigger and where it runs, and no placeholder is left.
 - Every command, script and path in AGENTS.md and `.delta-flume/vessels/README.md` exists.

@@ -35,7 +35,7 @@ Trigger ─► Queue ─► Agent: write ⇄ verify ─► Land (human) ─► O
 ```
 
 - **The agent works alone until Land.** It repeats writing and checking until no check finds anything. If only a human can decide something, it asks and waits.
-- **A human decides at Land:** merge, ask for changes, or close.
+- **A human decides at Land:** accept, such as by merging, ask for changes, or turn it down. An output that needs no decision, such as a report, skips Land.
 - **A watcher stops an agent** that goes silent or takes too long. The unit has failed, and a human can retry it.
 - **A unit has a key.** The same message for a key is dropped, and a new one goes to the same agent.
 
@@ -64,10 +64,10 @@ Every step is one of three kinds, and only a human's verdict is a decision:
 | Prototype (UI/UX) | prototype designs to try out UI and UX ideas | planned |
 | Implement (SWE) | turn an agreed change into working, verified code | planned |
 | Testing (SWE) | keep a project's tests up to date and compact, for example snapshot tests, and sharpen the suite over time | planned |
-| [Maintenance (SWE)](vessels/maintenance.md) | keep software secure, up to date and working | defined |
+| [Maintenance (SWE)](vessels/maintenance@1.md) | keep software secure, up to date and working | defined |
 | Meta | improve the overall process, the architecture, or specific vessels | planned |
 
-To add a vessel type, copy [templates/vessel.md](templates/vessel.md) to `vessels/<type>.md`.
+To add a vessel type, copy [templates/vessel.md](templates/vessel.md) to `vessels/<type>@1.md`. The number is its version: when the rules change, the type gets a new file, and each instance moves to it when a human says so.
 
 ## In a project
 
