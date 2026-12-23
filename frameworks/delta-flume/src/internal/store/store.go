@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite" // the SQLite driver, in pure Go
@@ -18,29 +19,39 @@ import (
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
 )
 
-// schemaVersion is stored in the file. A file with any other version is
-// refused instead of being read wrongly.
-const schemaVersion = 1
-
-// A unit is stored as its JSON. The columns after it are read from that JSON,
-// for people who open the file, and so can never disagree with it.
-const schema = `
+// schema brings a file up to date, one step per version: a file at version 1
+// has had schema[0]. Never change a step that a release has shipped; add one.
+//
+// Times are milliseconds since 1970, UTC, and 0 when not set.
+var schema = []string{`
 CREATE TABLE units (
-  key      TEXT PRIMARY KEY,
-  unit     TEXT NOT NULL,
-  status   TEXT AS (json_extract(unit, '$.status')),
-  priority TEXT AS (json_extract(unit, '$.priority')),
-  message  TEXT AS (json_extract(unit, '$.message'))
-);
+  id             INTEGER PRIMARY KEY,
+  key            TEXT NOT NULL UNIQUE,
+  status         TEXT NOT NULL,
+  priority       INTEGER NOT NULL,
+  unread         INTEGER NOT NULL,
+  routed_to      TEXT NOT NULL,
+  vessel_version INTEGER NOT NULL,
+  links          TEXT NOT NULL, -- JSON
+  trigger_name   TEXT NOT NULL,
+  triggered_by   TEXT NOT NULL,
+  triggered_at   INTEGER NOT NULL,
+  queued_at      INTEGER NOT NULL,
+  started_at     INTEGER NOT NULL,
+  updated_at     INTEGER NOT NULL,
+  message        TEXT NOT NULL
+) STRICT;
+CREATE INDEX units_by_status ON units (status);
+
 CREATE TABLE log (
-  id     INTEGER PRIMARY KEY,
-  at     TEXT NOT NULL,
-  key    TEXT NOT NULL,
-  status TEXT NOT NULL,
-  detail TEXT NOT NULL
-);
-CREATE INDEX log_by_key ON log (key, id);
-`
+  id      INTEGER PRIMARY KEY,
+  unit_id INTEGER NOT NULL, -- units.id
+  at      INTEGER NOT NULL,
+  status  TEXT NOT NULL,
+  detail  TEXT NOT NULL
+) STRICT;
+CREATE INDEX log_by_unit ON log (unit_id);
+`}
 
 // Entry is one line of the log: a step a unit took.
 type Entry struct {
@@ -52,8 +63,13 @@ type Entry struct {
 	Detail string `json:"detail"`
 }
 
-// DB is an open store.
-type DB struct{ sql *sql.DB }
+// DB is an open store. SQLite lets one connection write at a time, so there
+// is one for writing, which changes wait for in turn. Reads have their own
+// connections and never wait for a write.
+type DB struct{ write, read *sql.DB }
+
+// readers is how many reads can run at the same time.
+const readers = 8
 
 // Open opens the store at path. It creates the file and its folder if they
 // are missing.
@@ -65,49 +81,99 @@ func Open(ctx context.Context, path string) (*DB, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
-	// Every transaction takes the write lock when it begins, so what it reads
-	// cannot go stale before it writes. Another one waits up to five seconds.
-	options := url.Values{"_pragma": {"busy_timeout(5000)"}, "_txlock": {"immediate"}}
-	dsn := url.URL{Scheme: "file", Path: path, RawQuery: options.Encode()}
-	conn, err := sql.Open("sqlite", dsn.String())
+	// Create the file here, so that only its owner can read it. SQLite gives
+	// the files it adds next to it the same mode.
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}
-	db := &DB{sql: conn}
-	if err := db.inTx(ctx, prepare); err != nil {
-		conn.Close()
+	if err := file.Close(); err != nil {
+		return nil, err
+	}
+
+	db := new(DB)
+	if db.write, err = connect(path, 1,
+		"journal_mode(WAL)", // reads go on during a write
+		"synchronous(FULL)", // a change is on the disk before Change returns
+	); err != nil {
+		return nil, err
+	}
+	if db.read, err = connect(path, readers, "query_only(1)"); err != nil {
+		db.write.Close()
+		return nil, err
+	}
+	if err := db.inTx(ctx, upgrade); err != nil {
+		db.Close()
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
 	return db, nil
 }
 
-func (db *DB) Close() error { return db.sql.Close() }
+// connect opens a pool of up to size connections and keeps them open. Each
+// one starts with the given settings.
+func connect(path string, size int, pragmas ...string) (*sql.DB, error) {
+	pragmas = append(pragmas,
+		// How long to wait for the lock when something outside this store,
+		// such as a second server, is writing.
+		"busy_timeout(5000)",
+		// macOS only writes through to the disk when asked for a full fsync.
+		// Reading connections need it too: the last one to close, whichever
+		// it is, moves the newest changes into the file.
+		"fullfsync(1)",
+	)
+	options := url.Values{
+		"_pragma": pragmas,
+		// Take the write lock when a transaction begins, so what it reads
+		// cannot go stale before it writes.
+		"_txlock": {"immediate"},
+	}
+	dsn := url.URL{Scheme: "file", Path: path, RawQuery: options.Encode()}
+	pool, err := sql.Open("sqlite", dsn.String())
+	if err != nil {
+		return nil, err
+	}
+	pool.SetMaxOpenConns(size)
+	pool.SetMaxIdleConns(size)
+	return pool, nil
+}
 
-// prepare creates the tables in a new file and checks the version of an
-// existing one.
-func prepare(ctx context.Context, tx *sql.Tx) error {
+// Close waits for changes and reads that are still going on.
+func (db *DB) Close() error { return errors.Join(db.read.Close(), db.write.Close()) }
+
+// upgrade runs the schema steps a file has not had yet.
+func upgrade(ctx context.Context, tx *sql.Tx) error {
 	var version int
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	switch version {
-	case schemaVersion:
-		return nil
-	case 0:
-		_, err := tx.ExecContext(ctx, schema+fmt.Sprintf("PRAGMA user_version = %d", schemaVersion))
-		return err
+	if version < 0 || version > len(schema) {
+		return fmt.Errorf("the file has version %d, and this flume knows versions 0 to %d", version, len(schema))
 	}
-	return fmt.Errorf("the file has version %d, and this flume reads version %d", version, schemaVersion)
+	for _, step := range schema[version:] {
+		if _, err := tx.ExecContext(ctx, step); err != nil {
+			return err
+		}
+	}
+	_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", len(schema)))
+	return err
 }
 
 // Change moves the unit under key one step on. It calls step with the unit,
 // or with nil when the key is new, and saves the unit step returns together
 // with a log line that has the detail. When step returns no unit or an error,
-// nothing is written. Two changes never run at the same time.
+// nothing is written. Two changes never run at the same time, so step must be
+// quick and must not use the store.
+//
+// To record something that has already happened, such as a started agent, pass
+// a context that a caller who hangs up cannot cancel.
 func (db *DB) Change(ctx context.Context, key unit.Key, step func(old *unit.Unit) (next *unit.Unit, detail string, err error)) error {
 	return db.inTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		old, err := find(ctx, tx, key)
-		if err != nil {
+		var old *unit.Unit
+		row := tx.QueryRowContext(ctx, unitByKey, key.String())
+		switch u, err := scanUnit(row); {
+		case err == nil:
+			old = &u
+		case !errors.Is(err, sql.ErrNoRows):
 			return err
 		}
 		next, detail, err := step(old)
@@ -117,72 +183,131 @@ func (db *DB) Change(ctx context.Context, key unit.Key, step func(old *unit.Unit
 		if next.Key != key {
 			return fmt.Errorf("change %s: the unit to save has key %s", key, next.Key)
 		}
-		text, err := json.Marshal(next)
+		id, err := save(ctx, tx, next)
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO units (key, unit) VALUES (?, ?)
-			ON CONFLICT (key) DO UPDATE SET unit = excluded.unit`, key.String(), string(text)); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, "INSERT INTO log (at, key, status, detail) VALUES (?, ?, ?, ?)",
-			next.UpdatedAt.UTC().Format(time.RFC3339Nano), key.String(), string(next.Status), detail)
+		_, err = tx.ExecContext(ctx, "INSERT INTO log (unit_id, at, status, detail) VALUES (?, ?, ?, ?)",
+			id, millis(next.UpdatedAt), string(next.Status), detail)
 		return err
 	})
 }
 
-// Units returns every unit, ordered by key.
-func (db *DB) Units(ctx context.Context) ([]unit.Unit, error) {
-	return query(ctx, db.sql, func(rows *sql.Rows) (u unit.Unit, err error) {
-		var text string
-		if err := rows.Scan(&text); err != nil {
-			return u, err
-		}
-		return u, json.Unmarshal([]byte(text), &u)
-	}, "SELECT unit FROM units ORDER BY key")
+// Units returns the units that have any of the statuses, ordered by key, or
+// every unit when no status is given.
+func (db *DB) Units(ctx context.Context, statuses ...unit.Status) ([]unit.Unit, error) {
+	text, args := unitsWith(statuses)
+	return query(ctx, db.read, scanUnit, text, args...)
 }
 
 // Log returns the newest log lines, oldest first, and at most limit of them.
 // The zero key asks for every unit's lines.
 func (db *DB) Log(ctx context.Context, key unit.Key, limit int) ([]Entry, error) {
-	where, args := "", []any{limit}
-	if key != (unit.Key{}) {
-		where, args = "WHERE key = ?", []any{key.String(), limit}
-	}
-	return query(ctx, db.sql, func(rows *sql.Rows) (e Entry, err error) {
-		var at, key string
-		if err := rows.Scan(&at, &key, &e.Status, &e.Detail); err != nil {
-			return e, err
-		}
-		if e.Key, err = unit.ParseKey(key); err != nil {
-			return e, err
-		}
-		e.At, err = time.Parse(time.RFC3339Nano, at)
-		return e, err
-	}, `SELECT at, key, status, detail FROM
-	      (SELECT * FROM log `+where+` ORDER BY id DESC LIMIT ?)
-	    ORDER BY id`, args...)
+	text, args := newestLines(key, limit)
+	return query(ctx, db.read, scanEntry, text, args...)
 }
 
-func find(ctx context.Context, tx *sql.Tx, key unit.Key) (*unit.Unit, error) {
-	var text string
-	switch err := tx.QueryRowContext(ctx, "SELECT unit FROM units WHERE key = ?", key.String()).Scan(&text); {
-	case errors.Is(err, sql.ErrNoRows):
-		return nil, nil
-	case err != nil:
-		return nil, err
+// The queries, apart from the code that runs them, so that a test can ask
+// SQLite whether each one uses an index.
+
+const unitByKey = "SELECT " + columns + " FROM units WHERE key = ?"
+
+func unitsWith(statuses []unit.Status) (text string, args []any) {
+	where := ""
+	if len(statuses) > 0 {
+		where = " WHERE status IN (?" + strings.Repeat(", ?", len(statuses)-1) + ")"
 	}
-	u := new(unit.Unit)
-	if err := json.Unmarshal([]byte(text), u); err != nil {
-		return nil, fmt.Errorf("stored unit %s: %w", key, err)
+	for _, s := range statuses {
+		args = append(args, string(s))
+	}
+	return "SELECT " + columns + " FROM units" + where + " ORDER BY key", args
+}
+
+func newestLines(key unit.Key, limit int) (text string, args []any) {
+	where := ""
+	if key != (unit.Key{}) {
+		where, args = "WHERE unit_id = (SELECT id FROM units WHERE key = ?)", append(args, key.String())
+	}
+	return `
+		SELECT newest.at, units.key, newest.status, newest.detail
+		FROM (SELECT * FROM log ` + where + ` ORDER BY id DESC LIMIT ?) AS newest
+		JOIN units ON units.id = newest.unit_id
+		ORDER BY newest.id`, append(args, limit)
+}
+
+// columns are a unit's columns, in the order that save and scanUnit use.
+const columns = "key, status, priority, unread, routed_to, vessel_version, links, trigger_name, triggered_by, triggered_at, queued_at, started_at, updated_at, message"
+
+// save writes a unit over the one with its key, and returns its id.
+func save(ctx context.Context, tx *sql.Tx, u *unit.Unit) (id int64, err error) {
+	links, err := json.Marshal(u.Links)
+	if err != nil {
+		return 0, err
+	}
+	err = tx.QueryRowContext(ctx, `
+		INSERT INTO units (`+columns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (key) DO UPDATE SET
+		  status = excluded.status, priority = excluded.priority, unread = excluded.unread,
+		  routed_to = excluded.routed_to, vessel_version = excluded.vessel_version, links = excluded.links,
+		  trigger_name = excluded.trigger_name, triggered_by = excluded.triggered_by, triggered_at = excluded.triggered_at,
+		  queued_at = excluded.queued_at, started_at = excluded.started_at, updated_at = excluded.updated_at,
+		  message = excluded.message
+		RETURNING id`,
+		u.Key.String(), string(u.Status), int(u.Priority), u.Unread, u.RoutedTo, u.VesselVersion, string(links),
+		u.TriggerName, u.TriggeredBy, millis(u.TriggeredAt),
+		millis(u.QueuedAt), millis(u.StartedAt), millis(u.UpdatedAt), u.Message,
+	).Scan(&id)
+	return id, err
+}
+
+// scanner is one row of a result.
+type scanner interface{ Scan(...any) error }
+
+func scanUnit(row scanner) (u unit.Unit, err error) {
+	var key, links string
+	var triggered, queued, started, updated int64
+	if err := row.Scan(&key, &u.Status, &u.Priority, &u.Unread, &u.RoutedTo, &u.VesselVersion, &links,
+		&u.TriggerName, &u.TriggeredBy, &triggered, &queued, &started, &updated, &u.Message); err != nil {
+		return u, err
+	}
+	u.TriggeredAt, u.QueuedAt, u.StartedAt, u.UpdatedAt = fromMillis(triggered), fromMillis(queued), fromMillis(started), fromMillis(updated)
+	if u.Key, err = unit.ParseKey(key); err != nil {
+		return u, fmt.Errorf("stored unit: %w", err)
+	}
+	if err := json.Unmarshal([]byte(links), &u.Links); err != nil {
+		return u, fmt.Errorf("stored unit %s: links: %w", key, err)
 	}
 	return u, nil
 }
 
+func scanEntry(row scanner) (e Entry, err error) {
+	var at int64
+	var key string
+	if err := row.Scan(&at, &key, &e.Status, &e.Detail); err != nil {
+		return e, err
+	}
+	e.At = fromMillis(at)
+	e.Key, err = unit.ParseKey(key)
+	return e, err
+}
+
+func millis(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.UnixMilli()
+}
+
+func fromMillis(ms int64) time.Time {
+	if ms == 0 {
+		return time.Time{}
+	}
+	return time.UnixMilli(ms).UTC()
+}
+
 // inTx runs do in one transaction: all of it is written, or nothing.
 func (db *DB) inTx(ctx context.Context, do func(context.Context, *sql.Tx) error) error {
-	tx, err := db.sql.BeginTx(ctx, nil)
+	tx, err := db.write.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -194,7 +319,7 @@ func (db *DB) inTx(ctx context.Context, do func(context.Context, *sql.Tx) error)
 }
 
 // query reads every row of a query with scan.
-func query[T any](ctx context.Context, db *sql.DB, scan func(*sql.Rows) (T, error), text string, args ...any) ([]T, error) {
+func query[T any](ctx context.Context, db *sql.DB, scan func(scanner) (T, error), text string, args ...any) ([]T, error) {
 	rows, err := db.QueryContext(ctx, text, args...)
 	if err != nil {
 		return nil, err

@@ -2,8 +2,10 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -15,7 +17,7 @@ import (
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
 )
 
-var at = time.Date(2026, 12, 23, 7, 2, 0, 123, time.UTC)
+var at = time.Date(2026, 12, 23, 7, 2, 0, 123e6, time.UTC)
 
 func key(subject string) unit.Key {
 	return unit.Key{Vessel: "maintenance", Project: "tiro", Instance: "dependencies", Subject: subject}
@@ -91,20 +93,29 @@ func TestUnitAndLogSurviveARestart(t *testing.T) {
 	db := open(t, path)
 	vite := newUnit("vite", `<b>vite</b> 7.1 has a "security" fix`)
 	add(t, db, vite, "a first message")
-	move(t, db, vite.Key, "on minj", func(u *unit.Unit) error { return u.Start("minj", 1, at.Add(time.Minute)) })
-	move(t, db, vite.Key, "a newer message", func(u *unit.Unit) error {
-		s := u.Submission
-		s.Message = "vite 7.2 has one too"
-		_, err := u.Receive(s, at.Add(2*time.Minute))
+	// want takes the same steps without ever being stored.
+	want := vite
+	both := func(detail string, step func(*unit.Unit) error) {
+		t.Helper()
+		if err := step(&want); err != nil {
+			t.Fatal(err)
+		}
+		move(t, db, vite.Key, detail, step)
+		if got := units(t, db); !reflect.DeepEqual(got, []unit.Unit{want}) {
+			t.Errorf("after %q:\ngot  %+v\nwant %+v", detail, got, want)
+		}
+	}
+	both("on minj", func(u *unit.Unit) error { return u.Start("minj", 1, at.Add(time.Minute)) })
+	both("a newer message", func(u *unit.Unit) error {
+		_, err := u.Receive(unit.Submission{
+			Key: vite.Key, Message: "vite 7.2 has one too", Priority: unit.Critical,
+			TriggerName: "submit", TriggeredBy: "a human", TriggeredAt: at.Add(2 * time.Minute),
+		}, at.Add(2*time.Minute))
 		return err
 	})
-	move(t, db, vite.Key, "PR #7", func(u *unit.Unit) error { return u.OpenPR("https://example.com/pull/7", at.Add(3*time.Minute)) })
-	before := units(t, db)
-	if len(before) != 1 {
-		t.Fatalf("got %d units, want 1", len(before))
-	}
+	both("PR #7", func(u *unit.Unit) error { return u.OpenPR("https://example.com/pull/7", at.Add(3*time.Minute)) })
 	// A field nobody filled in here would hide that it is not stored.
-	for i, v := 0, reflect.ValueOf(before[0]); i < v.NumField(); i++ {
+	for i, v := 0, reflect.ValueOf(want); i < v.NumField(); i++ {
 		if v.Field(i).IsZero() {
 			t.Errorf("the test leaves %s empty", v.Type().Field(i).Name)
 		}
@@ -114,16 +125,21 @@ func TestUnitAndLogSurviveARestart(t *testing.T) {
 	}
 
 	db = open(t, path)
-	if after := units(t, db); !reflect.DeepEqual(after, before) {
-		t.Errorf("after a restart:\ngot  %+v\nwant %+v", after, before)
+	if after := units(t, db); !reflect.DeepEqual(after, []unit.Unit{want}) {
+		t.Errorf("after a restart:\ngot  %+v\nwant %+v", after, want)
 	}
-	want := []string{"queued: a first message", "running: on minj", "running: a newer message", "queued: PR #7"}
-	if got := lines(t, db, vite.Key, 10); !slices.Equal(got, want) {
-		t.Errorf("log after a restart:\ngot  %q\nwant %q", got, want)
+	steps := []string{"queued: a first message", "running: on minj", "running: a newer message", "queued: PR #7"}
+	if got := lines(t, db, vite.Key, 10); !slices.Equal(got, steps) {
+		t.Errorf("log after a restart:\ngot  %q\nwant %q", got, steps)
 	}
-	entries, err := db.Log(t.Context(), vite.Key, 1)
-	if err != nil || !entries[0].At.Equal(at.Add(3*time.Minute)) || entries[0].Key != vite.Key {
-		t.Errorf("last entry = %+v, %v", entries, err)
+	entries, err := db.Log(t.Context(), vite.Key, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, e := range entries {
+		if !e.At.Equal(at.Add(time.Duration(i)*time.Minute)) || e.Key != vite.Key {
+			t.Errorf("entry %d is for %s at %s", i, e.Key, e.At)
+		}
 	}
 }
 
@@ -149,7 +165,7 @@ func TestNothingIsWrittenWhenAStepWritesNothing(t *testing.T) {
 	}
 	// The unit goes first, so a log line that cannot be written shows
 	// whether the unit is taken back with it.
-	if _, err := db.sql.Exec("CREATE TRIGGER full BEFORE INSERT ON log BEGIN SELECT RAISE(ABORT, 'disk full'); END"); err != nil {
+	if _, err := db.write.Exec("CREATE TRIGGER full BEFORE INSERT ON log BEGIN SELECT RAISE(ABORT, 'disk full'); END"); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Change(t.Context(), vite.Key, func(u *unit.Unit) (*unit.Unit, string, error) { return u, "x", u.Start("minj", 1, at) }); err == nil {
@@ -163,7 +179,8 @@ func TestNothingIsWrittenWhenAStepWritesNothing(t *testing.T) {
 	}
 }
 
-// Of many nodes that try to start the same unit at once, one gets it.
+// Of many nodes that try to start the same unit at once, one gets it, also
+// when two servers have the file open by mistake.
 func TestOnlyOneChangeWins(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "flume.db")
 	dbs := []*DB{open(t, path), open(t, path)}
@@ -193,15 +210,17 @@ func TestOnlyOneChangeWins(t *testing.T) {
 	}
 }
 
-// Changes that arrive together wait for each other. None fails or gets lost.
+// Changes that arrive together wait for each other, also when two servers
+// have the file open by mistake. None fails or gets lost.
 func TestChangesWaitForEachOther(t *testing.T) {
-	db := open(t, filepath.Join(t.TempDir(), "flume.db"))
+	path := filepath.Join(t.TempDir(), "flume.db")
+	db, other := open(t, path), open(t, path)
 	vite := newUnit("vite", "first")
 	add(t, db, vite, "first")
 	var wg sync.WaitGroup
-	for range 40 {
+	for i := range 40 {
 		wg.Go(func() {
-			err := db.Change(context.Background(), vite.Key, func(u *unit.Unit) (*unit.Unit, string, error) {
+			err := []*DB{db, other}[i%2].Change(context.Background(), vite.Key, func(u *unit.Unit) (*unit.Unit, string, error) {
 				s := u.Submission
 				s.Message += "."
 				_, err := u.Receive(s, at)
@@ -242,15 +261,166 @@ func TestLogPicksTheNewestLines(t *testing.T) {
 	}
 }
 
-func TestOpenRefusesAnotherVersion(t *testing.T) {
+func TestUnitsWithAStatus(t *testing.T) {
+	db := open(t, filepath.Join(t.TempDir(), "flume.db"))
+	for _, name := range []string{"react", "lodash", "vite"} {
+		add(t, db, newUnit(name, "one"), "a first message")
+	}
+	move(t, db, key("vite"), "on minj", func(u *unit.Unit) error { return u.Start("minj", 1, at) })
+	move(t, db, key("react"), "no start", func(u *unit.Unit) error { return u.Fail(at) })
+	for _, tc := range []struct {
+		statuses []unit.Status
+		want     []string
+	}{
+		{nil, []string{"lodash", "react", "vite"}},
+		{[]unit.Status{unit.Queued}, []string{"lodash"}},
+		{[]unit.Status{unit.Running, unit.Failed}, []string{"react", "vite"}},
+		{[]unit.Status{unit.Landed}, nil},
+	} {
+		all, err := db.Units(t.Context(), tc.statuses...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, u := range all {
+			got = append(got, u.Key.Subject)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("Units(%v) = %q, want %q", tc.statuses, got, tc.want)
+		}
+	}
+}
+
+// Reading must not wait for a change that is still going on, and must not
+// see half of it.
+func TestReadsGoOnDuringAChange(t *testing.T) {
+	db := open(t, filepath.Join(t.TempDir(), "flume.db"))
+	vite := newUnit("vite", "one")
+	add(t, db, vite, "a first message")
+	err := db.inTx(t.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "UPDATE units SET message = 'half done'"); err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(ctx, time.Second)
+		defer cancel()
+		all, err := db.Units(ctx)
+		if err == nil && all[0].Message != "one" {
+			t.Errorf("a read saw %q", all[0].Message)
+		}
+		return err
+	})
+	if err != nil {
+		t.Error(err)
+	}
+}
+
+// The driver passes settings on without checking them, so a typing mistake
+// in one would go unnoticed. These are the ones that keep the data safe.
+func TestSettings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "flume.db")
 	db := open(t, path)
-	if _, err := db.sql.Exec("PRAGMA user_version = 2"); err != nil {
-		t.Fatal(err)
+	for _, tc := range []struct {
+		pool       *sql.DB
+		name, want string
+	}{
+		{db.write, "journal_mode", "wal"},
+		{db.write, "synchronous", "2"},
+		{db.write, "fullfsync", "1"},
+		{db.read, "fullfsync", "1"},
+		{db.write, "busy_timeout", "5000"},
+		{db.read, "busy_timeout", "5000"},
+	} {
+		var got string
+		if err := tc.pool.QueryRow("PRAGMA " + tc.name).Scan(&got); err != nil || got != tc.want {
+			t.Errorf("%s = %q, %v; want %q", tc.name, got, err, tc.want)
+		}
 	}
+	if _, err := db.read.Exec("DELETE FROM units"); err == nil {
+		t.Error("a reading connection must not be able to write")
+	}
+	for _, file := range []string{path, path + "-wal", path + "-shm"} {
+		info, err := os.Stat(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Errorf("%s has mode %v, want only its owner to read it", filepath.Base(file), info.Mode())
+		}
+	}
+}
+
+// With many finished units, the few that matter must be found by an index.
+func TestQueriesUseAnIndex(t *testing.T) {
+	db := open(t, filepath.Join(t.TempDir(), "flume.db"))
+	check := func(text string, args ...any) {
+		t.Helper()
+		plan, err := query(t.Context(), db.read, func(row scanner) (step string, err error) {
+			var skip int
+			return step, row.Scan(&skip, &skip, &skip, &step)
+		}, "EXPLAIN QUERY PLAN "+text, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, step := range plan {
+			if strings.HasPrefix(step, "SCAN units") || strings.HasPrefix(step, "SCAN log") {
+				t.Errorf("%s\nreads a whole table: %q", text, plan)
+			}
+		}
+	}
+	check(unitByKey, "a")
+	text, args := unitsWith([]unit.Status{unit.Queued, unit.Running})
+	check(text, args...)
+	text, args = newestLines(key("vite"), 10)
+	check(text, args...)
+}
+
+// A caller that gives up must not leave half a change behind, or a
+// transaction that blocks the ones after it.
+func TestCancelledChange(t *testing.T) {
+	db := open(t, filepath.Join(t.TempDir(), "flume.db"))
+	vite := newUnit("vite", "one")
+	add(t, db, vite, "a first message")
+	ctx, cancel := context.WithCancel(t.Context())
+	err := db.Change(ctx, vite.Key, func(u *unit.Unit) (*unit.Unit, string, error) {
+		cancel()
+		return u, "too late", u.Start("minj", 1, at)
+	})
+	if err == nil {
+		t.Error("a cancelled change must fail")
+	}
+	if got := units(t, db); !reflect.DeepEqual(got, []unit.Unit{vite}) {
+		t.Errorf("the cancelled change was saved: %+v", got)
+	}
+	move(t, db, vite.Key, "on minj", func(u *unit.Unit) error { return u.Start("minj", 1, at) })
+}
+
+func TestUpgrade(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "flume.db")
+	db := open(t, path)
+	vite := newUnit("vite", "one")
+	add(t, db, vite, "a first message")
 	db.Close()
+	released := schema
+	t.Cleanup(func() { schema = released })
+
+	// A step that fails halfway leaves the file as it was.
+	schema = append(slices.Clone(released), "CREATE TABLE extra (id INTEGER) STRICT; nonsense")
 	if db, err := Open(t.Context(), path); err == nil {
 		db.Close()
-		t.Error("a file with another version must be refused")
+		t.Fatal("a failed upgrade must be reported")
+	}
+	// The same file then takes the right step, and only that one.
+	schema = append(slices.Clone(released), "CREATE TABLE extra (id INTEGER) STRICT")
+	db = open(t, path)
+	if got := units(t, db); !reflect.DeepEqual(got, []unit.Unit{vite}) {
+		t.Errorf("after the upgrade: %+v", got)
+	}
+	db.Close()
+
+	// An older flume must not touch the newer file.
+	schema = released
+	if db, err := Open(t.Context(), path); err == nil {
+		db.Close()
+		t.Error("a file from a newer flume must be refused")
 	}
 }
