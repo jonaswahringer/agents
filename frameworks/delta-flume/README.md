@@ -92,7 +92,16 @@ To set up a vessel in a project, follow [new-instance.md](new-instance.md).
 
 ## The flume program
 
-`flume` will run the fixed parts of a vessel: queue the units, start their agents, watch them, and tell a human when it is their turn. **It is not usable yet.** [src/](src/) has the unit and its database so far.
+`flume` will run the fixed parts of a vessel: queue the units, start their agents, watch them, and tell a human when it is their turn. **So far it only takes units in and queues them; no agents start yet.** The code is in [src/](src/).
+
+A trigger hands in a unit with one command, or by sending JSON with `key`, `message`, `priority` and `trigger_name` to the server's API (`POST /units` on the socket `~/.flume/flume.sock`):
+
+```
+flume submit --key maintenance/tiro/dependencies/lodash \
+  --message "lodash 4.17.20 → 4.17.21" --priority low --trigger-name weekly-scan
+```
+
+The answer is `queued`, `updated` (a new message for a known key) or `dropped` (nothing new). A project or instance that doesn't exist is refused. A newly merged one is found at once, but a deleted one is only noticed after the next fetch. For `flume serve` to know a project, name a clone of it in `~/.flume/config.json`: `{"projects": {"tiro": "/path/to/tiro"}}`.
 
 These are all the statuses a unit can have, and everything that changes one:
 
