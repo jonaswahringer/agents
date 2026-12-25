@@ -8,6 +8,7 @@ import (
 	"context"
 	"embed"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -30,7 +31,7 @@ type Flume interface {
 	Accept(ctx context.Context, seen flume.Seen, by string) error
 	TurnDown(ctx context.Context, seen flume.Seen, by string) error
 	Drop(ctx context.Context, seen flume.Seen, by string) error
-	Retry(ctx context.Context, key unit.Key, note, by string) error
+	TryAgain(ctx context.Context, seen flume.Seen, note, by string) error
 }
 
 // Store keeps the reports, and the browsers that were let in. See store.DB.
@@ -80,15 +81,14 @@ func (i *Inbox) link(to url.URL) string {
 func (i *Inbox) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+Path+"{$}", i.known(func(w http.ResponseWriter, r *http.Request, _ string) { i.show(w, r, http.StatusOK, notice{}) }))
+	mux.HandleFunc("GET "+Path+"now", i.known(i.now))
 	mux.HandleFunc("GET "+Path+"reports/{id}", i.known(i.report))
 	mux.HandleFunc("GET "+Path+"connect/{secret}", i.askIn)
 	mux.HandleFunc("POST "+Path+"connect/{secret}", i.letIn)
 	for path, do := range map[string]decision{
-		"answer": i.Flume.Answer,
-		"revise": i.Flume.Revise,
-		"retry": func(ctx context.Context, seen flume.Seen, text, by string) error {
-			return i.Flume.Retry(ctx, seen.Key, text, by)
-		},
+		"answer":    i.Flume.Answer,
+		"revise":    i.Flume.Revise,
+		"retry":     i.Flume.TryAgain,
 		"accept":    func(ctx context.Context, seen flume.Seen, _, by string) error { return i.Flume.Accept(ctx, seen, by) },
 		"turn-down": func(ctx context.Context, seen flume.Seen, _, by string) error { return i.Flume.TurnDown(ctx, seen, by) },
 		"drop":      func(ctx context.Context, seen flume.Seen, _, by string) error { return i.Flume.Drop(ctx, seen, by) },
@@ -109,7 +109,7 @@ var files embed.FS
 func guarded(next http.Handler) http.Handler {
 	return http.NewCrossOriginProtection().Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for name, value := range map[string]string{
-			"Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+			"Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
 			"Referrer-Policy":         "same-origin", // the browser says where a form comes from only with this
 			"X-Content-Type-Options":  "nosniff",
 			"Cache-Control":           "no-store",
@@ -141,7 +141,7 @@ func (i *Inbox) decide(do decision) func(http.ResponseWriter, *http.Request, str
 		switch {
 		case err == nil:
 			http.Redirect(w, r, Path, http.StatusSeeOther)
-		case errors.Is(err, output.ErrLater), errors.Is(err, flume.ErrChanged), errors.Is(err, flume.ErrUnknown), errors.Is(err, unit.ErrStatus):
+		case errors.Is(err, output.ErrLater), errors.Is(err, flume.ErrEmpty), errors.Is(err, flume.ErrChanged), errors.Is(err, flume.ErrUnknown), errors.Is(err, unit.ErrStatus):
 			i.show(w, r, http.StatusConflict, notice{Text: err.Error(), About: seen.Key.Subject, Typed: text})
 		default:
 			i.Log.Warn("a decision failed", "key", seen.Key.String(), "by", by, "error", err)
@@ -167,22 +167,40 @@ func (i *Inbox) report(w http.ResponseWriter, r *http.Request, _ string) {
 const readShown = 20
 
 func (i *Inbox) show(w http.ResponseWriter, r *http.Request, code int, n notice) {
-	units, err := i.Flume.Units(r.Context(), unit.Unfinished...)
+	page, err := i.page(r.Context())
 	if err != nil {
 		i.fail(w, err)
 		return
 	}
-	unread, err := i.Store.UnreadReports(r.Context())
+	page.Notice = n
+	i.render(w, code, "inbox", page)
+}
+
+// now answers with the page's State, so an open page can tell that it is old.
+func (i *Inbox) now(w http.ResponseWriter, r *http.Request, _ string) {
+	page, err := i.page(r.Context())
 	if err != nil {
 		i.fail(w, err)
 		return
 	}
-	read, err := i.Store.ReadReports(r.Context(), readShown)
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	io.WriteString(w, page.State)
+}
+
+func (i *Inbox) page(ctx context.Context) (p page, err error) {
+	units, err := i.Flume.Units(ctx, unit.Unfinished...)
 	if err != nil {
-		i.fail(w, err)
-		return
+		return p, err
 	}
-	i.render(w, code, "inbox", newPage(units, unread, read, n, i.Now()))
+	unread, err := i.Store.UnreadReports(ctx)
+	if err != nil {
+		return p, err
+	}
+	read, err := i.Store.ReadReports(ctx, readShown)
+	if err != nil {
+		return p, err
+	}
+	return newPage(units, unread, read, i.Now())
 }
 
 func (i *Inbox) fail(w http.ResponseWriter, err error) {

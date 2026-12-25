@@ -144,7 +144,10 @@ func (c *Client) TestPush(ctx context.Context, name string) error {
 func (c *Client) Invite(ctx context.Context, name string) (link string, err error) {
 	var made api.Invite
 	err = c.call(ctx, quick, http.MethodPost, api.Invites, api.NewInvite{Name: name}, &made)
-	return c.server + made.Path, err
+	if strings.HasPrefix(made.Link, "/") {
+		made.Link = c.server + made.Link
+	}
+	return made.Link, err
 }
 
 // Me is the token this client uses.

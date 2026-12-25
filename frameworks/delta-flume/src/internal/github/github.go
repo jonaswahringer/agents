@@ -131,8 +131,34 @@ func (g GitHub) Accept(ctx context.Context, url, version string) error {
 	if !ok {
 		return fmt.Errorf("gh names a way to merge that this program does not know: %q", method)
 	}
-	_, err = g.run(ctx, "", "pr", "merge", url, how, "--match-head-commit", version)
-	return err
+	if _, err := g.run(ctx, "", "pr", "merge", url, how, "--match-head-commit", version); err != nil {
+		return err
+	}
+	// Where something is still missing, such as a review, gh tells GitHub to
+	// merge later. That would take any newer version as well.
+	later, err := g.run(ctx, "", "pr", "view", url, "--json", "autoMergeRequest", "--jq", ".autoMergeRequest != null")
+	if err != nil || later != "true" {
+		return err
+	}
+	if _, err := g.run(ctx, "", "pr", "merge", url, "--disable-auto"); err != nil {
+		return err
+	}
+	return errors.New("GitHub does not merge this yet, because its repository asks for more, such as a review; accept it again after that")
+}
+
+// Belongs says whether a pull request is in the repository that a project is
+// cloned from. That one can have another name by now.
+func (g GitHub) Belongs(ctx context.Context, origin, url string) (bool, error) {
+	parts := pull.FindStringSubmatch(url)
+	repo, err := name(origin)
+	if parts == nil || err != nil {
+		return false, nil
+	}
+	if strings.EqualFold(parts[1], repo) {
+		return true, nil
+	}
+	now, err := g.run(ctx, "", "repo", "view", repo, "--json", "nameWithOwner", "--jq", ".nameWithOwner")
+	return strings.EqualFold(parts[1], now), err
 }
 
 // TurnDown closes a pull request.

@@ -25,6 +25,8 @@
 
 {{define "seen"}}<input type="hidden" name="key" value="{{.Key}}"><input type="hidden" name="run" value="{{.Run}}">{{end}}
 
+{{define "drop"}}{{if .With "waiting"}}Drop it, and turn down what it handed in{{else}}Drop it{{end}}{{end}}
+
 {{define "reports"}}<ul class="list">
   {{range .}}<li><a href="/inbox/reports/{{.ID}}">{{.Key.Subject}}</a> <span class="quiet">{{.Key.Project}}, {{.Age}}</span><p>{{.Message}}</p></li>
   {{end}}</ul>{{end}}
@@ -32,8 +34,9 @@
 {{define "inbox"}}{{template "top"}}
 <title>{{with .Waiting}}({{.}}) {{end}}Inbox</title>
 <script src="/inbox/page.js" defer></script>
-<main>
+<main data-state="{{.State}}">
   <h1>Inbox</h1>
+  <p class="fresh" role="status" hidden>Something has changed. <a href="/inbox/">Show it</a></p>
 
   {{with .Notice}}{{if .Text}}<section class="notice" role="alert">
     <p>{{with .About}}<strong>{{.}}:</strong> {{end}}{{.Text}}</p>
@@ -56,6 +59,7 @@
 
     {{$unit := .}}{{range .Outputs}}<div class="output">
       <a href="{{.URL}}" target="_blank" rel="noopener noreferrer">Open the {{kind .Kind}}</a>
+      {{with .Version}}<span class="quiet">version {{short .}}</span>{{end}}
       {{if eq .Decision "accepted"}}<span class="quiet">accepted</span>{{end}}
       {{if eq .Decision "turned_down"}}<span class="quiet">turned down</span>{{end}}
       {{with .Problem}}<div class="problem"><p><strong>Its agent could not get this in order.</strong></p><pre tabindex="0">{{.}}</pre></div>{{end}}
@@ -70,12 +74,12 @@
     {{if .Question}}<form method="post" action="/inbox/answer">
       {{template "seen" .}}
       <label>Your answer <textarea name="text" rows="3" required></textarea></label>
-      <div class="row"><button class="main">Answer</button><button formaction="/inbox/drop" formnovalidate>Drop it</button></div>
+      <div class="row"><button class="main">Answer</button><button formaction="/inbox/drop" formnovalidate>{{template "drop" .}}</button></div>
     </form>
     {{else if .Failed}}<form method="post" action="/inbox/retry">
       {{template "seen" .}}
       <label>What should it know this time? <span class="quiet">Optional</span> <textarea name="text" rows="2"></textarea></label>
-      <div class="row"><button class="main">Try again</button><button formaction="/inbox/drop">Drop it</button></div>
+      <div class="row"><button class="main">Try again</button><button formaction="/inbox/drop">{{template "drop" .}}</button></div>
     </form>
     {{else}}<details><summary>Ask for changes</summary><form method="post" action="/inbox/revise">
       {{template "seen" .}}

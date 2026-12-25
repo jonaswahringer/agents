@@ -51,6 +51,10 @@ func (s *service) TurnDown(context.Context, string) error {
 	return s.err
 }
 
+func (s *service) Belongs(_ context.Context, origin, url string) (bool, error) {
+	return origin == "origin" && !strings.HasPrefix(url, "https://foreign"), nil
+}
+
 const url = "https://pr/1"
 
 // reviewed is a world with one unit whose agent has handed in a pull request.

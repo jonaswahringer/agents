@@ -48,8 +48,8 @@ func (d *decisions) TurnDown(_ context.Context, s flume.Seen, by string) error {
 func (d *decisions) Drop(_ context.Context, s flume.Seen, by string) error {
 	return d.add("drop", s, "", by)
 }
-func (d *decisions) Retry(_ context.Context, k unit.Key, note, by string) error {
-	return d.add("retry", flume.Seen{Key: k}, note, by)
+func (d *decisions) TryAgain(_ context.Context, s flume.Seen, note, by string) error {
+	return d.add("retry", s, note, by)
 }
 
 type world struct {
@@ -220,23 +220,32 @@ func TestDeciding(t *testing.T) {
 func TestThePage(t *testing.T) {
 	w := newWorld(t)
 	w.connect("iphone")
-	if _, page, _ := w.call("GET", "/inbox/", nil); !strings.Contains(page, "Nothing waits for you") {
+	_, page, _ := w.call("GET", "/inbox/", nil)
+	if !strings.Contains(page, "Nothing waits for you") {
 		t.Errorf("an empty inbox:\n%s", page)
 	}
+	state := func() string { _, now, _ := w.call("GET", "/inbox/now", nil); return now }
+	empty := state()
+	if len(empty) != 64 || !strings.Contains(page, `data-state="`+empty+`"`) {
+		t.Errorf("the page does not know its state %q:\n%s", empty, page)
+	}
 	pr := func(ready bool, problem string) unit.Output {
-		return unit.Output{Kind: "pull_request", URL: "https://pr", Decision: unit.Waiting, Ready: ready, Problem: problem, Version: "v1"}
+		return unit.Output{Kind: "pull_request", URL: "https://pr", Decision: unit.Waiting, Ready: ready, Problem: problem, Version: "0123456789abcdef"}
 	}
 	evil := one("evil", unit.InputRequired, unit.Output{Kind: "report", URL: "javascript:alert(1)", Decision: unit.NotNeeded})
 	evil.Detail = `<script>alert(1)</script></article><form action="https://evil">`
-	urgent := one("urgent", unit.Failed)
+	urgent := one("urgent", unit.Failed, pr(true, ""))
 	urgent.Priority = unit.Critical
 	running := one("running", unit.Running)
 	running.Waits = "nothing heard from mac"
 	w.units = []api.Unit{evil, urgent, one("good", unit.InReview, pr(true, "")), one("broken", unit.InReview, pr(true, "lint failed")), one("early", unit.InReview, pr(false, "")), running}
+	if state() == empty {
+		t.Error("an open page cannot tell that it is old")
+	}
 	_, page, header := w.call("GET", "/inbox/", nil)
 	for _, want := range []string{
-		"<title>(4) Inbox</title>", "&lt;script&gt;alert(1)", "detail of urgent", "Accept anyway", "lint failed", "nothing heard from mac",
-		`name="version" value="v1"`, `id="maintenance/tiro/dependencies/good"`, "Open the pull request",
+		"<title>(4) Inbox</title>", "&lt;script&gt;alert(1)", "detail of urgent", "Accept anyway", "Drop it, and turn down what it handed in", ">Drop it</button>", "lint failed", "nothing heard from mac",
+		`name="version" value="0123456789abcdef"`, "version 0123456<", `id="maintenance/tiro/dependencies/good"`, "Open the pull request",
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("%q is missing", want)

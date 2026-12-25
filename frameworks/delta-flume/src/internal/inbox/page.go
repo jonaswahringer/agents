@@ -1,6 +1,8 @@
 package inbox
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"html/template"
 	"slices"
@@ -13,11 +15,15 @@ import (
 
 var templates = template.Must(template.New("").Funcs(template.FuncMap{
 	"kind": func(kind string) string { return strings.ReplaceAll(kind, "_", " ") },
+	// A commit's first characters are what other places show.
+	"short": func(version string) string { return version[:min(7, len(version))] },
 }).ParseFS(files, "page.html"))
 
 // page is everything on the inbox.
 type page struct {
 	Notice notice
+	// State changes with what the page shows.
+	State string
 	// Cards are the units that wait for the user, the most urgent one first.
 	Cards        []card
 	Unread, Read []report
@@ -46,8 +52,9 @@ type other struct {
 	Status, Now string
 }
 
-func newPage(units []api.Unit, unread, read []unit.Report, n notice, now time.Time) page {
-	p := page{Notice: n}
+func newPage(units []api.Unit, unread, read []unit.Report, now time.Time) (page, error) {
+	all, err := json.Marshal([]any{units, unread})
+	p := page{State: fmt.Sprintf("%x", sha256.Sum256(all))}
 	for _, u := range units {
 		if !u.NeedsHuman() {
 			p.Others = append(p.Others, other{u.Key, strings.ReplaceAll(string(u.Status), "_", " "), u.Waits})
@@ -70,7 +77,7 @@ func newPage(units []api.Unit, unread, read []unit.Report, n notice, now time.Ti
 	for _, r := range read {
 		p.Read = append(p.Read, report{r, ago(now.Sub(r.At))})
 	}
-	return p
+	return p, err
 }
 
 // Waiting is how much there is to do.

@@ -176,13 +176,13 @@ The answer is `queued`, `updated` (a new message for a known key) or `dropped` (
 | a unit that failed | try again, with a hint if you have one, or drop it |
 | a new report | open it, and it counts as read |
 
-You always accept exactly the version you saw. To connect a browser, open the link that this prints; on a phone, tap the message from `delta-flume push test` below. Each works once, for ten minutes:
+You always accept exactly the version you saw, and an open page never changes under your finger: it says when there is something new. To connect a browser, open the link that this prints; on a phone, tap the message from `delta-flume push test` below. Each works once, for ten minutes:
 
 ```
 delta-flume inbox
 ```
 
-A script or another website cannot decide for you: the inbox takes only browsers that you connected, and only its own page can send a decision. Whoever holds one of these browsers can decide as you do. `delta-flume token remove --name iphone-browser` shuts one out.
+A script or another website cannot decide for you: the inbox takes only browsers that you connected, and only its own page can send a decision. Whoever holds one of these browsers can decide as you do. A second browser on the same machine needs a name of its own, such as `delta-flume inbox --name macbook-work`; otherwise it takes the place of the first. Browsers show the inbox's cookie to every other server on the same host name, so run none there that you don't trust. `delta-flume token remove --name iphone-browser` shuts one out.
 
 See the work and what it waits for in the terminal, and try failed work again:
 

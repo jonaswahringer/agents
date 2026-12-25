@@ -154,6 +154,18 @@ func (f *Flume) Done(ctx context.Context, node string, run api.Run) error {
 
 // HandIn records an output of a run.
 func (f *Flume) HandIn(ctx context.Context, node string, o api.HandedIn) error {
+	if s := f.Services[o.Kind]; s != nil {
+		// A human accepts it as the project's, and with their own login.
+		repo, err := f.repo(ctx, o.Key.Project)
+		if err != nil {
+			return err
+		}
+		if belongs, err := s.Belongs(ctx, repo, o.URL); err != nil {
+			return err
+		} else if !belongs {
+			return fmt.Errorf("%w: %s", ErrForeign, o.URL)
+		}
+	}
 	return f.inRun(ctx, node, o.Run, func(u *unit.Unit) (string, error) {
 		rules, err := vessel.ReadType(f.Types, vessel.Ref{Type: u.Key.Vessel, Version: u.VesselVersion})
 		if err != nil {
@@ -165,6 +177,19 @@ func (f *Flume) HandIn(ctx context.Context, node string, o api.HandedIn) error {
 		}
 		return "handed in " + o.URL, u.HandIn(o.Kind, o.URL, decision == vessel.NeedsDecision, f.Now())
 	})
+}
+
+// ErrForeign: the output belongs to another project than the unit.
+var ErrForeign = errors.New("not an output of this project")
+
+func (f *Flume) repo(ctx context.Context, name string) (string, error) {
+	all, err := f.Projects.List(ctx)
+	for _, p := range all {
+		if p.Name == name {
+			return p.Repo, err
+		}
+	}
+	return "", err
 }
 
 // ErrKind: the vessel type has no output of this kind.
