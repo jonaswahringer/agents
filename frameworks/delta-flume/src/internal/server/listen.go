@@ -2,36 +2,12 @@ package server
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
-	"os"
-	"path/filepath"
-	"syscall"
 	"time"
 )
-
-// Lock makes this the only server that uses a folder, until release is called
-// or the process ends, however it ends.
-func Lock(path string) (release func() error, err error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, err
-	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		file.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, errors.New("another delta-flume server is already running")
-		}
-		return nil, fmt.Errorf("lock %s: %w", path, err)
-	}
-	return file.Close, nil
-}
 
 // Listen opens the address the API is on. It refuses an address that the
 // internet could reach, because the line itself is not encrypted: that is the

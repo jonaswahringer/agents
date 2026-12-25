@@ -13,6 +13,7 @@ import (
 
 	"github.com/jonaswahringer/delta-flume/src/internal/access"
 	"github.com/jonaswahringer/delta-flume/src/internal/flume"
+	"github.com/jonaswahringer/delta-flume/src/internal/lock"
 	"github.com/jonaswahringer/delta-flume/src/internal/project"
 	"github.com/jonaswahringer/delta-flume/src/internal/server"
 	"github.com/jonaswahringer/delta-flume/src/internal/store"
@@ -43,11 +44,14 @@ func serve(ctx context.Context, c call) (err error) {
 	if err != nil {
 		return err
 	}
-	release, err := server.Lock(home.lock())
+	held, err := lock.Take(home.lock())
+	if errors.Is(err, lock.ErrHeld) {
+		return errors.New("another delta-flume server is already running")
+	}
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, release()) }()
+	defer held.Close()
 	db, err := store.Open(ctx, home.database())
 	if err != nil {
 		return err
