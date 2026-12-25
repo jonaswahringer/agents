@@ -2,12 +2,17 @@
 // to, such as GitHub for pull requests. Each service has a package of its own.
 package output
 
+import "errors"
+
 // The kinds of output that agents have a command for. A vessel type says which
 // of them its agents may hand in.
 const (
 	PullRequest = "pull_request"
 	Report      = "report"
 )
+
+// ErrLater: the service has taken the acceptance, and carries it out later.
+var ErrLater = errors.New("it is accepted, and goes in once everything it still waits for is through")
 
 // Proposal is a change on a branch, for a human to merge.
 type Proposal struct {

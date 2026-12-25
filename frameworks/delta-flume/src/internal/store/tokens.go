@@ -9,11 +9,14 @@ import (
 )
 
 // AddToken saves a token, and fails with access.ErrTaken when its name is used.
+// Only the token of a browser takes the place of its old one, because a browser
+// that has lost it cannot say so.
 func (db *DB) AddToken(ctx context.Context, t access.Token) error {
 	return db.inTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		done, err := tx.ExecContext(ctx, `
 			INSERT INTO tokens (name, kind, hash, created_at) VALUES (?, ?, ?, ?)
-			ON CONFLICT (name) DO NOTHING`, t.Name, string(t.Kind), t.Hash, millis(t.CreatedAt))
+			ON CONFLICT (name) DO UPDATE SET hash = excluded.hash, created_at = excluded.created_at
+			  WHERE kind = excluded.kind AND kind = ?`, t.Name, string(t.Kind), t.Hash, millis(t.CreatedAt), string(access.Browser))
 		return expectOne(done, err, access.ErrTaken)
 	})
 }

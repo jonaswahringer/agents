@@ -1,0 +1,204 @@
+// Package inbox is the web page where the user sees everything that waits for
+// them, and decides on it. It works without scripts, and only in a browser
+// that an invite has let in.
+package inbox
+
+import (
+	"bytes"
+	"context"
+	"embed"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jonaswahringer/delta-flume/src/internal/access"
+	"github.com/jonaswahringer/delta-flume/src/internal/api"
+	"github.com/jonaswahringer/delta-flume/src/internal/flume"
+	"github.com/jonaswahringer/delta-flume/src/internal/output"
+	"github.com/jonaswahringer/delta-flume/src/internal/unit"
+)
+
+// Flume carries out what the user decides. See flume.Flume.
+type Flume interface {
+	Units(ctx context.Context, statuses ...unit.Status) ([]api.Unit, error)
+	Answer(ctx context.Context, seen flume.Seen, text, by string) error
+	Revise(ctx context.Context, seen flume.Seen, note, by string) error
+	Accept(ctx context.Context, seen flume.Seen, by string) error
+	TurnDown(ctx context.Context, seen flume.Seen, by string) error
+	Drop(ctx context.Context, seen flume.Seen, by string) error
+	Retry(ctx context.Context, key unit.Key, note, by string) error
+}
+
+// Store keeps the reports, and the browsers that were let in. See store.DB.
+type Store interface {
+	UnreadReports(ctx context.Context) ([]unit.Report, error)
+	ReadReports(ctx context.Context, limit int) ([]unit.Report, error)
+	OpenReport(ctx context.Context, id string, now time.Time) (*unit.Report, error)
+	AddToken(ctx context.Context, t access.Token) error
+	Token(ctx context.Context, hash string) (access.Token, error)
+}
+
+// Inbox serves the page.
+type Inbox struct {
+	Flume Flume
+	Store Store
+	// Address is where the user's devices reach the server, such as
+	// http://100.64.0.1:7420. It is empty when they cannot.
+	Address string
+	Log     *slog.Logger
+	Now     func() time.Time
+
+	invites invites
+}
+
+// Path is where the inbox is on the server. The browser sends its cookie only
+// there.
+const Path = "/inbox/"
+
+// Unit is the address of a unit's card, or "" when devices cannot reach it.
+func (i *Inbox) Unit(key unit.Key) string {
+	return i.link(url.URL{Path: Path, Fragment: key.String()})
+}
+
+// Report is the address that opens a report and marks it as read.
+func (i *Inbox) Report(id string) string {
+	return i.link(url.URL{Path: Path + "reports/" + id})
+}
+
+func (i *Inbox) link(to url.URL) string {
+	if i.Address == "" {
+		return ""
+	}
+	return i.Address + to.String()
+}
+
+// Handler answers everything below Path.
+func (i *Inbox) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+Path+"{$}", i.known(func(w http.ResponseWriter, r *http.Request, _ string) { i.show(w, r, http.StatusOK, notice{}) }))
+	mux.HandleFunc("GET "+Path+"reports/{id}", i.known(i.report))
+	mux.HandleFunc("GET "+Path+"connect/{secret}", i.askIn)
+	mux.HandleFunc("POST "+Path+"connect/{secret}", i.letIn)
+	for path, do := range map[string]decision{
+		"answer": i.Flume.Answer,
+		"revise": i.Flume.Revise,
+		"retry": func(ctx context.Context, seen flume.Seen, text, by string) error {
+			return i.Flume.Retry(ctx, seen.Key, text, by)
+		},
+		"accept":    func(ctx context.Context, seen flume.Seen, _, by string) error { return i.Flume.Accept(ctx, seen, by) },
+		"turn-down": func(ctx context.Context, seen flume.Seen, _, by string) error { return i.Flume.TurnDown(ctx, seen, by) },
+		"drop":      func(ctx context.Context, seen flume.Seen, _, by string) error { return i.Flume.Drop(ctx, seen, by) },
+	} {
+		mux.HandleFunc("POST "+Path+path, i.known(i.decide(do)))
+	}
+	for _, name := range []string{"style.css", "page.js"} {
+		mux.HandleFunc("GET "+Path+name, func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, files, name) })
+	}
+	return guarded(mux)
+}
+
+//go:embed page.html style.css page.js
+var files embed.FS
+
+// guarded keeps other pages from using this one: they can neither send forms
+// here nor show it inside themselves. Nothing that an agent wrote can run here.
+func guarded(next http.Handler) http.Handler {
+	return http.NewCrossOriginProtection().Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for name, value := range map[string]string{
+			"Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+			"Referrer-Policy":         "same-origin", // the browser says where a form comes from only with this
+			"X-Content-Type-Options":  "nosniff",
+			"Cache-Control":           "no-store",
+		} {
+			w.Header().Set(name, value)
+		}
+		next.ServeHTTP(w, r)
+	}))
+}
+
+// decision is one thing the user can do about a unit.
+type decision func(ctx context.Context, seen flume.Seen, text, by string) error
+
+// maxForm is the most a form can hold, in bytes.
+const maxForm = 1 << 20
+
+func (i *Inbox) decide(do decision) func(http.ResponseWriter, *http.Request, string) {
+	return func(w http.ResponseWriter, r *http.Request, by string) {
+		r.Body = http.MaxBytesReader(w, r.Body, maxForm)
+		seen := flume.Seen{URL: r.PostFormValue("url"), Version: r.PostFormValue("version")}
+		text := strings.TrimSpace(strings.ReplaceAll(r.PostFormValue("text"), "\r\n", "\n"))
+		var badRun error
+		seen.Run, badRun = strconv.Atoi(r.PostFormValue("run"))
+		if err := errors.Join(seen.Key.UnmarshalText([]byte(r.PostFormValue("key"))), badRun); err != nil {
+			i.show(w, r, http.StatusBadRequest, notice{Text: "That form was not complete.", Typed: text})
+			return
+		}
+		err := do(r.Context(), seen, text, by)
+		switch {
+		case err == nil:
+			http.Redirect(w, r, Path, http.StatusSeeOther)
+		case errors.Is(err, output.ErrLater), errors.Is(err, flume.ErrChanged), errors.Is(err, flume.ErrUnknown), errors.Is(err, unit.ErrStatus):
+			i.show(w, r, http.StatusConflict, notice{Text: err.Error(), About: seen.Key.Subject, Typed: text})
+		default:
+			i.Log.Warn("a decision failed", "key", seen.Key.String(), "by", by, "error", err)
+			i.show(w, r, http.StatusBadGateway, notice{Text: err.Error(), About: seen.Key.Subject, Typed: text})
+		}
+	}
+}
+
+// report opens a report where it is.
+func (i *Inbox) report(w http.ResponseWriter, r *http.Request, _ string) {
+	report, err := i.Store.OpenReport(r.Context(), r.PathValue("id"), i.Now())
+	switch {
+	case err != nil:
+		i.fail(w, err)
+	case report == nil:
+		i.show(w, r, http.StatusNotFound, notice{Text: "There is no such report."})
+	default:
+		http.Redirect(w, r, report.URL, http.StatusSeeOther)
+	}
+}
+
+// readShown is how many of the reports that were read stay on the page.
+const readShown = 20
+
+func (i *Inbox) show(w http.ResponseWriter, r *http.Request, code int, n notice) {
+	units, err := i.Flume.Units(r.Context(), unit.Unfinished...)
+	if err != nil {
+		i.fail(w, err)
+		return
+	}
+	unread, err := i.Store.UnreadReports(r.Context())
+	if err != nil {
+		i.fail(w, err)
+		return
+	}
+	read, err := i.Store.ReadReports(r.Context(), readShown)
+	if err != nil {
+		i.fail(w, err)
+		return
+	}
+	i.render(w, code, "inbox", newPage(units, unread, read, n, i.Now()))
+}
+
+func (i *Inbox) fail(w http.ResponseWriter, err error) {
+	i.Log.Error("cannot show the inbox", "error", err)
+	i.render(w, http.StatusInternalServerError, "message", message{"Something is wrong", "The server cannot show the inbox. Its log says why."})
+}
+
+// render fills in a template first, so half a page is never sent.
+func (i *Inbox) render(w http.ResponseWriter, code int, name string, data any) {
+	var page bytes.Buffer
+	if err := templates.ExecuteTemplate(&page, name, data); err != nil {
+		i.Log.Error("cannot make a page", "page", name, "error", err)
+		http.Error(w, "The server cannot make this page.", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(code)
+	w.Write(page.Bytes())
+}

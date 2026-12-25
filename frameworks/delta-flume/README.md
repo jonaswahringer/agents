@@ -92,7 +92,7 @@ To set up a vessel in a project, follow [new-instance.md](new-instance.md).
 
 ## The program
 
-One program runs the fixed parts, under three names: **`delta`** routes the work, **`flume`** does it, and **`delta-flume`** manages the whole. `dfl` is short for each of them. **So far it takes work in, runs agents on it and takes in their PRs and reports. You still accept or turn them down where they are, such as on GitHub.** The code is in [src/](src/).
+One program runs the fixed parts, under three names: **`delta`** routes the work, **`flume`** does it, and **`delta-flume`** manages the whole. `dfl` is short for each of them. **So far it takes work in, runs agents on it, and brings you what they made to decide on.** The code is in [src/](src/).
 
 On the machine that is always on:
 
@@ -113,6 +113,7 @@ Every other machine and script gets a **token** of its own, which you can take a
 | `device` | your own computers | do everything |
 | `script` | a scan or a CI job | only hand in work |
 | `node` | a machine that runs agents | only fetch work and report on it |
+| `browser` | a browser that you connect to the inbox | only what the inbox shows |
 
 ```
 delta-flume token create --name macbook --kind device    # on a connected machine
@@ -166,7 +167,24 @@ delta trigger --key maintenance/tiro/dependencies/lodash \
 
 The answer is `queued`, `updated` (a new message for a known key) or `dropped` (nothing new). A project or instance that doesn't exist, or whose file has a mistake, is refused. A newly merged instance is found at once; any other change to one counts within about two minutes. A script without a home folder sets `DELTA_FLUME_SERVER` and `DELTA_FLUME_TOKEN`, or sends the same four fields as JSON to `POST /triggers`.
 
-See the work and what it waits for, and try failed work again:
+**Your inbox** is a web page on the server, at `/inbox/`. It shows what waits for you, and you decide right there, on a phone or a computer:
+
+| What waits | What you can do |
+|---|---|
+| a PR or another output | accept it (a PR is merged), turn it down, or ask its agent for changes |
+| an agent's question | answer, or drop the work |
+| a unit that failed | try again, with a hint if you have one, or drop it |
+| a new report | open it, and it counts as read |
+
+You always accept exactly the version you saw. To connect a browser, open the link that this prints; on a phone, tap the message from `delta-flume push test` below. Each works once, for ten minutes:
+
+```
+delta-flume inbox
+```
+
+A script or another website cannot decide for you: the inbox takes only browsers that you connected, and only its own page can send a decision. Whoever holds one of these browsers can decide as you do. `delta-flume token remove --name iphone-browser` shuts one out.
+
+See the work and what it waits for in the terminal, and try failed work again:
 
 ```
 flume queue
@@ -185,10 +203,10 @@ delta-flume push test --name iphone    # once its key is set; then all that wait
 | a PR is ready, an agent asks something, a unit failed | a push with a sound |
 | a new report | a push without one |
 | there was nothing to do | nothing |
-| you have decided, answered or retried, on any device | the push turns into "Handled" on all of them, without a sound |
+| you have decided, answered, retried or read it, on any device | the push turns into "Handled" on all of them, without a sound |
 | a PR that waited for you got a new version | the push turns into "Checks run again", without a sound |
 
-Every push goes to all of your devices. It is encrypted with a key that only your server and the device have, so neither Bark's server nor Apple can read it.
+Every push goes to all of your devices, and a tap opens the inbox. It is encrypted with a key that only your server and the device have, so neither Bark's server nor Apple can read it. If your devices reach the server at another address than `--listen`, such as an `https` one, name it with `delta-flume serve --url`.
 
 **Which work starts first:** the highest priority, then what has waited longest. Every two weeks in the queue count as one step up, at most to high (`--raise-every` changes that). **Where it runs:** on any node that has room and what the instance `needs`. A unit goes back to the node it was on, unless that one takes no work or has been silent for two minutes. If a node disappears for good, `flume retry` gives its running work to another one.
 
@@ -205,11 +223,14 @@ stateDiagram-v2
   running --> failed: the agent cannot start, is silent or over its limit
   running --> queued: the run ends, a newer message waits
   input_required --> queued: a human answers, or a new message arrives
+  input_required --> closed: a human drops it
   in_review --> landed: a human accepts, such as by merging
   in_review --> closed: a human turns it down
   in_review --> queued: a new message arrives
   in_review --> queued: a check fails, and its agent repairs it
+  in_review --> queued: a human asks for changes
   failed --> queued: a human retries, or a new message arrives
+  failed --> closed: a human drops it
   landed --> queued: a new message arrives
   closed --> queued: a new message arrives
 ```

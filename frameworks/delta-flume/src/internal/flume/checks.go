@@ -18,6 +18,10 @@ type Service interface {
 	// Explain says all it can about what is wrong with a broken output, for
 	// its agent. It takes many requests, so it is asked only when needed.
 	Explain(ctx context.Context, url string) (string, error)
+	// Accept puts an output into use, such as by merging it, and refuses when
+	// it is no longer the version that the human saw. TurnDown closes it.
+	Accept(ctx context.Context, url, version string) error
+	TurnDown(ctx context.Context, url string) error
 }
 
 // checks is what is known about the outputs that wait, by address.

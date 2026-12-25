@@ -123,6 +123,25 @@ func TestStatus(t *testing.T) {
 	}
 }
 
+func TestDeciding(t *testing.T) {
+	for method, how := range map[string]string{"SQUASH": "--squash", "MERGE": "--merge", "REBASE": "--rebase"} {
+		g, calls := fake(t, map[string]string{"repo-view": method, "pr-merge": ""})
+		if err := g.Accept(t.Context(), pr1, "abc"); err != nil || !strings.Contains(calls(), "pr merge "+pr1+" "+how+" --match-head-commit abc") {
+			t.Errorf("%s: %v, gh was called with:\n%s", method, err, calls())
+		}
+	}
+	g, calls := fake(t, map[string]string{"repo-view": "MERGE", "pr-close": ""})
+	if err := g.Accept(t.Context(), pr1, ""); err == nil || calls() != "" {
+		t.Errorf("without a version: %v, gh was called with:\n%s", err, calls())
+	}
+	if err := g.Accept(t.Context(), pr1, "abc"); err == nil || !strings.Contains(err.Error(), "no answer to pr merge") {
+		t.Errorf("GitHub refuses: %v", err)
+	}
+	if err := g.TurnDown(t.Context(), pr1); err != nil || !strings.Contains(calls(), "pr close "+pr1) {
+		t.Errorf("turning down: %v, gh was called with:\n%s", err, calls())
+	}
+}
+
 func TestExplain(t *testing.T) {
 	check := func(name, link, description string) string {
 		return `{"name":"` + name + `","bucket":"fail","link":"` + link + `","description":"` + description + `"}`

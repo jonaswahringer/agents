@@ -185,13 +185,47 @@ func (u *Unit) Return(note string, now time.Time) error {
 	if u.Returned >= MaxReturns {
 		return fmt.Errorf("%s: %w: it has been back %d times", u.Key, ErrStatus, u.Returned)
 	}
+	u.Returned++
+	u.rework(note, now)
+	return nil
+}
+
+// Revise: a human wants changes to what was handed in. The same agent makes
+// them on the same branch.
+func (u *Unit) Revise(note string, now time.Time) error {
+	if err := u.must("ask for changes to", InReview); err != nil {
+		return err
+	}
+	u.Returned = 0
+	u.rework(note, now)
+	return nil
+}
+
+// rework queues a unit in review again. Nobody can decide on its outputs until
+// they are handed in again.
+func (u *Unit) rework(note string, now time.Time) {
 	for i, o := range u.Outputs {
-		o.Ready, o.Problem = false, ""
+		o.Ready, o.Version, o.Problem = false, "", ""
 		u.setOutput(i, o)
 	}
-	u.Returned++
 	u.Note = note
 	u.enqueue(now)
+}
+
+// Drop: a human wants nothing more of a unit that waits for them. What it has
+// handed in and still waits is turned down.
+func (u *Unit) Drop(now time.Time) error {
+	if err := u.must("drop", InputRequired, Failed); err != nil {
+		return err
+	}
+	for i, o := range u.Outputs {
+		if o.Decision == Waiting {
+			o.Decision, o.Ready, o.Problem = TurnedDown, false, ""
+			u.setOutput(i, o)
+		}
+	}
+	u.Note = ""
+	u.set(Closed, now)
 	return nil
 }
 

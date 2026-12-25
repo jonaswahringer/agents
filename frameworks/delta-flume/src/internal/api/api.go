@@ -31,6 +31,8 @@ const (
 	// PushDevices/<name>. PushTest: POST a PushTested to send a message.
 	PushDevices = "/push/devices"
 	PushTest    = "/push/test"
+	// Invites: POST a NewInvite, get an Invite.
+	Invites = "/invites"
 	// Me: GET the token the caller is using.
 	Me = "/me"
 )
@@ -141,6 +143,17 @@ type Work struct {
 	MayChangeCI bool `json:"may_change_ci"`
 	// Update is only what is new, for the agent that had the unit before.
 	Update string `json:"update"`
+}
+
+// NewInvite asks for a way into the inbox for a browser. A name lets several
+// browsers be told apart; without one it is the caller's.
+type NewInvite struct {
+	Name string `json:"name"`
+}
+
+// Invite is the path, on the server, that lets one browser in, once.
+type Invite struct {
+	Path string `json:"path"`
 }
 
 // NewToken asks for a token.

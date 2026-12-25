@@ -44,6 +44,7 @@ var commands = []command{
 	{"flume", "report", "for agents: hand in a report", report},
 	{"flume", "done", "for agents: say that you are finished", done},
 	{"flume", "ask", "for agents: ask a human something, and stop", ask},
+	{whole, "inbox", "open the inbox in a browser: what waits for you", openInbox},
 	{whole, "serve", "run the server", serve},
 	{whole, "node", "run agents on this machine", runNode},
 	{whole, "connect", "let this machine use a server", connect},
