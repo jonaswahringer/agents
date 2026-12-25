@@ -4,9 +4,12 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -216,6 +219,33 @@ func TestLostTokens(t *testing.T) {
 	if got := w.must(w.home, "", "dfl token list"); strings.Count(got, "device") != 1 {
 		t.Errorf("tokens: %q", got)
 	}
+}
+
+func TestPushDevices(t *testing.T) {
+	w := newWorld(t)
+	defer w.start()()
+	var got []string
+	bark := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		var m map[string]string
+		json.NewDecoder(r.Body).Decode(&m)
+		got = append(got, m["device_key"])
+	}))
+	defer bark.Close()
+	w.fails(w.home, "no device yet", "", "dfl push test")
+	w.fails(w.home, "no address was given", "\n", "dfl push add --name iphone")
+	w.fails(w.home, "copy it from the Bark app", "iphone\n", "dfl push add --name iphone")
+	if out := w.must(w.home, bark.URL+"/secret\n", "dfl push add --name iphone"); !strings.Contains(out, "AES256") || !strings.Contains(out, "\n  key ") {
+		t.Errorf("add: %q", out)
+	}
+	w.must(w.home, "", "dfl push test")
+	if len(got) != 1 || got[0] != "secret" {
+		t.Errorf("Bark got messages for %q", got)
+	}
+	if out := w.must(w.home, "", "dfl push list"); out != "iphone\n" {
+		t.Errorf("list: %q", out)
+	}
+	w.must(w.home, "", "dfl push remove --name iphone")
+	w.fails(w.home, "no such device", "", "dfl push remove --name iphone")
 }
 
 func TestConnectCanBeStopped(t *testing.T) {

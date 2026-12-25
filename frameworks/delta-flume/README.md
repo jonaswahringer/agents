@@ -173,6 +173,22 @@ flume queue
 flume retry --key maintenance/tiro/dependencies/lodash --note "the registry is back"
 ```
 
+**Your phone and computer tell you** when something waits. The first push service is [Bark](https://bark.day.app), an app for iPhone, iPad and Mac whose server you run yourself:
+
+```
+delta-flume push add --name iphone    # asks for the device's address in Bark
+delta-flume push test
+```
+
+| What happened | What you get |
+|---|---|
+| a PR is ready, an agent asks something, a unit failed | a push with a sound |
+| a new report | a push without one |
+| there was nothing to do | nothing |
+| you have decided, answered or retried, on any device | the push turns into "Handled" on all of them, without a sound |
+
+Every push goes to all of your devices. It is encrypted with a key that only your server and the device have, so neither Bark's server nor Apple can read it.
+
 **Which work starts first:** the highest priority, then what has waited longest. Every two weeks in the queue count as one step up, at most to high (`--raise-every` changes that). **Where it runs:** on any node that has room and what the instance `needs`. A unit goes back to the node it was on, unless that one takes no work or has been silent for two minutes. If a node disappears for good, `flume retry` gives its running work to another one.
 
 These are all the statuses a unit can have, and everything that changes one:

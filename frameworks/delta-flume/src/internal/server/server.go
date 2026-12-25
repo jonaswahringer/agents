@@ -18,6 +18,7 @@ import (
 	"github.com/jonaswahringer/delta-flume/src/internal/api"
 	"github.com/jonaswahringer/delta-flume/src/internal/flume"
 	"github.com/jonaswahringer/delta-flume/src/internal/project"
+	"github.com/jonaswahringer/delta-flume/src/internal/push"
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
 	"github.com/jonaswahringer/delta-flume/src/internal/vessel"
 )
@@ -39,6 +40,7 @@ type Server struct {
 	Store    Store
 	Projects Projects
 	Flume    *flume.Flume
+	Push     *push.Pusher
 	Log      *slog.Logger
 	Now      func() time.Time
 }
@@ -53,19 +55,23 @@ func (s *Server) Handler() http.Handler {
 	)
 	mux := http.NewServeMux()
 	for path, handler := range map[string]http.Handler{
-		"GET " + api.Me:                    s.only(anyone, s.me),
-		"POST " + api.Triggers:             s.only(handsIn, s.trigger),
-		"GET " + api.Units:                 s.only(device, s.units),
-		"POST " + api.Retry:                s.only(device, s.retry),
-		"POST " + api.Sync:                 s.only(node, s.sync),
-		"POST " + api.Done:                 s.only(node, s.done),
-		"POST " + api.Ask:                  s.only(node, s.ask),
-		"POST " + api.Output:               s.only(node, s.output),
-		"GET " + api.Projects:              s.only(device, s.projects),
-		"POST " + api.Projects:             s.only(device, s.addProject),
-		"GET " + api.Tokens:                s.only(device, s.tokens),
-		"POST " + api.Tokens:               s.only(device, s.addToken),
-		"DELETE " + api.Tokens + "/{name}": s.only(device, s.removeToken),
+		"GET " + api.Me:                         s.only(anyone, s.me),
+		"POST " + api.Triggers:                  s.only(handsIn, s.trigger),
+		"GET " + api.Units:                      s.only(device, s.units),
+		"POST " + api.Retry:                     s.only(device, s.retry),
+		"POST " + api.Sync:                      s.only(node, s.sync),
+		"POST " + api.Done:                      s.only(node, s.done),
+		"POST " + api.Ask:                       s.only(node, s.ask),
+		"POST " + api.Output:                    s.only(node, s.output),
+		"GET " + api.Projects:                   s.only(device, s.projects),
+		"POST " + api.Projects:                  s.only(device, s.addProject),
+		"GET " + api.Tokens:                     s.only(device, s.tokens),
+		"POST " + api.Tokens:                    s.only(device, s.addToken),
+		"DELETE " + api.Tokens + "/{name}":      s.only(device, s.removeToken),
+		"GET " + api.PushDevices:                s.only(device, s.pushDevices),
+		"POST " + api.PushDevices:               s.only(device, s.addPushDevice),
+		"DELETE " + api.PushDevices + "/{name}": s.only(device, s.removePushDevice),
+		"POST " + api.PushTest:                  s.only(device, s.testPush),
 	} {
 		mux.Handle(path, handler)
 	}
@@ -265,6 +271,11 @@ var codes = []struct {
 	{project.ErrTaken, http.StatusConflict},
 	{access.ErrTaken, http.StatusConflict},
 	{flume.ErrKind, http.StatusBadRequest},
+	{access.ErrName, http.StatusBadRequest},
+	{push.ErrAddress, http.StatusBadRequest},
+	{push.ErrUnknown, http.StatusNotFound},
+	{push.ErrTaken, http.StatusConflict},
+	{push.ErrNone, http.StatusConflict},
 	{unit.ErrOldRun, http.StatusConflict},
 	{unit.ErrStatus, http.StatusConflict},
 	{access.ErrLast, http.StatusConflict},

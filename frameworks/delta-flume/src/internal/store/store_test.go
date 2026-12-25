@@ -427,6 +427,7 @@ func TestQueriesUseAnIndex(t *testing.T) {
 	}
 	check(unitByKey, "a")
 	check(tokenByHash, "a")
+	check(landedSince, "landed", 0)
 	text, args := unitsWith([]unit.Status{unit.Queued, unit.Running})
 	check(text, args...)
 	text, args = newestLines(key("vite"), 10)
@@ -481,5 +482,30 @@ func TestUpgrade(t *testing.T) {
 	if db, err := Open(t.Context(), path); err == nil {
 		db.Close()
 		t.Error("a file from a newer flume must be refused")
+	}
+}
+
+// What an agent asked must not be lost when something else happens to its
+// unit meanwhile, such as a decision on an output.
+func TestTheQuestionStays(t *testing.T) {
+	db := open(t, filepath.Join(t.TempDir(), "flume.db"))
+	add(t, db, newUnit("vite", "one"), "a first message")
+	step := func(detail string, do func(u *unit.Unit) error) {
+		t.Helper()
+		if err := db.Change(t.Context(), key("vite"), func(u *unit.Unit) (*unit.Unit, string, error) { return u, detail, do(u) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	step("started", func(u *unit.Unit) error { return u.Start("mac", unit.Terms{}, at) })
+	step("handed in", func(u *unit.Unit) error { return u.HandIn("pull_request", "pr", true, at) })
+	step("MIT or GPL?", func(u *unit.Unit) error { return u.Ask(at) })
+	step("accepted", func(u *unit.Unit) error { return u.Accept("pr", at) })
+	units, err := db.Units(t.Context(), unit.InputRequired)
+	if err != nil || len(units) != 1 || units[0].Detail != "MIT or GPL?" {
+		t.Errorf("got %+v, %v", units, err)
+	}
+	step("answered", func(u *unit.Unit) error { return u.Answer("MIT", at) })
+	if units, _ = db.Units(t.Context(), unit.Queued); len(units) != 1 || units[0].Detail != "answered" {
+		t.Errorf("after the answer: %+v", units)
 	}
 }
