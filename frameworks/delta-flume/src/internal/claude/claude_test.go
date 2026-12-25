@@ -145,6 +145,39 @@ func TestTheWall(t *testing.T) {
 	}
 }
 
+func TestOnlySomeReadTheWeb(t *testing.T) {
+	j := job(t)
+	for _, reads := range []bool{false, true} {
+		j.ReadsWeb = reads
+		cmd, err := Runner{Program: "/bin/claude"}.Command(j)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, err := os.ReadFile(filepath.Join(j.Folder, "claude.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got struct {
+			Permissions struct{ Allow []string }
+			Hooks       struct {
+				PreToolUse []struct {
+					Matcher string
+					Hooks   []struct{ Command string }
+				}
+			}
+		}
+		if err := json.Unmarshal(text, &got); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(strings.Join(cmd.Args, " "), "WebFetch") != reads || slices.Contains(got.Permissions.Allow, "WebFetch") != reads {
+			t.Errorf("reads the web: %v; got %q and %s", reads, cmd.Args, text)
+		}
+		if h := got.Hooks.PreToolUse; len(h) != 1 || h[0].Matcher != "WebFetch" || !strings.HasSuffix(h[0].Hooks[0].Command, "check-web || exit 2") {
+			t.Errorf("nothing checks the pages: %s", text)
+		}
+	}
+}
+
 func isLink(path string) bool {
 	info, err := os.Lstat(path)
 	return err == nil && info.Mode()&os.ModeSymlink != 0

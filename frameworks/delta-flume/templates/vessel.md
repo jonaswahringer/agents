@@ -5,7 +5,7 @@ outputs:
 
 # <Name> vessel
 
-<!-- Copy to vessels/<type>@1.md. The agent gets this file with every unit, so write only what it or the trigger needs. Small wording fixes go into the same file. When the rules change, copy it to the next version, such as <type>@2.md, so instances move over one at a time. -->
+<!-- Copy to vessels/<type>@1.md. When its agents need the web, add "reads_web: true" at the top: they can then search and read any public page, so let them hand in only what does no harm when a page has misled them. The agent gets this file with every unit, so write only what it or the trigger needs. Small wording fixes go into the same file. When the rules change, copy it to the next version, such as <type>@2.md, so instances move over one at a time. -->
 
 ## Purpose
 

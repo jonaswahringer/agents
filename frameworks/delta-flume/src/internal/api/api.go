@@ -139,6 +139,8 @@ type Work struct {
 	Task string `json:"task"`
 	// Outputs are the kinds of output the agent may hand in.
 	Outputs []string `json:"outputs"`
+	// ReadsWeb: it may search the web and read public pages.
+	ReadsWeb bool `json:"reads_web"`
 	// MayChangeCI: it may hand in changes to what runs in the project's CI.
 	MayChangeCI bool `json:"may_change_ci"`
 	// Update is only what is new, for the agent that had the unit before.

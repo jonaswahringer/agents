@@ -100,3 +100,6 @@ func machineHas(more string) []string {
 	}
 	return has
 }
+
+// checkWeb is what an agent's program runs before it opens a web page.
+func checkWeb(ctx context.Context, c call) error { return claude.CheckWeb(ctx, c.stdin) }
