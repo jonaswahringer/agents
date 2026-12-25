@@ -46,7 +46,7 @@ func (n *Node) run(ctx context.Context, a *agent) (reason string) {
 	}
 	watched, giveUp := context.WithCancelCause(ctx)
 	defer giveUp(nil)
-	go watch(watched, giveUp, place.log(), time.Duration(a.Allowance)*minute)
+	go watch(watched, giveUp, place.log(), n.Silence, time.Duration(a.Allowance)*minute)
 	output, err := n.work(watched, a, place, held)
 	switch problem := n.Runner.Problem(output); {
 	case a.hasSaid():
