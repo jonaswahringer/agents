@@ -133,17 +133,17 @@ func (g GitHub) Accept(ctx context.Context, url, version string) error {
 	}
 	// From here on it has to end well, even when nobody waits for the answer.
 	ctx = context.WithoutCancel(ctx)
-	if _, err := g.run(ctx, "", "pr", "merge", url, how, "--match-head-commit", version); err != nil {
-		return err
-	}
+	_, failed := g.run(ctx, "", "pr", "merge", url, how, "--match-head-commit", version)
 	// Where something is still missing, such as a review, gh tells GitHub to
-	// merge later. That would take any newer version as well.
+	// merge later. That would take any newer version as well. It can have done
+	// so even when its answer got lost.
 	later, asked := g.run(ctx, "", "pr", "view", url, "--json", "autoMergeRequest", "--jq", ".autoMergeRequest != null")
 	if asked == nil && later != "true" {
-		return nil
+		return failed
 	}
-	if _, err := g.run(ctx, "", "pr", "merge", url, "--disable-auto"); err != nil || asked != nil {
-		return errors.Join(asked, err)
+	_, still := g.run(ctx, "", "pr", "merge", url, "--disable-auto")
+	if err := errors.Join(failed, asked, still); err != nil {
+		return err
 	}
 	return errors.New("GitHub does not merge this yet, because its repository asks for more, such as a review; accept it again after that")
 }
