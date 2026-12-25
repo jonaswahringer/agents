@@ -1,3 +1,4 @@
 .DS_Store
 research/
+!.delta-flume/vessels/research/
 skills/.sync-*.lock/
