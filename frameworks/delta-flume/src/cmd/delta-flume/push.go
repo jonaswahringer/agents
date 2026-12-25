@@ -15,8 +15,9 @@ something waits for you.
   --name  the device, such as iphone
 
 It asks for the device's address in the Bark app, https://<server>/<device key>.
-That is a secret, so it is not a flag. If the server wants a login, put it in
-front: https://<user>:<password>@<server>/<device key>
+Leave out what the app's examples have after the key. The address is a secret,
+so it is not a flag. If the server wants a login, put it in front:
+https://<user>:<password>@<server>/<device key>
 `
 
 func pushAdd(ctx context.Context, c call) error {
@@ -47,7 +48,7 @@ func pushAdd(ctx context.Context, c call) error {
 Its messages are encrypted. Open Push Encryption in the Bark app there, and set:
   %s
   key %s
-Then try it with: delta-flume push test
+It gets its first message with: delta-flume push test
 `, *name, bark.Settings, key)
 	return nil
 }
@@ -100,6 +101,6 @@ func pushTest(ctx context.Context, c call) error {
 	if err := server.TestPush(ctx); err != nil {
 		return err
 	}
-	fmt.Fprintln(c.stdout, "sent; if a device shows \"Decryption Failed\", its key is not set yet")
+	fmt.Fprintln(c.stdout, "sent; if a device shows \"Decryption Failed\", set its key and test again")
 	return nil
 }
