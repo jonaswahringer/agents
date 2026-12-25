@@ -28,7 +28,7 @@ import (
 func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) != "flume" {
 		grace = 200 * time.Millisecond
-		silence, lookEvery = 4*time.Second, 50*time.Millisecond
+		silence, lookEvery, minute = 4*time.Second, 50*time.Millisecond, time.Second
 		os.Setenv("A_SECRET", "x") // which no agent may see
 		var err error
 		if temps, err = os.MkdirTemp(temps, "dfl-test-"); err != nil {
@@ -593,6 +593,16 @@ func TestSilence(t *testing.T) {
 	w.hears("ended: the agent was stopped: it was silent for "+spell(silence), "done")
 	w.list(w.one("hangs", 2, "exit 1", `git log -1 --format=%s | grep -q mine && flume done`))
 	w.hears("done")
+}
+
+// TestAllowance: what the server allows a unit gets to the watcher.
+func TestAllowance(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	busy := w.one("busy", 1, `while :; do echo x; sleep 0.1; done`, "")
+	busy.Allowance = 1
+	w.list(busy)
+	w.hears("ended: the agent was stopped: it worked for 1.5s, and 1s are planned for a unit like this")
 }
 
 func TestLimit(t *testing.T) {

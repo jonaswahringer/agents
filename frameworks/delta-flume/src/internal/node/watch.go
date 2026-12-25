@@ -10,11 +10,13 @@ import (
 // The watcher's limits. A test makes them short.
 var (
 	// silence is how long an agent may print nothing. It prints something for
-	// every step it takes, and a single command of its shell cannot take
-	// this long.
+	// every step it takes. A runner must see to it that a single command of
+	// the agent's cannot take this long.
 	silence = 20 * time.Minute
 	// lookEvery is how often the watcher looks.
 	lookEvery = 10 * time.Second
+	// minute is the unit of an allowance.
+	minute = time.Minute
 )
 
 // watch gives up on an agent that is silent, or that takes much longer than
