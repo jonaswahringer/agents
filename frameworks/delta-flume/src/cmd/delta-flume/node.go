@@ -51,7 +51,7 @@ func runNode(ctx context.Context, c call) error {
 	if err != nil {
 		return err
 	}
-	runner, err := claude.Find()
+	runner, err := claude.Find(ctx)
 	if err != nil {
 		return err
 	}

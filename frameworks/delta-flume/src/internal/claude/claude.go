@@ -4,6 +4,7 @@ package claude
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/node"
 )
@@ -25,11 +27,28 @@ type Runner struct {
 	Model string
 }
 
+// oldest is the first version that the wall was tried with. An older one could
+// ignore a setting it does not know, and then its tools could read every file.
+var oldest = []int{2, 1, 355}
+
 // Find looks for claude on the PATH.
-func Find() (Runner, error) {
+func Find(ctx context.Context) (Runner, error) {
 	program, err := exec.LookPath("claude")
 	if err != nil {
 		return Runner{}, errors.New("Claude Code is not installed on this machine, or claude is not on the PATH")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, program, "--version").Output()
+	if err != nil {
+		return Runner{}, fmt.Errorf("ask Claude Code for its version: %w", err)
+	}
+	var version [3]int
+	if _, err := fmt.Sscanf(string(out), "%d.%d.%d", &version[0], &version[1], &version[2]); err != nil {
+		return Runner{}, fmt.Errorf("Claude Code names a version that this program cannot read: %q", out)
+	}
+	if slices.Compare(version[:], oldest) < 0 {
+		return Runner{}, fmt.Errorf("Claude Code is version %d.%d.%d here, and agents need %d.%d.%d or newer; run: claude update", version[0], version[1], version[2], oldest[0], oldest[1], oldest[2])
 	}
 	return Runner{Program: program}, nil
 }

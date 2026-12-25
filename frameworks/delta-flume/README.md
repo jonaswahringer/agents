@@ -121,7 +121,7 @@ delta-flume connect --server http://100.64.0.1:7420      # on the new one; asks 
 
 If you lose every `device` token, move `~/.delta-flume/connection.json` away on the server's machine and start the server again. It makes a new one.
 
-**A machine that runs agents** needs Claude Code, logged in, and a token of its own:
+**A machine that runs agents** needs Claude Code 2.1.355 or newer, logged in, and a token of its own:
 
 ```
 delta-flume token create --name mac-mini --kind node | delta-flume connect --server http://100.64.0.1:7420
