@@ -65,6 +65,7 @@ Every step is one of three kinds, and only a human's verdict is a decision:
 | Implement (SWE) | turn an agreed change into working, verified code | planned |
 | Testing (SWE) | keep a project's tests up to date and compact, for example snapshot tests, and sharpen the suite over time | planned |
 | [Maintenance (SWE)](vessels/maintenance@1.md) | keep software secure, up to date and working | defined |
+| [Research](vessels/research@1.md) | answer a question with evidence, in a report | defined |
 | Meta | improve the overall process, the architecture, or specific vessels | planned |
 
 To add a vessel type, copy [templates/vessel.md](templates/vessel.md) to `vessels/<type>@1.md`. The number is its version: when the rules change, the type gets a new file, and each instance moves to it when a human says so.
@@ -139,7 +140,9 @@ Each unit gets its own checkout and branch there, and its agent goes on in the s
 | the registries packages come from, such as npm and PyPI | every other website, GitHub included |
 | its node, for the four commands below | the server, and everything else on your network |
 
-The settings of the project and your own do not count for it, because they could open the sandbox. It cannot start a server either, not even a local one, so tests that need one run in CI.
+**Only a research agent reads the web.** It can search, and read any public page, because its vessel type says `reads_web: true`. It judges itself how far to trust a page. A page can still try to mislead it, so it has no login within reach, cannot open a page in your own network, and hands in nothing but a report. Its commands are as closed in as any other agent's.
+
+The settings of the project and your own do not count for an agent, because they could open the sandbox. It cannot start a server either, not even a local one, so tests that need one run in CI.
 
 What it can read, it could still send to a package registry, which takes uploads as well. So give a vessel only projects whose code may leave this machine through a mistake of an agent.
 

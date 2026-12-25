@@ -45,11 +45,11 @@ func TestInstance(t *testing.T) {
 
 func TestType(t *testing.T) {
 	files := fstest.MapFS{
-		"a@1.md": {Data: []byte("---\noutputs:\n  report: not_needed\n---\n# A\n")},
+		"a@1.md": {Data: []byte("---\noutputs:\n  report: not_needed\nreads_web: true\n---\n# A\n")},
 		"b@1.md": {Data: []byte("---\noutputs:\n  report: maybe\n---\n")},
 		"c@1.md": {Data: []byte("---\n---\n")},
 	}
-	if got, err := ReadType(files, Ref{"a", 1}); err != nil || got.Outputs["report"] != NotNeeded || got.Text != "# A\n" {
+	if got, err := ReadType(files, Ref{"a", 1}); err != nil || got.Outputs["report"] != NotNeeded || !got.ReadsWeb || got.Text != "# A\n" {
 		t.Errorf("got %+v, %v", got, err)
 	}
 	if _, err := ReadType(files, Ref{"a", 2}); !errors.Is(err, ErrNoType) {

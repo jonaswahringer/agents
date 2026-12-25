@@ -42,6 +42,8 @@ type Type struct {
 	// Outputs are the kinds of output its agents may hand in, and whether a
 	// human has to decide on each.
 	Outputs map[string]Decision
+	// ReadsWeb: its agents may search the web, and read any public page.
+	ReadsWeb bool
 	// Text is the file without its front matter. The agent gets it.
 	Text string
 }
@@ -67,7 +69,8 @@ func ReadType(from fs.FS, ref Ref) (t Type, err error) {
 		return t, err
 	}
 	var head struct {
-		Outputs map[string]Decision `yaml:"outputs"`
+		Outputs  map[string]Decision `yaml:"outputs"`
+		ReadsWeb bool                `yaml:"reads_web"`
 	}
 	text, err := split(file, &head)
 	if err != nil {
@@ -81,7 +84,7 @@ func ReadType(from fs.FS, ref Ref) (t Type, err error) {
 			return t, fmt.Errorf("vessel type %s: output %s is %q, want %s or %s", ref, kind, decision, NeedsDecision, NotNeeded)
 		}
 	}
-	return Type{Ref: ref, Outputs: head.Outputs, Text: text}, nil
+	return Type{Ref: ref, Outputs: head.Outputs, ReadsWeb: head.ReadsWeb, Text: text}, nil
 }
 
 // Instance is one vessel of a type in one project.

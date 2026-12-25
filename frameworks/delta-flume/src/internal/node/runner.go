@@ -33,6 +33,9 @@ type Job struct {
 	// Private are folders that the agent must not read, except for what is in
 	// MayRead and MayWrite.
 	Private []string
+	// ReadsWeb: the agent may search the web and read public pages. Its own
+	// commands still reach nothing but Reach and the registries.
+	ReadsWeb bool
 	// Reach are the addresses on this machine that the agent has to reach,
 	// such as 127.0.0.1:50000.
 	Reach []string

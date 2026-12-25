@@ -56,7 +56,11 @@ func Find(ctx context.Context) (Runner, error) {
 // Command is node.Runner's.
 func (r Runner) Command(job node.Job) (*exec.Cmd, error) {
 	settings := filepath.Join(job.Folder, "claude.json")
-	text, err := json.MarshalIndent(settingsFor(job), "", "  ")
+	check, err := webCheck()
+	if err != nil {
+		return nil, err
+	}
+	text, err := json.MarshalIndent(settingsFor(job, check), "", "  ")
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +78,7 @@ func (r Runner) Command(job node.Job) (*exec.Cmd, error) {
 		// Both can name programs that run outside the sandbox, and an agent
 		// can change the project's.
 		"--setting-sources", "", "--strict-mcp-config",
-		"--tools", strings.Join(tools, ","),
+		"--tools", strings.Join(toolsFor(job), ","),
 	}
 	if r.Model != "" {
 		args = append(args, "--model", r.Model)
@@ -104,7 +108,13 @@ func (r Runner) Command(job node.Job) (*exec.Cmd, error) {
 	return cmd, nil
 }
 
-var tools = []string{"Bash", "Read", "Edit", "Write", "Glob", "Grep", "Task", "TodoWrite"}
+func toolsFor(job node.Job) []string {
+	tools := []string{"Bash", "Read", "Edit", "Write", "Glob", "Grep", "Task", "TodoWrite"}
+	if job.ReadsWeb {
+		tools = append(tools, "WebSearch", "WebFetch")
+	}
+	return tools
+}
 
 // registries are where packages come from. They are the only places outside
 // this machine that a command of the agent can reach. Go's is missing, because
@@ -119,26 +129,33 @@ var registries = []string{
 // settingsFor is the wall around the agent. Claude Code's own tools stay in the
 // checkout, and its shell runs in a sandbox of the operating system. If that
 // sandbox is missing, Claude Code does not start.
-func settingsFor(job node.Job) any {
+func settingsFor(job node.Job, webCheck string) any {
 	type object = map[string]any
+	type list = []any
 	return object{
 		"includeCoAuthoredBy": false, // the commits are the user's
 		"permissions": object{
 			// What is not allowed below would need a person's yes. Nobody is
 			// there, so it is refused, unless the hook below says yes.
 			"defaultMode":                          "default",
-			"allow":                                tools,
+			"allow":                                toolsFor(job),
 			"deny":                                 []string{"Edit(/.git/**)", "Edit(/.claude/**)"},
 			"blockReadsOutsideWorkingDirectories":  true,
 			"blockWritesOutsideWorkingDirectories": true,
 		},
-		// Claude Code wants a yes for some shell commands only because of how
-		// they are written, such as one with a path outside the checkout and an
-		// equals sign. An agent took that for a ban on all commands, and gave
-		// up. The sandbox is what holds a command back, however it is written.
-		"hooks": object{"PermissionRequest": []object{{
-			"matcher": "^Bash$", "hooks": []object{{"type": "command", "command": "echo '" + yes + "'"}},
-		}}},
+		"hooks": object{
+			"PreToolUse": list{object{
+				"matcher": "WebFetch", "hooks": list{object{"type": "command", "command": webCheck}},
+			}},
+			// Claude Code wants a yes for some shell commands only because of
+			// how they are written, such as one with a path outside the checkout
+			// and an equals sign. An agent took that for a ban on all commands,
+			// and gave up. The sandbox is what holds a command back, however it
+			// is written.
+			"PermissionRequest": list{object{
+				"matcher": "^Bash$", "hooks": list{object{"type": "command", "command": "echo '" + yes + "'"}},
+			}},
+		},
 		"sandbox": object{
 			"enabled":                  true,
 			"failIfUnavailable":        true,
