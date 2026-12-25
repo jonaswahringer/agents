@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"os/exec"
@@ -15,6 +16,21 @@ func run(t *testing.T, folder string, args ...string) {
 	cmd := exec.Command("git", append([]string{"-C", folder, "-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"}, args...)...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+// TestHelpersStop: git's helpers do not go on after it was stopped.
+func TestHelpersStop(t *testing.T) {
+	folder := t.TempDir()
+	run(t, folder, "init", "-q")
+	mark := filepath.Join(folder, "mark")
+	run(t, folder, "config", "alias.wait", "!(sleep 1; touch '"+mark+"') & sleep 5")
+	if _, err := Git(t.Context(), folder, 200*time.Millisecond, "wait"); err == nil {
+		t.Error("it did not stop")
+	}
+	time.Sleep(1200 * time.Millisecond)
+	if _, err := os.Stat(mark); err == nil {
+		t.Error("a helper went on")
 	}
 }
 
@@ -106,6 +122,8 @@ func TestHand(t *testing.T) {
 	h.commit(h.agent, "one")
 	hand(nil, "one first")
 	hand(nil, "one first") // the same again
+	// The node was cut off right after a push, and has not seen it arrive.
+	run(t, h.clone.Folder, "update-ref", "-d", "refs/remotes/origin/mine")
 	run(t, h.agent, "commit", "-q", "--amend", "--allow-empty", "-m", "better")
 	hand(nil, "better first")
 
@@ -163,6 +181,17 @@ func TestHandGuardsFolders(t *testing.T) {
 	if err := h.in(); err != nil {
 		t.Errorf("it is allowed: %v", err)
 	}
+
+	// The default branch no longer has a workflow, and an old commit does.
+	h.commit(h.origin, "old", ".github/workflows/old.yml")
+	run(t, h.agent, "fetch", "-q")
+	run(t, h.agent, "reset", "-q", "--hard", "origin/main")
+	h.commit(h.agent, "from an old start")
+	run(t, h.origin, "rm", "-q", ".github/workflows/old.yml")
+	h.commit(h.origin, "gone")
+	if err := h.in(".github"); !errors.Is(err, ErrGuarded) {
+		t.Errorf("a workflow from an old commit: %v", err)
+	}
 }
 
 // TestHandDoesNotTrustThePack: an agent can hand in any bytes.
@@ -178,6 +207,21 @@ func TestHandDoesNotTrustThePack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// What git does with a link to a repository is up to that repository.
+	linked := filepath.Join(h.folder, "linked")
+	decoy := filepath.Join(h.folder, "decoy")
+	if err := os.WriteFile(decoy, []byte("oauth_token: DECOY"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run(t, h.folder, "clone", "-q", h.agent, linked)
+	run(t, linked, "checkout", "-q", "-B", "mine", "origin/mine")
+	if err := os.Symlink(decoy, filepath.Join(linked, ".git", "shallow")); err != nil {
+		t.Fatal(err)
+	}
+	link := []byte("gitdir: " + linked + "/.git\n")
+	if err := h.clone.Hand(t.Context(), link, "mine", nil); err == nil || strings.Contains(err.Error(), "DECOY") {
+		t.Errorf("a link: %v", err)
+	}
 	// A repository of the user's that the agent cannot read, but knows of.
 	private := filepath.Join(h.folder, "private")
 	run(t, h.folder, "init", "-q", "-b", "mine", private)
@@ -185,7 +229,7 @@ func TestHandDoesNotTrustThePack(t *testing.T) {
 	secret, _ := exec.Command("git", "-C", private, "rev-parse", "HEAD").Output()
 	borrowed := []byte("# v2 git bundle\n-" + strings.TrimSpace(string(secret)) + " \n" + strings.TrimSpace(string(secret)) + " refs/heads/mine\n\n")
 	for name, pack := range map[string][]byte{
-		"nothing": nil, "no pack": []byte("gitdir: " + private), "cut off": good[:len(good)-30], "another branch": other, "commits it does not have": borrowed,
+		"nothing": nil, "a link to a private one": []byte("gitdir: " + private + "/.git\n"), "a newer kind": bytes.Replace(good, []byte("v2"), []byte("v3"), 1), "cut off": good[:len(good)-30], "another branch": other, "commits it does not have": borrowed,
 	} {
 		if err := h.clone.Hand(t.Context(), pack, "mine", nil); err == nil {
 			t.Errorf("%s: it was taken", name)

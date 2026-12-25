@@ -162,11 +162,16 @@ func Git(ctx context.Context, folder string, limit time.Duration, args ...string
 		// ssh asks on the terminal by itself, unless it is told not to.
 		cmd.Env = append(cmd.Env, "GIT_SSH_COMMAND=ssh -oBatchMode=yes")
 	}
+	// Git starts helpers, which can go on without it. So all of them are stopped.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	// Git removes its lock files when it is asked to stop, not when it is killed.
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	// A helper that git started can hold its output open after git is gone.
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
+	// A helper can hold git's output open after git is gone.
 	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
+	if ctx.Err() != nil && cmd.Process != nil {
+		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
 	if exit := (*exec.ExitError)(nil); errors.As(err, &exit) && len(exit.Stderr) > 0 {
 		err = fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exit.Stderr)))
 	}

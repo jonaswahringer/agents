@@ -155,9 +155,9 @@ func (v view) result() (worst result) {
 
 func (r run) result() result {
 	switch {
-	case slices.Contains([]string{"SUCCESS", "NEUTRAL", "SKIPPED", "STALE"}, r.Conclusion+r.State):
+	case slices.Contains([]string{"SUCCESS", "NEUTRAL", "SKIPPED"}, r.Conclusion+r.State):
 		return passed
-	case r.State == "" && r.Status != "COMPLETED", r.State == "PENDING", r.State == "EXPECTED":
+	case r.State == "" && r.Status != "COMPLETED", r.Conclusion == "STALE", r.State == "PENDING", r.State == "EXPECTED":
 		return running
 	}
 	return failed

@@ -45,7 +45,7 @@ func (n *Node) pullRequest(r *http.Request, a *agent) (any, error) {
 		guarded = nil
 	}
 	if err := clone.Hand(r.Context(), in.Pack, a.Branch, guarded); errors.Is(err, repo.ErrGuarded) {
-		return nil, fmt.Errorf("%w. It is what runs in the project's CI, so ask a human to allow it with may_change_ci in the instance file", err)
+		return nil, fmt.Errorf("%w. It is what runs in the project's CI, and there it must be as on the default branch. If you have not touched it, run: git fetch origin && git merge origin/HEAD. If the work cannot do without, ask a human to allow it with may_change_ci in the instance file", err)
 	} else if err != nil {
 		return nil, err
 	}
