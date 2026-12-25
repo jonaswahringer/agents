@@ -1,5 +1,5 @@
-// Package server is delta-flume's API. Every trigger comes in through it, so
-// every check on one is made here.
+// Package server is delta-flume's API: it says who may do what, and hands each
+// request to delta or flume.
 package server
 
 import (
@@ -16,6 +16,7 @@ import (
 
 	"github.com/jonaswahringer/delta-flume/src/internal/access"
 	"github.com/jonaswahringer/delta-flume/src/internal/api"
+	"github.com/jonaswahringer/delta-flume/src/internal/delta"
 	"github.com/jonaswahringer/delta-flume/src/internal/flume"
 	"github.com/jonaswahringer/delta-flume/src/internal/inbox"
 	"github.com/jonaswahringer/delta-flume/src/internal/project"
@@ -23,12 +24,6 @@ import (
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
 	"github.com/jonaswahringer/delta-flume/src/internal/vessel"
 )
-
-// Store keeps the units and the tokens. See store.DB.
-type Store interface {
-	Change(ctx context.Context, key unit.Key, step func(old *unit.Unit) (next *unit.Unit, detail string, err error)) error
-	Tokens
-}
 
 // Projects says which projects there are. See project.Projects.
 type Projects interface {
@@ -38,8 +33,9 @@ type Projects interface {
 
 // Server answers the API.
 type Server struct {
-	Store    Store
+	Store    Tokens
 	Projects Projects
+	Intake   *delta.Intake
 	Flume    *flume.Flume
 	Push     *push.Pusher
 	Inbox    *inbox.Inbox
@@ -111,45 +107,9 @@ func (s *Server) trigger(w http.ResponseWriter, r *http.Request, caller access.T
 	if err := read(w, r, &in); err != nil {
 		return nil, err
 	}
-	now := s.Now()
-	receipt, err := s.takeIn(r.Context(), unit.Submission{
-		Key: in.Key, Message: in.Message, Priority: in.Priority,
-		TriggerName: in.TriggerName, TriggeredBy: caller.Name, TriggeredAt: now,
-	}, now)
-	if err != nil {
-		return nil, err
-	}
-	s.Log.Info(string(receipt.Result), "key", in.Key.String(), "status", receipt.Status, "trigger", in.TriggerName, "by", caller.Name)
-	return receipt, nil
-}
-
-// takeIn makes a unit of a trigger, or gives the message to the unit that has
-// its key.
-func (s *Server) takeIn(ctx context.Context, in unit.Submission, now time.Time) (receipt api.Receipt, err error) {
-	if err := in.Check(); err != nil {
-		return receipt, invalid(err)
-	}
-	if err := s.Flume.Check(ctx, in.Key); err != nil {
-		return receipt, err
-	}
-	err = s.Store.Change(ctx, in.Key, func(old *unit.Unit) (*unit.Unit, string, error) {
-		if old == nil {
-			first := unit.New(in, now)
-			receipt = api.Receipt{Result: api.Queued, Status: first.Status}
-			return &first, "first message, from " + in.TriggerName, nil
-		}
-		fresh, err := old.Receive(in, now)
-		if err != nil {
-			return nil, "", err
-		}
-		if !fresh {
-			receipt = api.Receipt{Result: api.Dropped, Status: old.Status}
-			return nil, "", nil
-		}
-		receipt = api.Receipt{Result: api.Updated, Status: old.Status}
-		return old, "new message, from " + in.TriggerName, nil
+	return s.Intake.Take(r.Context(), unit.Submission{
+		Key: in.Key, Message: in.Message, Priority: in.Priority, TriggerName: in.TriggerName, TriggeredBy: caller.Name,
 	})
-	return receipt, err
 }
 
 func (s *Server) units(_ http.ResponseWriter, r *http.Request, _ access.Token) (any, error) {
@@ -286,6 +246,7 @@ var codes = []struct {
 	{errWho, http.StatusUnauthorized},
 	{errKind, http.StatusForbidden},
 	{errInvalid, http.StatusBadRequest},
+	{delta.ErrInvalid, http.StatusBadRequest},
 	{project.ErrInvalid, http.StatusBadRequest},
 	{project.ErrInstance, http.StatusBadRequest},
 	{vessel.ErrNoType, http.StatusBadRequest},

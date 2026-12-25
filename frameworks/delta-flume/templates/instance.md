@@ -2,6 +2,7 @@
 vessel: <type>@<version>
 status: active
 allowance_minutes: 120
+schedule: every sunday at 05:00
 ---
 
 # <Instance> <type> vessel in <project>
@@ -10,6 +11,7 @@ allowance_minutes: 120
 
 status: active or paused. While paused, units wait in the queue.
 allowance_minutes: how long one unit should take. The agent is told, and is stopped at 1.5 times this.
+schedule: when the agent goes on a round, in the server's local time: "every day at 05:00", "every sunday at 05:00" or "every month at 05:00". Leave it out when other triggers bring the work.
 needs: add it only when a unit needs a certain machine, such as "needs: macos".
 may_change_ci: add "may_change_ci: true" only when its work is the CI itself. A changed workflow runs with the project's secrets as soon as it is pushed, before you have seen it. -->
 

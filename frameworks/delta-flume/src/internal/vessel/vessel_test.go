@@ -13,8 +13,11 @@ import (
 )
 
 func TestInstance(t *testing.T) {
-	got, err := ParseInstance([]byte("---\nvessel: maintenance@2\nstatus: paused\nallowance_minutes: 30\nneeds: macos\nmay_change_ci: true\n---\n\n# Docs\n\ntext\n"))
-	want := Instance{Ref{"maintenance", 2}, true, 30 * time.Minute, []string{"macos"}, true, "# Docs\n\ntext\n"}
+	got, err := ParseInstance([]byte("---\nvessel: maintenance@2\nstatus: paused\nallowance_minutes: 30\nneeds: macos\nmay_change_ci: true\nschedule: every sunday at 05:00\n---\n\n# Docs\n\ntext\n"))
+	want := Instance{
+		Vessel: Ref{"maintenance", 2}, Paused: true, Allowance: 30 * time.Minute, Needs: []string{"macos"},
+		Schedule: Schedule{often: weekly, weekday: time.Sunday, hour: 5}, MayChangeCI: true, Text: "# Docs\n\ntext\n",
+	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, %v; want %+v", got, err, want)
 	}
@@ -32,6 +35,7 @@ func TestInstance(t *testing.T) {
 		"---\nvessel: m@1\nstate: active\n---\n":                        "state not found",
 		"---\nvessel: ../m@1\nstatus: on\n---\n":                        "want a type and its version",
 		"---\nvessel: m@1\nstatus: active\nallowance_minutes: 0\n---\n": "allowance_minutes is 0",
+		"---\nvessel: m@1\nstatus: active\nschedule: weekly\n---\n":     `want "every day at 05:00"`,
 	} {
 		if _, err := ParseInstance([]byte(file)); err == nil || !strings.Contains(err.Error(), says) {
 			t.Errorf("%q: got %v, want %q", file, err, says)
