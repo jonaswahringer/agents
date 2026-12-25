@@ -20,6 +20,8 @@ type service struct {
 	explained int
 	// meanwhile happens while the service is asked.
 	meanwhile func()
+	// queues makes it accept later, and not at once.
+	queues bool
 }
 
 func (s *service) Status(context.Context, string) (output.Status, error) {
@@ -33,6 +35,20 @@ func (s *service) Status(context.Context, string) (output.Status, error) {
 func (s *service) Explain(context.Context, string) (string, error) {
 	s.explained++
 	return "all about: " + s.is.Problem, s.err
+}
+
+func (s *service) Accept(_ context.Context, _, version string) error {
+	if s.err == nil && version == s.is.Version && !s.queues {
+		s.is.State = output.Accepted
+	}
+	return s.err
+}
+
+func (s *service) TurnDown(context.Context, string) error {
+	if s.err == nil {
+		s.is.State = output.TurnedDown
+	}
+	return s.err
 }
 
 const url = "https://pr/1"

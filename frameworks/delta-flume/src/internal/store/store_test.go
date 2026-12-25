@@ -420,14 +420,16 @@ func TestQueriesUseAnIndex(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, step := range plan {
-			if strings.HasPrefix(step, "SCAN units") || strings.HasPrefix(step, "SCAN log") || strings.HasPrefix(step, "SCAN tokens") {
+			if strings.HasPrefix(step, "SCAN units") || strings.HasPrefix(step, "SCAN log") || strings.HasPrefix(step, "SCAN tokens") || strings.HasPrefix(step, "SCAN reports") {
 				t.Errorf("%s\nreads a whole table: %q", text, plan)
 			}
 		}
 	}
 	check(unitByKey, "a")
 	check(tokenByHash, "a")
-	check(landedSince, "landed", 0)
+	check(unreadReports)
+	check(readReports, 20)
+	check(reportByID, "x")
 	text, args := unitsWith([]unit.Status{unit.Queued, unit.Running})
 	check(text, args...)
 	text, args = newestLines(key("vite"), 10)

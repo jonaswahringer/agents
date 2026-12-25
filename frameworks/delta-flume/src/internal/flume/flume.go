@@ -23,6 +23,8 @@ import (
 type Store interface {
 	Change(ctx context.Context, key unit.Key, step func(old *unit.Unit) (next *unit.Unit, detail string, err error)) error
 	Units(ctx context.Context, statuses ...unit.Status) ([]unit.Unit, error)
+	// Unit returns nil when there is none with the key.
+	Unit(ctx context.Context, key unit.Key) (*unit.Unit, error)
 }
 
 // Projects reads the vessel instances. See project.Projects.

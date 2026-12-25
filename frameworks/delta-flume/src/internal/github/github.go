@@ -113,6 +113,34 @@ func (g GitHub) Status(ctx context.Context, url string) (s output.Status, err er
 	return s, nil
 }
 
+// Accept merges a pull request the way its repository merges by default. It
+// refuses when someone has pushed since version.
+func (g GitHub) Accept(ctx context.Context, url, version string) error {
+	repo := pull.FindStringSubmatch(url)
+	if repo == nil {
+		return fmt.Errorf("%s is not a pull request on GitHub", url)
+	}
+	if version == "" {
+		return errors.New("nobody knows which version this would merge; look again in a moment")
+	}
+	method, err := g.run(ctx, "", "repo", "view", repo[1], "--json", "viewerDefaultMergeMethod", "--jq", ".viewerDefaultMergeMethod")
+	if err != nil {
+		return err
+	}
+	how, ok := map[string]string{"MERGE": "--merge", "SQUASH": "--squash", "REBASE": "--rebase"}[method]
+	if !ok {
+		return fmt.Errorf("gh names a way to merge that this program does not know: %q", method)
+	}
+	_, err = g.run(ctx, "", "pr", "merge", url, how, "--match-head-commit", version)
+	return err
+}
+
+// TurnDown closes a pull request.
+func (g GitHub) TurnDown(ctx context.Context, url string) error {
+	_, err := g.run(ctx, "", "pr", "close", url)
+	return err
+}
+
 const conflict = "It conflicts with the default branch."
 
 // view is a pull request with every check that has run for its newest commit.

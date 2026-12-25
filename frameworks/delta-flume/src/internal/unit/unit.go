@@ -3,7 +3,10 @@
 // to the next. It touches no disk, network or clock.
 package unit
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // Submission is what a trigger hands in.
 type Submission struct {
@@ -77,6 +80,28 @@ type Unit struct {
 	// what they need to know: the question an agent asked, or why
 	// the unit failed. The store fills it in from the log.
 	Detail string `json:"detail,omitempty"`
+}
+
+// NeedsHuman reports whether the unit goes on only when a human does something.
+// A unit in review does once all of its outputs are ready.
+func (u Unit) NeedsHuman() bool {
+	switch u.Status {
+	case InputRequired, Failed:
+		return true
+	case InReview:
+		return !slices.ContainsFunc(u.With(Waiting), func(o Output) bool { return !o.Ready })
+	}
+	return false
+}
+
+// With returns the outputs that a decision was made about, or not yet.
+func (u Unit) With(d Decision) (outputs []Output) {
+	for _, o := range u.Outputs {
+		if o.Decision == d {
+			outputs = append(outputs, o)
+		}
+	}
+	return outputs
 }
 
 // Terms are what a run keeps to from its start, whatever happens to the

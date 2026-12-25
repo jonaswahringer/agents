@@ -24,6 +24,8 @@ const (
 	Script Kind = "script"
 	// Node: a machine that runs agents.
 	Node Kind = "node"
+	// Browser: a browser that shows the inbox. Its token opens nothing else.
+	Browser Kind = "browser"
 )
 
 // ParseKind reads the name of a kind that a user can make a token for.

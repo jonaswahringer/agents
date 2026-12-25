@@ -140,6 +140,13 @@ func (c *Client) TestPush(ctx context.Context, name string) error {
 	return c.call(ctx, quick, http.MethodPost, api.PushTest, api.PushTested{Name: name}, nil)
 }
 
+// Invite makes a link that lets one browser into the inbox.
+func (c *Client) Invite(ctx context.Context, name string) (link string, err error) {
+	var made api.Invite
+	err = c.call(ctx, quick, http.MethodPost, api.Invites, api.NewInvite{Name: name}, &made)
+	return c.server + made.Path, err
+}
+
 // Me is the token this client uses.
 func (c *Client) Me(ctx context.Context) (token access.Token, err error) {
 	return token, c.call(ctx, quick, http.MethodGet, api.Me, nil, &token)

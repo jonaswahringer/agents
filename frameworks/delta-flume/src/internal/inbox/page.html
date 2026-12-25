@@ -1,0 +1,96 @@
+{{define "top"}}<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="/inbox/style.css">
+{{end}}
+
+{{define "message"}}{{template "top"}}
+<title>{{.Title}}</title>
+<main class="alone">
+  <h1>{{.Title}}</h1>
+  <p>{{.Text}}</p>
+</main>
+{{end}}
+
+{{define "connect"}}{{template "top"}}
+<title>Connect this browser</title>
+<main class="alone">
+  <h1>Connect this browser?</h1>
+  <p>It can then see and decide on everything in your inbox. Its name will be {{.}}.</p>
+  <form method="post"><button class="main">Connect</button></form>
+</main>
+{{end}}
+
+{{define "seen"}}<input type="hidden" name="key" value="{{.Key}}"><input type="hidden" name="run" value="{{.Run}}">{{end}}
+
+{{define "reports"}}<ul class="list">
+  {{range .}}<li><a href="/inbox/reports/{{.ID}}">{{.Key.Subject}}</a> <span class="quiet">{{.Key.Project}}, {{.Age}}</span><p>{{.Message}}</p></li>
+  {{end}}</ul>{{end}}
+
+{{define "inbox"}}{{template "top"}}
+<title>{{with .Waiting}}({{.}}) {{end}}Inbox</title>
+<script src="/inbox/page.js" defer></script>
+<main>
+  <h1>Inbox</h1>
+
+  {{with .Notice}}{{if .Text}}<section class="notice" role="alert">
+    <p>{{with .About}}<strong>{{.}}:</strong> {{end}}{{.Text}}</p>
+    {{with .Typed}}<p class="quiet">You had written:</p><p class="text">{{.}}</p>{{end}}
+  </section>{{end}}{{end}}
+
+  {{if not .Waiting}}<p class="empty">Nothing waits for you.</p>{{end}}
+
+  {{range .Cards}}<article id="{{.Key}}">
+    <header>
+      <span class="tag">{{if .Question}}Question{{else if .Failed}}Failed{{else}}Review{{end}}</span>
+      <span class="quiet">{{.Age}}</span>
+    </header>
+    <h2>{{.Key.Subject}}</h2>
+    <p class="quiet">{{.Key.Project}}, {{.Key.Vessel}}/{{.Key.Instance}}</p>
+
+    {{if .Review}}<p class="text">{{.Message}}</p>
+    {{else}}<p class="text">{{.Detail}}</p>
+    <details><summary>What it is about</summary><p class="text">{{.Message}}</p></details>{{end}}
+
+    {{$unit := .}}{{range .Outputs}}<div class="output">
+      <a href="{{.URL}}" target="_blank" rel="noopener noreferrer">Open the {{kind .Kind}}</a>
+      {{if eq .Decision "accepted"}}<span class="quiet">accepted</span>{{end}}
+      {{if eq .Decision "turned_down"}}<span class="quiet">turned down</span>{{end}}
+      {{with .Problem}}<div class="problem"><p><strong>Its agent could not get this in order.</strong></p><pre tabindex="0">{{.}}</pre></div>{{end}}
+      {{if and $unit.Review (eq .Decision "waiting")}}<form method="post" class="row">
+        {{template "seen" $unit}}<input type="hidden" name="url" value="{{.URL}}"><input type="hidden" name="version" value="{{.Version}}">
+        <button class="main" formaction="/inbox/accept">{{if .Problem}}Accept anyway{{else}}Accept{{end}}</button>
+        <button formaction="/inbox/turn-down">Turn down</button>
+      </form>{{end}}
+    </div>
+    {{end}}
+
+    {{if .Question}}<form method="post" action="/inbox/answer">
+      {{template "seen" .}}
+      <label>Your answer <textarea name="text" rows="3" required></textarea></label>
+      <div class="row"><button class="main">Answer</button><button formaction="/inbox/drop" formnovalidate>Drop it</button></div>
+    </form>
+    {{else if .Failed}}<form method="post" action="/inbox/retry">
+      {{template "seen" .}}
+      <label>What should it know this time? <span class="quiet">Optional</span> <textarea name="text" rows="2"></textarea></label>
+      <div class="row"><button class="main">Try again</button><button formaction="/inbox/drop">Drop it</button></div>
+    </form>
+    {{else}}<details><summary>Ask for changes</summary><form method="post" action="/inbox/revise">
+      {{template "seen" .}}
+      <label>What should be different? <textarea name="text" rows="3" required></textarea></label>
+      <div class="row"><button class="main">Send it back</button></div>
+    </form></details>{{end}}
+  </article>
+  {{end}}
+
+  {{with .Unread}}<section><h2>New reports</h2>{{template "reports" .}}</section>{{end}}
+
+  {{with .Others}}<section><h2>Under way</h2><ul class="list">
+    {{range .}}<li><span>{{.Key.Subject}}</span> <span class="quiet">{{.Key.Project}}, {{.Status}}</span>{{with .Now}}<p>{{.}}</p>{{end}}</li>
+    {{end}}</ul></section>{{end}}
+
+  {{with .Read}}<details class="read"><summary>Reports you have read</summary>{{template "reports" .}}</details>{{end}}
+</main>
+{{end}}

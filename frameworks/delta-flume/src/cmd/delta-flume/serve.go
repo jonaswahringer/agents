@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
@@ -15,6 +17,7 @@ import (
 	"github.com/jonaswahringer/delta-flume/src/internal/bark"
 	"github.com/jonaswahringer/delta-flume/src/internal/flume"
 	"github.com/jonaswahringer/delta-flume/src/internal/github"
+	"github.com/jonaswahringer/delta-flume/src/internal/inbox"
 	"github.com/jonaswahringer/delta-flume/src/internal/lock"
 	"github.com/jonaswahringer/delta-flume/src/internal/output"
 	"github.com/jonaswahringer/delta-flume/src/internal/project"
@@ -29,6 +32,8 @@ const serveUsage = `delta-flume serve runs the server until you stop it.
 
   --listen  an address in your private network (default 127.0.0.1:7420, which
             only this machine can reach)
+  --url     where your devices reach it, when that is another address, such as
+            https://mini.example.ts.net:7420. Pushes link there.
   --raise-every  how long work waits in the queue for each step up in
             priority, such as 168h (default 336h, two weeks; 0 is never)
 
@@ -40,9 +45,13 @@ lost all tokens, move that file away and start again.
 func serve(ctx context.Context, c call) (err error) {
 	flags := c.flags(serveUsage)
 	address := flags.String("listen", "127.0.0.1:7420", "")
+	reach := flags.String("url", "", "")
 	raise := flags.Duration("raise-every", unit.RaiseEvery, "")
 	if done, err := c.parse(flags); done {
 		return err
+	}
+	if u, err := url.Parse(*reach); err != nil || *reach != "" && (u.Scheme != "http" && u.Scheme != "https" || u.Host == "" || strings.Trim(u.Path, "/") != "") {
+		return fmt.Errorf("--url %q: want an address such as https://mini.example.ts.net:7420", *reach)
 	}
 	home, err := findHome()
 	if err != nil {
@@ -85,15 +94,25 @@ func serve(ctx context.Context, c call) (err error) {
 		Services: services,
 	})
 	go flow.KeepChecking(ctx, time.Minute)
-	pusher := &push.Pusher{Store: db, Service: bark.New(), Log: log, Now: time.Now}
+	if *reach == "" && !loopback(listener) {
+		*reach = at
+	}
+	box := &inbox.Inbox{Flume: flow, Store: db, Address: strings.TrimSuffix(*reach, "/"), Log: log, Now: time.Now}
+	pusher := &push.Pusher{Store: db, Service: bark.New(), Inbox: box, Log: log, Now: time.Now}
 	go pusher.Keep(ctx, 5*time.Second)
-	api := &server.Server{Store: db, Projects: projects, Flume: flow, Push: pusher, Log: log, Now: time.Now}
+	api := &server.Server{Store: db, Projects: projects, Flume: flow, Push: pusher, Inbox: box, Log: log, Now: time.Now}
 	go projects.KeepFresh(ctx, 2*time.Minute, func(err error) {
 		if ctx.Err() == nil {
 			log.Warn("cannot fetch", "error", err)
 		}
 	})
 	return server.Serve(ctx, listener, api.Handler())
+}
+
+// loopback reports whether only this machine can reach a listener.
+func loopback(l net.Listener) bool {
+	at, ok := l.Addr().(*net.TCPAddr)
+	return ok && at.IP.IsLoopback()
 }
 
 // connectSelf connects the server's own machine, unless it uses another
