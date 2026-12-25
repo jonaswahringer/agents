@@ -25,6 +25,8 @@ const (
 	// Done and Ask: POST a Run or an Asked, from the node that has the run.
 	Done = "/units/done"
 	Ask  = "/units/ask"
+	// Output: POST a HandedIn, from the node that has the run.
+	Output = "/units/output"
 	// Me: GET the token the caller is using.
 	Me = "/me"
 )
@@ -69,6 +71,14 @@ type Retried struct {
 	Key unit.Key `json:"key"`
 	// Note goes to the agent. It can be empty.
 	Note string `json:"note"`
+}
+
+// HandedIn is an output of a run. What it is and where it is, is known by now;
+// whether a human has to decide on it is up to the vessel type.
+type HandedIn struct {
+	Run
+	Kind string `json:"kind"`
+	URL  string `json:"url"`
 }
 
 // Report is what a node says about itself, every few seconds.
@@ -121,6 +131,8 @@ type Work struct {
 	// Task is everything a new agent needs to know. It is empty while the
 	// server cannot read the vessel's files; the node then waits with a start.
 	Task string `json:"task"`
+	// Outputs are the kinds of output the agent may hand in.
+	Outputs []string `json:"outputs"`
 	// Update is only what is new, for the agent that had the unit before.
 	Update string `json:"update"`
 }

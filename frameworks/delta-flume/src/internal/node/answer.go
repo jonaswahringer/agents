@@ -22,32 +22,36 @@ func (n *Node) answer(listener net.Listener) (stop func()) {
 	for _, path := range packages.Paths() {
 		mux.Handle("GET "+path, packages)
 	}
-	mux.Handle("POST "+api.AgentDone, n.from(func(r *http.Request, a *agent) error {
+	mux.Handle("POST "+api.AgentDone, n.from(func(r *http.Request, a *agent) (any, error) {
 		return n.end(r, a, func(ctx context.Context) error { return n.Server.Done(ctx, a.Run) })
 	}))
-	mux.Handle("POST "+api.AgentAsk, n.from(func(r *http.Request, a *agent) error {
+	mux.Handle("POST "+api.AgentAsk, n.from(func(r *http.Request, a *agent) (any, error) {
 		var in api.Question
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			return err
+			return nil, err
 		}
 		return n.end(r, a, func(ctx context.Context) error {
 			return n.Server.Ask(ctx, api.Asked{Run: a.Run, Question: in.Question})
 		})
 	}))
+	mux.Handle("POST "+api.AgentPR, n.from(n.pullRequest))
+	mux.Handle("POST "+api.AgentReport, n.from(n.report))
 	server := &http.Server{Handler: mux, ReadTimeout: 10 * time.Second}
 	go server.Serve(listener)
 	return func() { server.Close() }
 }
 
 // from finds the agent that is calling.
-func (n *Node) from(do func(*http.Request, *agent) error) http.Handler {
+func (n *Node) from(do func(*http.Request, *agent) (any, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-		code, body := http.StatusOK, any(struct{}{})
-		if a := n.agentWith(access.Bearer(r.Header.Get("Authorization"))); a == nil {
-			code, body = http.StatusUnauthorized, api.Error{Error: "this run is over"}
-		} else if err := do(r, a); err != nil {
-			code, body = http.StatusConflict, api.Error{Error: err.Error()}
+		r.Body = http.MaxBytesReader(w, r.Body, 16<<20)
+		code, body := http.StatusUnauthorized, any(api.Error{Error: "this run is over"})
+		if a := n.agentWith(access.Bearer(r.Header.Get("Authorization"))); a != nil {
+			answer, err := do(r, a)
+			code, body = http.StatusOK, answer
+			if err != nil {
+				code, body = http.StatusConflict, api.Error{Error: err.Error()}
+			}
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(code)
@@ -66,9 +70,9 @@ func (n *Node) agentWith(pass string) *agent {
 
 // end takes in how an agent ends its run. The agent must not wait for the
 // server longer than its own request can take.
-func (n *Node) end(r *http.Request, a *agent, last func(context.Context) error) error {
+func (n *Node) end(r *http.Request, a *agent, last func(context.Context) error) (any, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 20*time.Second)
 	defer cancel()
 	defer n.wakeUp()
-	return a.says(ctx, last)
+	return struct{}{}, a.says(ctx, last)
 }

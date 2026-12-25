@@ -47,3 +47,19 @@ func (a *Agent) Done(ctx context.Context) error {
 func (a *Agent) Ask(ctx context.Context, question string) error {
 	return a.client.call(ctx, quick, http.MethodPost, api.AgentAsk, api.Question{Question: question}, nil)
 }
+
+// PR opens the unit's pull request or updates it, and returns its address.
+func (a *Agent) PR(ctx context.Context, c api.Change) (string, error) {
+	return a.handIn(ctx, api.AgentPR, c)
+}
+
+// Report publishes a report and returns its address.
+func (a *Agent) Report(ctx context.Context, d api.Document) (string, error) {
+	return a.handIn(ctx, api.AgentReport, d)
+}
+
+func (a *Agent) handIn(ctx context.Context, path string, in any) (string, error) {
+	var link api.Link
+	err := a.client.call(ctx, slow, http.MethodPost, path, in, &link)
+	return link.URL, err
+}
