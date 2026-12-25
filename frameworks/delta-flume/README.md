@@ -140,6 +140,8 @@ Each unit gets its own checkout and branch there, and its agent goes on in the s
 
 The settings of the project and your own do not count for it, because they could open the sandbox. It cannot start a server either, not even a local one, so tests that need one run in CI.
 
+What it can read, it could still send to a package registry, which takes uploads as well. So give a vessel only projects whose code may leave this machine through a mistake of an agent.
+
 **How an agent ends its work.** It has four commands, and the node carries them out with your logins:
 
 | Command | What happens |
@@ -150,9 +152,10 @@ The settings of the project and your own do not count for it, because they could
 | `flume done` | the run ends |
 
 - **Only its own:** a node pushes nothing but the unit's branch, and never over someone else's commits. An agent can hand in only what its vessel type lists.
+- **CI:** a PR that changes what runs in CI, such as `.github`, is refused unless the instance file says `may_change_ci: true`. The workflows you have still run an agent's code before you see it, so give them no secret that this code may not have.
 - **Only green PRs:** you hear of a PR once its checks are through. A failed check or a merge conflict goes back to the same agent, at most twice, and then to you with the reason.
 - **Logins:** PRs need the GitHub CLI `gh`, logged in, on each node and on the server's machine.
-- **Report store:** `delta-flume node --report-command "<command>"` names the program that uploads a report. It gets the file's path, and the first address it prints is where the report is.
+- **Report store:** `delta-flume node --report-command "<command>"` names the program that uploads a report. It gets the file's path, and the first address it prints is where the report is. An agent wrote it, so open it as you would a page from a stranger.
 
 A trigger hands in work with one command:
 

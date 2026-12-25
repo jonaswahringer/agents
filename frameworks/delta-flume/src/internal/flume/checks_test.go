@@ -16,18 +16,30 @@ type service struct {
 	is    output.Status
 	err   error
 	calls int
+	// explained is how often someone has asked why.
+	explained int
+	// meanwhile happens while the service is asked.
+	meanwhile func()
 }
 
 func (s *service) Status(context.Context, string) (output.Status, error) {
 	s.calls++
+	if s.meanwhile != nil {
+		s.meanwhile()
+	}
 	return s.is, s.err
+}
+
+func (s *service) Explain(context.Context, string) (string, error) {
+	s.explained++
+	return "all about: " + s.is.Problem, s.err
 }
 
 const url = "https://pr/1"
 
 // reviewed is a world with one unit whose agent has handed in a pull request.
 func reviewed(t *testing.T) (*world, *service, func(want unit.Status, ready bool) unit.Unit) {
-	w, s := newWorld(t), &service{is: output.Status{State: output.Pending, Version: "v1", Checked: true}}
+	w, s := newWorld(t), &service{is: output.Status{State: output.Pending, Version: "v1"}}
 	w.Services = map[string]Service{output.PullRequest: s}
 	w.submit(key("dependencies", "a"), unit.Low)
 	w.turn(1)
@@ -65,6 +77,7 @@ func TestAGreenPullRequest(t *testing.T) {
 	w, s, is := reviewed(t)
 	is(unit.InReview, false)
 	w.waiting(key("dependencies", "a"), "waits for the checks of "+url)
+	w.now = w.now.Add(settle)
 	s.is.State = output.Good
 	if u := is(unit.InReview, true); u.Outputs[0].Version != "v1" || u.Outputs[0].Problem != "" {
 		t.Errorf("got %+v", u.Outputs[0])
@@ -90,18 +103,64 @@ func TestNoChecks(t *testing.T) {
 	is(unit.InReview, true)
 }
 
+func TestANewVersion(t *testing.T) {
+	w, s, is := reviewed(t)
+	s.is.State = output.Good
+	is(unit.InReview, false)
+	w.now = w.now.Add(settle)
+	s.is.Version = "v2" // its checks are not there yet
+	is(unit.InReview, false)
+	w.now = w.now.Add(settle)
+	if u := is(unit.InReview, true); u.Outputs[0].Version != "v2" {
+		t.Errorf("got %+v", u.Outputs[0])
+	}
+	// Someone pushes to it while a human thinks.
+	s.is.Version = "v3"
+	w.now = w.now.Add(later)
+	is(unit.InReview, false)
+	w.now = w.now.Add(settle)
+	is(unit.InReview, true)
+}
+
+// TestAUnitThatMovesOn: something happens to the unit while the service is
+// asked, so the answer is about what was there before.
+func TestAUnitThatMovesOn(t *testing.T) {
+	w, s, is := reviewed(t)
+	is(unit.InReview, false)
+	w.now = w.now.Add(settle)
+	s.is.State = output.Good
+	s.meanwhile = func() {
+		s.meanwhile = nil
+		w.step(key("dependencies", "a"), func(u *unit.Unit) error {
+			again := u.Submission
+			again.Message = "something new"
+			_, err := u.Receive(again, w.now)
+			return err
+		})
+		w.turn(2)
+	}
+	is(unit.InReview, false)
+}
+
 func TestABrokenPullRequest(t *testing.T) {
 	w, s, is := reviewed(t)
 	s.is.State, s.is.Problem = output.Broken, "lint failed"
 	for run := 2; run <= 3; run++ {
 		is(unit.Queued, false)
-		if work := w.turn(run); !strings.Contains(work.Update, "lint failed") {
+		if work := w.turn(run); !strings.Contains(work.Update, "all about: lint failed") {
 			t.Errorf("the agent is not told: %s", work.Update)
 		}
 	}
 	// It had its chances, so a human decides.
-	if u := is(unit.InReview, true); u.Outputs[0].Problem != "lint failed" {
+	if u := is(unit.InReview, true); u.Outputs[0].Problem != "all about: lint failed" {
 		t.Errorf("got %+v", u.Outputs[0])
+	}
+	w.waiting(key("dependencies", "a"), "waits for your decision on "+url+", which is not in order: all about: lint failed")
+	explained := s.explained
+	w.now = w.now.Add(later)
+	is(unit.InReview, true)
+	if s.explained != explained {
+		t.Error("it asks again why, although nothing has changed")
 	}
 	w.now = w.now.Add(later)
 	s.is.State, s.is.Problem = output.Good, ""
@@ -115,13 +174,23 @@ func TestABrokenPullRequest(t *testing.T) {
 
 func TestAConflictAfterItWasReady(t *testing.T) {
 	w, s, is := reviewed(t)
+	is(unit.InReview, false)
+	w.now = w.now.Add(settle)
 	s.is.State = output.Good
 	is(unit.InReview, true)
 	w.now = w.now.Add(later)
 	s.is.State, s.is.Problem = output.Broken, "It conflicts with the default branch."
 	is(unit.Queued, false)
-	if err := w.check(t.Context()); err != nil { // while it waits for its agent
-		t.Error(err)
+	// While it waits for its agent, it is looked at now and then.
+	calls := s.calls
+	is(unit.Queued, false)
+	if s.calls != calls {
+		t.Error("it was looked at again at once")
+	}
+	w.now = w.now.Add(later)
+	is(unit.Queued, false)
+	if s.calls != calls+1 {
+		t.Error("it was not looked at again")
 	}
 }
 
@@ -140,8 +209,17 @@ func TestAServiceThatIsAway(t *testing.T) {
 	if err := w.check(t.Context()); err == nil {
 		t.Error("nobody hears of it")
 	}
+	w.now = w.now.Add(patience)
+	if err := w.check(t.Context()); err == nil {
+		t.Error("nobody hears of it any more")
+	}
 	s.err, s.is.State = nil, output.Good
-	is(unit.InReview, true)
+	w.now = w.now.Add(later)
+	is(unit.InReview, false)
+	w.now = w.now.Add(settle)
+	if u := is(unit.InReview, true); u.Outputs[0].Problem != "" {
+		t.Errorf("got %+v", u.Outputs[0])
+	}
 }
 
 func TestOutputsWithoutAService(t *testing.T) {

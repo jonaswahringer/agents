@@ -11,10 +11,10 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/api"
 	"github.com/jonaswahringer/delta-flume/src/internal/output"
+	"github.com/jonaswahringer/delta-flume/src/internal/repo"
 )
 
 // The agent itself can reach neither origin nor a report store. The node hands
@@ -40,14 +40,27 @@ func (n *Node) pullRequest(r *http.Request, a *agent) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := clone.Hand(r.Context(), n.place(a.Branch).repo(), a.Branch); err != nil {
+	guarded := ci
+	if a.MayChangeCI {
+		guarded = nil
+	}
+	if err := clone.Hand(r.Context(), in.Pack, a.Branch, guarded); errors.Is(err, repo.ErrGuarded) {
+		return nil, fmt.Errorf("%w. It is what runs in the project's CI, so ask a human to allow it with may_change_ci in the instance file", err)
+	} else if err != nil {
 		return nil, err
 	}
 	url, err := n.PullRequests.Propose(r.Context(), output.Proposal{Origin: a.Repo, Branch: a.Branch, Base: base, Title: title, Body: in.Body})
 	if err != nil {
 		return nil, err
 	}
-	return n.handedIn(r.Context(), a, output.PullRequest, url)
+	return n.handedIn(r, a, output.PullRequest, url)
+}
+
+// ci is what says, on the services that people use, what runs in a project's
+// CI. A service runs it as soon as it is pushed, with the project's secrets.
+var ci = []string{
+	".github", ".gitlab-ci.yml", ".gitlab", ".circleci", ".buildkite", ".travis.yml", ".woodpecker", ".woodpecker.yml", ".drone.yml",
+	".forgejo", ".gitea", "azure-pipelines.yml", "bitbucket-pipelines.yml", "Jenkinsfile",
 }
 
 var fileName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
@@ -75,11 +88,14 @@ func (n *Node) report(r *http.Request, a *agent) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return n.handedIn(r.Context(), a, output.Report, url)
+	return n.handedIn(r, a, output.Report, url)
 }
 
 // may says whether the agent's vessel produces this kind of output.
 func (a *agent) may(kind string) error {
+	if a.hasSaid() {
+		return errSaid
+	}
 	if !slices.Contains(a.Outputs, kind) {
 		return fmt.Errorf("this vessel does not hand in a %s, only: %s", kind, strings.Join(a.Outputs, ", "))
 	}
@@ -87,24 +103,9 @@ func (a *agent) may(kind string) error {
 }
 
 // handedIn tells the server where an output is.
-func (n *Node) handedIn(ctx context.Context, a *agent, kind, url string) (any, error) {
+func (n *Node) handedIn(r *http.Request, a *agent, kind, url string) (any, error) {
 	n.Log.Info("handed in", "key", a.Key.String(), "kind", kind, "url", url)
-	return api.Link{URL: url}, insist(ctx, func(ctx context.Context) error {
+	return api.Link{URL: url}, n.says(r, a, func(ctx context.Context) error {
 		return n.Server.HandIn(ctx, api.HandedIn{Run: a.Run, Kind: kind, URL: url})
-	})
-}
-
-// insist tells the server something that the agent needs an answer to. The
-// server may be away for a moment, such as for an update.
-func insist(ctx context.Context, tell func(context.Context) error) error {
-	for wait := time.Second; ; wait *= 2 {
-		if err := tell(ctx); err == nil || isRefusal(err) || wait > 16*time.Second {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(wait):
-		}
-	}
+	}, false)
 }

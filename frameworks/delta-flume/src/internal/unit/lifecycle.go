@@ -158,6 +158,20 @@ func (u *Unit) Present(url, version, problem string, now time.Time) error {
 	return nil
 }
 
+// Withdraw: the output at url has changed since a human was asked to decide on
+// it, so what they were shown is gone.
+func (u *Unit) Withdraw(url string, now time.Time) error {
+	i, err := u.waiting(url)
+	if err != nil {
+		return err
+	}
+	o := u.Outputs[i]
+	o.Ready, o.Version, o.Problem = false, "", ""
+	u.setOutput(i, o)
+	u.UpdatedAt = now
+	return nil
+}
+
 // MaxReturns is how often an output goes back to its agent by itself.
 const MaxReturns = 2
 

@@ -13,13 +13,13 @@ import (
 )
 
 func TestInstance(t *testing.T) {
-	got, err := ParseInstance([]byte("---\nvessel: maintenance@2\nstatus: paused\nallowance_minutes: 30\nneeds: macos\n---\n\n# Docs\n\ntext\n"))
-	want := Instance{Ref{"maintenance", 2}, true, 30 * time.Minute, []string{"macos"}, "# Docs\n\ntext\n"}
+	got, err := ParseInstance([]byte("---\nvessel: maintenance@2\nstatus: paused\nallowance_minutes: 30\nneeds: macos\nmay_change_ci: true\n---\n\n# Docs\n\ntext\n"))
+	want := Instance{Ref{"maintenance", 2}, true, 30 * time.Minute, []string{"macos"}, true, "# Docs\n\ntext\n"}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, %v; want %+v", got, err, want)
 	}
 	got, err = ParseInstance([]byte("---\r\nvessel: maintenance@1\r\nstatus: active\r\nneeds: [macos, docker]\r\n---\r\n"))
-	if err != nil || got.Allowance != DefaultAllowance || got.Paused || len(got.Needs) != 2 {
+	if err != nil || got.Allowance != DefaultAllowance || got.Paused || got.MayChangeCI || len(got.Needs) != 2 {
 		t.Errorf("got %+v, %v", got, err)
 	}
 	for file, says := range map[string]string{

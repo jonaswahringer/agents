@@ -10,7 +10,8 @@ allowance_minutes: 120
 
 status: active or paused. While paused, units wait in the queue.
 allowance_minutes: how long one unit should take. The agent is told, and is stopped at 1.5 times this.
-needs: add it only when a unit needs a certain machine, such as "needs: macos". -->
+needs: add it only when a unit needs a certain machine, such as "needs: macos".
+may_change_ci: add "may_change_ci: true" only when its work is the CI itself. A changed workflow runs with the project's secrets as soon as it is pushed, before you have seen it. -->
 
 ## Here
 

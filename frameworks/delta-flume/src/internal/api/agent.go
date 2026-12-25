@@ -19,10 +19,12 @@ type Question struct {
 	Question string `json:"question"`
 }
 
-// Change is what a pull request says. What it changes is on the unit's branch.
+// Change is a pull request: what it says, and the commits.
 type Change struct {
 	Title string `json:"title"`
 	Body  string `json:"body"`
+	// Pack holds the branch's commits. See repo.Pack.
+	Pack []byte `json:"pack"`
 }
 
 // Document is a report. Name is the name of its file.
