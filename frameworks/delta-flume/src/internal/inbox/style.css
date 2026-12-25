@@ -10,7 +10,7 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--back); color: var(--text); font: 1rem/1.5 system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
-main { max-width: 42rem; margin: 0 auto; padding: 1.5rem max(1rem, env(safe-area-inset-right)) 4rem max(1rem, env(safe-area-inset-left)); }
+main { max-width: 42rem; margin: 0 auto; padding: 1.5rem max(1rem, env(safe-area-inset-right)) 6rem max(1rem, env(safe-area-inset-left)); }
 main.alone { padding-top: 20vh; }
 h1 { margin: 0 0 1.25rem; font-size: 1.5rem; }
 h2 { margin: 0; font-size: 1.125rem; overflow-wrap: anywhere; }
@@ -28,7 +28,8 @@ article header { display: flex; justify-content: space-between; align-items: bas
 .tag { font-size: .875rem; font-weight: 600; }
 .notice { background: var(--alert-back); border-color: var(--alert); overflow-wrap: anywhere; }
 
-.fresh { position: sticky; top: .5rem; z-index: 1; padding: .75rem 1rem; margin: 0 0 1rem; border-radius: .75rem; background: var(--main); color: var(--on-main); }
+/* It lies on top of the page, so nothing moves when it appears. */
+.fresh { position: fixed; bottom: calc(1rem + env(safe-area-inset-bottom)); left: 50%; translate: -50%; width: max-content; max-width: calc(100% - 2rem); z-index: 1; padding: .75rem 1rem; margin: 0; border-radius: .75rem; box-shadow: 0 0 0 .25rem var(--back); background: var(--main); color: var(--on-main); }
 
 .output { border-top: 1px solid var(--line); padding: .75rem 0; margin-top: .75rem; }
 .output > a { font-weight: 600; }

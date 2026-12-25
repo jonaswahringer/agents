@@ -471,7 +471,7 @@ func TestLostAnswerToAnotherMessage(t *testing.T) {
 		w.loses = true
 		w.step("the answer gets lost", steps...)
 		w.loses = false
-		w.pusher = &push.Pusher{Store: w.db, Service: w.phone, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }}
+		w.pusher = &push.Pusher{Store: w.db, Service: w.phone, Inbox: w.links, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }}
 	}
 	w.step("two", start(at),
 		func(u *unit.Unit) error { return u.HandIn("pull_request", "https://1", true, at) },
