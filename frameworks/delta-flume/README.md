@@ -90,7 +90,7 @@ A project runs one or more **instances** of a vessel type. Each covers one part 
 - **No overlap:** two instances of a type never claim the same subject, so every unit has one owner. They may share a file when each keeps a different part of it.
 - **No secrets** in any of these files, only their names and where each comes from.
 
-To set up a vessel in a project, follow [new-instance.md](new-instance.md).
+To set up vessels in a project, follow [setup.md](setup.md). An agent looks through the project, proposes instances on an HTML page, and asks you in two rounds before it writes anything.
 
 ## The program
 
