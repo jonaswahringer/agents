@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
+	"github.com/jonaswahringer/delta-flume/src/internal/vessel"
 )
 
 func run(t *testing.T, folder string, args ...string) {
@@ -239,37 +240,41 @@ func TestAdd(t *testing.T) {
 	}
 }
 
-func TestRefresh(t *testing.T) {
+func TestKeepFresh(t *testing.T) {
 	origin := t.TempDir()
 	run(t, origin, "init", "-q", "-b", "main")
 	merge(t, origin, "maintenance/dependencies")
 	projects, _ := with(t, map[string]string{"tiro": origin, "gone": origin})
 	projects.clone(Project{"gone", origin}).folder = "/dev/null/x"
-	k := key("tiro", "dependencies")
-	if err := find(t, projects, k); err != nil {
-		t.Fatal(err)
-	}
+	failed := make(chan error, 1000)
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	go projects.KeepFresh(ctx, 10*time.Millisecond, func(err error) { failed <- err })
 
-	change := func(text string) {
+	k := key("tiro", "dependencies")
+	change := func(text string, want func(vessel.Instance, error) bool) {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(origin, ".delta-flume/vessels/maintenance/dependencies.md"), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		run(t, origin, "commit", "-qam", "change")
-		// The project that cannot be fetched is reported, and stops nothing.
-		if err := projects.Refresh(t.Context()); err == nil || !strings.Contains(err.Error(), "gone") || strings.Contains(err.Error(), "tiro") {
-			t.Errorf("refresh: %v", err)
+		var i vessel.Instance
+		var err error
+		for range 500 {
+			if i, err = projects.Instance(t.Context(), k); want(i, err) {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
 		}
+		t.Errorf("%q does not count: got %+v, %v", text, i, err)
 	}
-	change(strings.Replace(example, "active", "paused", 1))
-	if i, err := projects.Instance(t.Context(), k); err != nil || !i.Paused {
-		t.Errorf("paused on the default branch: got %+v, %v", i, err)
-	}
-	for _, wrong := range []string{"# No front matter\n", strings.Replace(example, "maintenance@1", "testing@1", 1)} {
-		change(wrong)
-		if _, err := projects.Instance(t.Context(), k); !errors.Is(err, ErrInstance) {
-			t.Errorf("%q: got %v", wrong, err)
-		}
+	invalid := func(_ vessel.Instance, err error) bool { return errors.Is(err, ErrInstance) }
+	change(strings.Replace(example, "active", "paused", 1), func(i vessel.Instance, err error) bool { return err == nil && i.Paused })
+	change("# No front matter\n", invalid)
+	change(example, func(i vessel.Instance, err error) bool { return err == nil && !i.Paused })
+	change(strings.Replace(example, "maintenance@1", "testing@1", 1), invalid)
+	if err := <-failed; !strings.Contains(err.Error(), "gone") {
+		t.Errorf("the project that cannot be fetched: %v", err)
 	}
 }
 

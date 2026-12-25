@@ -110,7 +110,9 @@ func TestUnitAndLogSurviveARestart(t *testing.T) {
 			t.Errorf("after %q:\ngot  %+v\nwant %+v", detail, got, want)
 		}
 	}
-	both("on minj", func(u *unit.Unit) error { return u.Start("minj", 1, at.Add(time.Minute)) })
+	both("on minj", func(u *unit.Unit) error {
+		return u.Start("minj", unit.Terms{VesselVersion: 1, Allowance: 60}, at.Add(time.Minute))
+	})
 	both("PR #7", func(u *unit.Unit) error {
 		return u.HandIn("pull_request", "https://example.com/pull/7", true, at.Add(2*time.Minute))
 	})
@@ -170,7 +172,7 @@ func TestTextIsNeverRunAsSQL(t *testing.T) {
 		// A key takes no such text, so everything else gets it.
 		u := newUnit("lodash", sql)
 		u.Status, u.RoutedTo, u.TriggerName, u.TriggeredBy = unit.Status(sql), sql, sql, sql
-		u.Branch, u.Note, u.Detail = sql, sql, sql
+		u.Branch, u.Given, u.Note, u.Detail = sql, sql, sql, sql
 		u.Outputs = []unit.Output{{Kind: sql, URL: sql, Decision: unit.Decision(sql)}}
 		move := func(old *unit.Unit) (*unit.Unit, string, error) { return &u, sql, nil }
 		if err := db.Change(t.Context(), u.Key, move); err != nil {
@@ -216,7 +218,9 @@ func TestNothingIsWrittenWhenAStepWritesNothing(t *testing.T) {
 	if _, err := db.write.Exec("CREATE TRIGGER full BEFORE INSERT ON log BEGIN SELECT RAISE(ABORT, 'disk full'); END"); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Change(t.Context(), vite.Key, func(u *unit.Unit) (*unit.Unit, string, error) { return u, "x", u.Start("minj", 1, at) }); err == nil {
+	if err := db.Change(t.Context(), vite.Key, func(u *unit.Unit) (*unit.Unit, string, error) {
+		return u, "x", u.Start("minj", unit.Terms{VesselVersion: 1, Allowance: 60}, at)
+	}); err == nil {
 		t.Error("a log line that cannot be written must fail the change")
 	}
 	if got := units(t, db); !reflect.DeepEqual(got, []unit.Unit{vite}) {
@@ -240,7 +244,7 @@ func TestOnlyOneChangeWins(t *testing.T) {
 		wg.Go(func() {
 			node := fmt.Sprintf("node-%d", i)
 			err := dbs[i%2].Change(context.Background(), vite.Key, func(u *unit.Unit) (*unit.Unit, string, error) {
-				return u, node, u.Start(node, 1, at)
+				return u, node, u.Start(node, unit.Terms{VesselVersion: 1, Allowance: 60}, at)
 			})
 			if err == nil {
 				won <- node
@@ -288,11 +292,16 @@ func TestChangesWaitForEachOther(t *testing.T) {
 	}
 }
 
+// fail is a run that ends badly.
+func fail(u *unit.Unit) error {
+	return errors.Join(u.Start("minj", unit.Terms{VesselVersion: 1, Allowance: 60}, at), u.Fail(at))
+}
+
 func TestLogPicksTheNewestLines(t *testing.T) {
 	db := open(t, filepath.Join(t.TempDir(), "flume.db"))
 	add(t, db, newUnit("vite", "one"), "vite 1")
 	add(t, db, newUnit("lodash", "one"), "lodash 1")
-	move(t, db, key("vite"), "vite 2", func(u *unit.Unit) error { return u.Fail(at) })
+	move(t, db, key("vite"), "vite 2", fail)
 	move(t, db, key("vite"), "vite 3", func(u *unit.Unit) error { return u.Retry("", at) })
 	for _, tc := range []struct {
 		key   unit.Key
@@ -314,8 +323,8 @@ func TestUnitsWithAStatus(t *testing.T) {
 	for _, name := range []string{"react", "lodash", "vite"} {
 		add(t, db, newUnit(name, "one"), "a first message")
 	}
-	move(t, db, key("vite"), "on minj", func(u *unit.Unit) error { return u.Start("minj", 1, at) })
-	move(t, db, key("react"), "no start", func(u *unit.Unit) error { return u.Fail(at) })
+	move(t, db, key("vite"), "on minj", func(u *unit.Unit) error { return u.Start("minj", unit.Terms{VesselVersion: 1, Allowance: 60}, at) })
+	move(t, db, key("react"), "no start", fail)
 	for _, tc := range []struct {
 		statuses []unit.Status
 		want     []string
@@ -432,7 +441,7 @@ func TestCancelledChange(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	err := db.Change(ctx, vite.Key, func(u *unit.Unit) (*unit.Unit, string, error) {
 		cancel()
-		return u, "too late", u.Start("minj", 1, at)
+		return u, "too late", u.Start("minj", unit.Terms{VesselVersion: 1, Allowance: 60}, at)
 	})
 	if err == nil {
 		t.Error("a cancelled change must fail")
@@ -440,7 +449,7 @@ func TestCancelledChange(t *testing.T) {
 	if got := units(t, db); !reflect.DeepEqual(got, []unit.Unit{vite}) {
 		t.Errorf("the cancelled change was saved: %+v", got)
 	}
-	move(t, db, vite.Key, "on minj", func(u *unit.Unit) error { return u.Start("minj", 1, at) })
+	move(t, db, vite.Key, "on minj", func(u *unit.Unit) error { return u.Start("minj", unit.Terms{VesselVersion: 1, Allowance: 60}, at) })
 }
 
 func TestUpgrade(t *testing.T) {

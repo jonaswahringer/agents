@@ -41,7 +41,7 @@ func queue(ctx context.Context, c call) error {
 		if note == "" {
 			note = u.Detail
 		}
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", u.Status, u.Priority, u.Key, ago(time.Since(u.UpdatedAt)), firstLine(note))
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", u.Status, u.Priority, firstLine(u.Key.String()), ago(time.Since(u.UpdatedAt)), firstLine(note))
 	}
 	return table.Flush()
 }
@@ -56,8 +56,8 @@ func firstLine(text string) string {
 		}
 		return r
 	}, line)
-	if short := []rune(line); len(short) > 100 {
-		return string(short[:99]) + "…"
+	if short := []rune(line); len(short) > 300 {
+		return string(short[:299]) + "…"
 	}
 	return line
 }

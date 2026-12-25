@@ -145,7 +145,7 @@ func TestNodesTakeTheirTurns(t *testing.T) {
 	w.sync("tower", api.Report{Capacity: 5, Has: linux}, "b")
 
 	one := work[0]
-	if one.Run != 1 || one.Repo != "origin" || one.Branch != "vessel/maintenance/dependencies/b-1" || one.Allowance != 60 {
+	if one.Run != 1 || one.Repo != "origin" || one.Branch != key("dependencies", "b").Branch(1) || one.Allowance != 60 {
 		t.Errorf("got %+v", one)
 	}
 	for _, part := range []string{"the rules", "keep packages new", "update it", one.Branch, one.Key.String()} {
@@ -164,7 +164,7 @@ func TestEndedRuns(t *testing.T) {
 	w.submit(k, unit.Low)
 	w.sync("tower", api.Report{Capacity: 1}, "a")
 	ended := func(run int, reason string) api.Report {
-		return api.Report{Ended: []api.Ended{{Key: k, Run: run, Reason: reason}, {Key: key("app", "never"), Run: 1}}}
+		return api.Report{Capacity: 1, Ended: []api.Ended{{Key: k, Run: run, Reason: reason}, {Key: key("app", "never"), Run: 1}}}
 	}
 	w.sync("mini", ended(1, "not its unit"))
 	w.sync("tower", ended(0, "an old run"), "a")
@@ -187,7 +187,7 @@ func TestEndedRuns(t *testing.T) {
 	// It goes back to its node, and not to one that asks first.
 	w.sync("mini", api.Report{Capacity: 1})
 	again := w.sync("tower", api.Report{Capacity: 1}, "a")
-	if again[0].Run != 2 || again[0].Branch != "vessel/maintenance/dependencies/a-1" || !strings.Contains(again[0].Update, "mind the gap") {
+	if again[0].Run != 2 || again[0].Branch != k.Branch(1) || !strings.Contains(again[0].Update, "mind the gap") {
 		t.Errorf("got %+v", again)
 	}
 }
@@ -205,15 +205,70 @@ func TestANodeThatGoesAway(t *testing.T) {
 	w.restart()
 	w.sync("mini", api.Report{Capacity: 1})
 	w.waiting(asked, "waits to hear from tower")
-	w.waiting(works, "nothing heard from tower")
+	w.waiting(works, "waits to hear from tower")
+	if err := w.Retry(t.Context(), works, "", "me"); !errors.Is(err, unit.ErrStatus) {
+		t.Errorf("its node may still have it: %v", err)
+	}
 	w.sync("tower", api.Report{Capacity: 1}, "b")
-	w.waiting(asked, "")
+	w.waiting(asked, "waits for its turn on tower")
 	w.waiting(works, "")
 
 	// After that, another node takes over what is queued.
 	w.now = w.now.Add(quiet)
 	w.sync("mini", api.Report{Capacity: 2}, "a")
-	w.waiting(works, "nothing heard from tower")
+	w.waiting(works, "nothing heard from tower; flume retry gives it to another node")
+	if err := w.Retry(t.Context(), works, "", "me"); err != nil {
+		t.Fatal(err)
+	}
+	w.sync("mini", api.Report{Capacity: 2}, "a", "b")
+	w.sync("tower", api.Report{Capacity: 2, Ended: []api.Ended{{Key: works, Run: 1, Reason: "back again"}}})
+	w.sync("mini", api.Report{Capacity: 2}, "a", "b")
+}
+
+// TestANodeThatTakesNothing still reports, and so must not keep its units.
+func TestANodeThatTakesNothing(t *testing.T) {
+	w := newWorld(t)
+	k := key("dependencies", "a")
+	w.submit(k, unit.Low)
+	w.sync("tower", api.Report{Capacity: 1}, "a")
+	w.step(k, func(u *unit.Unit) error { return u.Fail(w.now) })
+	if err := w.Retry(t.Context(), k, "", "me"); err != nil {
+		t.Fatal(err)
+	}
+	w.sync("mini", api.Report{Capacity: 1})
+	w.sync("tower", api.Report{})
+	w.sync("mini", api.Report{Capacity: 1}, "a")
+}
+
+// TestARunKeepsWhatItWasGiven, whatever changes before it ends.
+func TestARunKeepsWhatItWasGiven(t *testing.T) {
+	w := newWorld(t)
+	k := key("dependencies", "a")
+	w.submit(k, unit.Low)
+	w.sync("tower", api.Report{Capacity: 1}, "a")
+	w.step(k, func(u *unit.Unit) error {
+		next := u.Submission
+		next.Message = "a newer message"
+		_, err := u.Receive(next, w.now)
+		return err
+	})
+	i := w.instances["dependencies"]
+	i.Allowance = time.Minute
+	w.instances["dependencies"] = i
+	for _, broken := range []bool{false, true} {
+		if broken {
+			delete(w.instances, "dependencies")
+		}
+		got := w.sync("tower", api.Report{Capacity: 1}, "a")[0]
+		if got.Allowance != 60 || strings.Contains(got.Task+got.Update, "a newer message") {
+			t.Errorf("the run changed: %+v", got)
+		}
+	}
+	w.instances["dependencies"] = i
+	w.step(k, func(u *unit.Unit) error { return u.Done(w.now) })
+	if got := w.sync("tower", api.Report{Capacity: 1}, "a")[0]; got.Run != 2 || got.Allowance != 1 || !strings.Contains(got.Update, "a newer message") {
+		t.Errorf("the next run: %+v", got)
+	}
 }
 
 func TestAnInstanceThatChanges(t *testing.T) {

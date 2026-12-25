@@ -229,7 +229,7 @@ func failed(t *testing.T, db *store.DB) {
 		Key:     unit.Key{Vessel: "maintenance", Project: "tiro", Instance: "dependencies", Subject: "failed"},
 		Message: "x", Priority: unit.Low, TriggerName: "x", TriggeredBy: "x", TriggeredAt: now,
 	}, now)
-	if err := u.Fail(now); err != nil {
+	if err := errors.Join(u.Start("gone", unit.Terms{}, now), u.Fail(now)); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Change(t.Context(), u.Key, func(*unit.Unit) (*unit.Unit, string, error) { return &u, "", nil }); err != nil {

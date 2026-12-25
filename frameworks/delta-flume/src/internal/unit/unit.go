@@ -56,8 +56,9 @@ type Unit struct {
 	Branch string `json:"branch,omitempty"`
 	// RoutedTo is the node that runs the unit, or ran it last.
 	RoutedTo string `json:"routed_to,omitempty"`
-	// VesselVersion is the version of the vessel template its agent got.
-	VesselVersion int `json:"vessel_version,omitempty"`
+	// Given is the message its agent got. A newer one waits in Message.
+	Given string `json:"given,omitempty"`
+	Terms
 	// Outputs are what its agent has handed in. A finished unit that gets a new
 	// message starts again without any; the log still has the old ones.
 	Outputs []Output `json:"outputs,omitempty"`
@@ -69,6 +70,15 @@ type Unit struct {
 	// Detail is what happened last, such as the question an agent asked or why
 	// the unit failed. The store fills it in from the log.
 	Detail string `json:"detail,omitempty"`
+}
+
+// Terms are what a run keeps to from its start, whatever happens to the
+// vessel's files meanwhile.
+type Terms struct {
+	// VesselVersion is the version of the vessel type its agent got.
+	VesselVersion int `json:"vessel_version,omitempty"`
+	// Allowance is how many minutes the run should take.
+	Allowance int `json:"allowance_minutes,omitempty"`
 }
 
 // Output is one thing a unit produced, such as a pull request or a report.

@@ -57,8 +57,9 @@ type Flume struct {
 
 // node is what a node said about itself last.
 type node struct {
-	seen time.Time
-	has  []string
+	seen     time.Time
+	capacity int
+	has      []string
 }
 
 // New returns a Flume that has not heard from any node yet.
@@ -82,7 +83,7 @@ func (f *Flume) Check(ctx context.Context, key unit.Key) error {
 func (f *Flume) Sync(ctx context.Context, name string, report api.Report) ([]api.Work, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.nodes[name] = node{f.Now(), report.Has}
+	f.nodes[name] = node{f.Now(), report.Capacity, report.Has}
 	for _, e := range report.Ended {
 		if err := f.ended(ctx, name, e); err != nil {
 			return nil, err
@@ -110,10 +111,12 @@ func (f *Flume) Sync(ctx context.Context, name string, report api.Report) ([]api
 		if waits != "" || !fits(plan.Needs, report.Has) {
 			continue
 		}
-		if to, _ := f.keptFor(u, plan.Needs); to != "" && to != name {
+		if to := f.keptFor(u, plan.Needs); to != "" && to != name {
 			continue
 		}
-		started, err := f.start(ctx, u.Key, name, plan.Vessel.Version)
+		started, err := f.start(ctx, u.Key, name, unit.Terms{
+			VesselVersion: plan.Vessel.Version, Allowance: int(plan.Allowance / time.Minute),
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -144,13 +147,13 @@ func (f *Flume) ended(ctx context.Context, node string, e api.Ended) error {
 
 // start gives a queued unit to a node. It returns nil when the unit left the
 // queue meanwhile.
-func (f *Flume) start(ctx context.Context, key unit.Key, node string, version int) (started *unit.Unit, err error) {
+func (f *Flume) start(ctx context.Context, key unit.Key, node string, terms unit.Terms) (started *unit.Unit, err error) {
 	err = f.change(ctx, key, func(u *unit.Unit) (string, error) {
 		if u.Status != unit.Queued {
 			return "", errLeft
 		}
 		started = u
-		return "started on " + node, u.Start(node, version, f.Now())
+		return "started on " + node, u.Start(node, terms, f.Now())
 	})
 	if errors.Is(err, errLeft) {
 		return nil, nil
@@ -160,9 +163,18 @@ func (f *Flume) start(ctx context.Context, key unit.Key, node string, version in
 
 var errLeft = errors.New("the unit left the queue")
 
-// Retry queues a failed unit again. The note goes to its agent.
+// Retry queues a failed unit again, or a running one whose node is gone. The
+// note goes to its agent.
 func (f *Flume) Retry(ctx context.Context, key unit.Key, note, by string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	return f.change(ctx, key, func(u *unit.Unit) (string, error) {
+		if u.Status == unit.Running && f.gone(u.RoutedTo) {
+			// If its node comes back, it learns that this run is over.
+			if err := u.Fail(f.Now()); err != nil || u.Status == unit.Queued {
+				return "retried by " + by, err
+			}
+		}
 		return "retried by " + by, u.Retry(note, f.Now())
 	})
 }
@@ -211,19 +223,25 @@ func (f *Flume) Units(ctx context.Context, statuses ...unit.Status) ([]api.Unit,
 func (f *Flume) waits(ctx context.Context, u unit.Unit) string {
 	switch u.Status {
 	case unit.Running:
-		if !f.alive(u.RoutedTo) {
-			return "nothing heard from " + u.RoutedTo
+		switch {
+		case f.gone(u.RoutedTo):
+			return "nothing heard from " + u.RoutedTo + "; flume retry gives it to another node"
+		case !f.alive(u.RoutedTo):
+			return "waits to hear from " + u.RoutedTo
 		}
 	case unit.Queued:
 		plan, waits := f.plan(ctx, u)
 		if waits != "" {
 			return waits
 		}
-		if _, waits := f.keptFor(u, plan.Needs); waits != "" {
-			return waits
+		if to := f.keptFor(u, plan.Needs); to != "" {
+			if !f.alive(to) {
+				return "waits to hear from " + to
+			}
+			return "waits for its turn on " + to
 		}
 		for name, n := range f.nodes {
-			if f.alive(name) && fits(plan.Needs, n.has) {
+			if f.alive(name) && n.capacity > 0 && fits(plan.Needs, n.has) {
 				return ""
 			}
 		}
@@ -251,26 +269,28 @@ func (f *Flume) plan(ctx context.Context, u unit.Unit) (i vessel.Instance, waits
 }
 
 // keptFor is the node that a unit goes back to, because its agent's session
-// and work are there, and what the unit waits for if that node is away. It is
-// "" when any node will do: the unit is new, or its node is gone or no longer
-// fits.
-func (f *Flume) keptFor(u unit.Unit, needs []string) (node, waits string) {
-	if u.RoutedTo == "" {
-		return "", ""
-	}
+// and work are there. It is "" when any node will do: the unit is new, or its
+// node is gone, takes no work or no longer fits.
+func (f *Flume) keptFor(u unit.Unit, needs []string) string {
 	n, known := f.nodes[u.RoutedTo]
 	switch {
-	case !known && f.Now().Sub(f.began) < quiet: // the server has just started
-		return u.RoutedTo, "waits to hear from " + u.RoutedTo
-	case !f.alive(u.RoutedTo) || !fits(needs, n.has):
-		return "", ""
+	case u.RoutedTo == "" || f.gone(u.RoutedTo):
+		return ""
+	case known && (n.capacity == 0 || !fits(needs, n.has)):
+		return ""
 	}
-	return u.RoutedTo, ""
+	return u.RoutedTo
 }
 
+// alive says whether a node has reported lately, and gone whether it should
+// have and did not. A server that has just started knows neither.
 func (f *Flume) alive(node string) bool {
 	n, known := f.nodes[node]
 	return known && f.Now().Sub(n.seen) < quiet
+}
+
+func (f *Flume) gone(node string) bool {
+	return !f.alive(node) && f.Now().Sub(f.began) >= quiet
 }
 
 // fits reports whether a machine has everything that is needed.

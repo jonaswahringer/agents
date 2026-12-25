@@ -121,10 +121,17 @@ func ParseInstance(file []byte) (i Instance, err error) {
 	if head.Allowance < 1 || head.Allowance > 24*60 {
 		return i, fmt.Errorf("allowance_minutes is %d, want 1 to %d", head.Allowance, 24*60)
 	}
+	for _, need := range head.Needs {
+		if !wordRE.MatchString(need) {
+			return i, fmt.Errorf("needs has %q, want words such as macos, or a list of them: [macos, docker]", need)
+		}
+	}
 	i.Vessel, i.Paused, i.Needs = *head.Vessel, head.Status == "paused", head.Needs
 	i.Allowance = time.Duration(head.Allowance) * time.Minute
 	return i, nil
 }
+
+var wordRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
 
 // words is one word or a list of them.
 type words []string
