@@ -87,7 +87,6 @@ CREATE TABLE devices ( -- that get a push
 CREATE TABLE pushes ( -- the newest one about each topic on each device
   device TEXT NOT NULL,
   topic  TEXT NOT NULL,
-  id     TEXT NOT NULL,
   about  TEXT NOT NULL,
   mark   TEXT NOT NULL,
   open   INTEGER NOT NULL,

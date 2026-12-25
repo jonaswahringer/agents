@@ -48,8 +48,8 @@ func pushAdd(ctx context.Context, c call) error {
 Its messages are encrypted. Open Push Encryption in the Bark app there, and set:
   %s
   key %s
-It gets its first message with: delta-flume push test
-`, *name, bark.Settings, key)
+It gets its first message with: delta-flume push test --name %s
+`, *name, bark.Settings, key, *name)
 	return nil
 }
 
@@ -90,15 +90,23 @@ func pushRemove(ctx context.Context, c call) error {
 	return nil
 }
 
+const pushTestUsage = `delta-flume push test sends a message to your devices, and then again all that
+waits for you.
+
+  --name  only to this device
+`
+
 func pushTest(ctx context.Context, c call) error {
-	if done, err := c.parse(c.flags("delta-flume push test sends a message to all of your devices.\n")); done {
+	flags := c.flags(pushTestUsage)
+	name := flags.String("name", "", "")
+	if done, err := c.parse(flags); done {
 		return err
 	}
 	server, err := dial()
 	if err != nil {
 		return err
 	}
-	if err := server.TestPush(ctx); err != nil {
+	if err := server.TestPush(ctx, *name); err != nil {
 		return err
 	}
 	fmt.Fprintln(c.stdout, "sent; if a device shows \"Decryption Failed\", set its key and test again")

@@ -135,9 +135,9 @@ func (c *Client) RemovePushDevice(ctx context.Context, name string) error {
 	return c.call(ctx, quick, http.MethodDelete, api.PushDevices+"/"+url.PathEscape(name), nil, nil)
 }
 
-// TestPush sends a message to every device.
-func (c *Client) TestPush(ctx context.Context) error {
-	return c.call(ctx, quick, http.MethodPost, api.PushTest, nil, nil)
+// TestPush sends a message to one device, or to all of them without a name.
+func (c *Client) TestPush(ctx context.Context, name string) error {
+	return c.call(ctx, quick, http.MethodPost, api.PushTest, api.PushTested{Name: name}, nil)
 }
 
 // Me is the token this client uses.
