@@ -131,17 +131,19 @@ func (g GitHub) Accept(ctx context.Context, url, version string) error {
 	if !ok {
 		return fmt.Errorf("gh names a way to merge that this program does not know: %q", method)
 	}
+	// From here on it has to end well, even when nobody waits for the answer.
+	ctx = context.WithoutCancel(ctx)
 	if _, err := g.run(ctx, "", "pr", "merge", url, how, "--match-head-commit", version); err != nil {
 		return err
 	}
 	// Where something is still missing, such as a review, gh tells GitHub to
 	// merge later. That would take any newer version as well.
-	later, err := g.run(ctx, "", "pr", "view", url, "--json", "autoMergeRequest", "--jq", ".autoMergeRequest != null")
-	if err != nil || later != "true" {
-		return err
+	later, asked := g.run(ctx, "", "pr", "view", url, "--json", "autoMergeRequest", "--jq", ".autoMergeRequest != null")
+	if asked == nil && later != "true" {
+		return nil
 	}
-	if _, err := g.run(ctx, "", "pr", "merge", url, "--disable-auto"); err != nil {
-		return err
+	if _, err := g.run(ctx, "", "pr", "merge", url, "--disable-auto"); err != nil || asked != nil {
+		return errors.Join(asked, err)
 	}
 	return errors.New("GitHub does not merge this yet, because its repository asks for more, such as a review; accept it again after that")
 }

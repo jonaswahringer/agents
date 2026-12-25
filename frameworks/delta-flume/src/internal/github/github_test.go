@@ -134,6 +134,10 @@ func TestDeciding(t *testing.T) {
 	if err := g.Accept(t.Context(), pr1, "abc"); err == nil || !strings.Contains(calls(), "pr merge "+pr1+" --disable-auto") {
 		t.Errorf("GitHub would merge whatever comes: %v, gh was called with:\n%s", err, calls())
 	}
+	g, calls = fake(t, map[string]string{"repo-view": "MERGE", "pr-merge": ""})
+	if err := g.Accept(t.Context(), pr1, "abc"); err == nil || !strings.Contains(calls(), "pr merge "+pr1+" --disable-auto") {
+		t.Errorf("nobody knows whether GitHub would merge whatever comes: %v, gh was called with:\n%s", err, calls())
+	}
 	g, calls = fake(t, map[string]string{"repo-view": "MERGE", "pr-close": ""})
 	if err := g.Accept(t.Context(), pr1, ""); err == nil || calls() != "" {
 		t.Errorf("without a version: %v, gh was called with:\n%s", err, calls())

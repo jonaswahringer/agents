@@ -4,14 +4,12 @@
 const main = document.querySelector("main");
 const loaded = Date.now();
 
-// The page never changes by itself while there is something to decide: a button
-// must go on to mean what the user has looked at.
+// The page never changes by itself: what is under a finger must go on to mean
+// what the user has looked at.
 const look = async () => {
   if (document.visibilityState !== "visible" || Date.now() - loaded < 10_000) return;
   const answer = await fetch("/inbox/now").catch(() => null); // tried again soon
-  if (!answer?.ok || (await answer.text()) === main.dataset.state) return;
-  if (document.querySelector("article, .notice")) document.querySelector(".fresh").hidden = false;
-  else location.reload();
+  if (answer?.ok && (await answer.text()) !== main.dataset.state) document.querySelector(".fresh").hidden = false;
 };
 document.addEventListener("visibilitychange", look);
 setInterval(look, 30_000);
