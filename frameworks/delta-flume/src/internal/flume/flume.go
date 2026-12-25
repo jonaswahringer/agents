@@ -269,6 +269,9 @@ func (f *Flume) waits(ctx context.Context, u unit.Unit) string {
 			case o.Decision == unit.Waiting && !o.Ready:
 				return "waits for the checks of " + o.URL
 			case o.Decision == unit.Waiting:
+				if o.Problem != "" {
+					return "waits for your decision on " + o.URL + ", which is not in order: " + strings.Join(strings.Fields(o.Problem), " ")
+				}
 				return "waits for your decision on " + o.URL
 			}
 		}

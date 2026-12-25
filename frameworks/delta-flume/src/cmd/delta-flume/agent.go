@@ -11,6 +11,7 @@ import (
 
 	"github.com/jonaswahringer/delta-flume/src/internal/api"
 	"github.com/jonaswahringer/delta-flume/src/internal/client"
+	"github.com/jonaswahringer/delta-flume/src/internal/repo"
 )
 
 // The commands here are the ones an agent uses. They talk to the node that
@@ -36,7 +37,11 @@ func pr(ctx context.Context, c call) error {
 	if err != nil {
 		return err
 	}
-	url, err := node.PR(ctx, api.Change{Title: *title, Body: body})
+	pack, err := repo.Pack(ctx, ".")
+	if err != nil {
+		return err
+	}
+	url, err := node.PR(ctx, api.Change{Title: *title, Body: body, Pack: pack})
 	if err != nil {
 		return err
 	}

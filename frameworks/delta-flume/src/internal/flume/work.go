@@ -44,7 +44,7 @@ func (f *Flume) work(ctx context.Context, units []unit.Unit) ([]api.Work, error)
 			f.Log.Warn("cannot read the vessel instance of a running unit", "key", u.Key.String(), "error", err)
 			continue
 		}
-		all[i].Task = task(u, rules, instance)
+		all[i].Task, all[i].MayChangeCI = task(u, rules, instance), instance.MayChangeCI
 	}
 	return all, nil
 }
@@ -95,7 +95,9 @@ func handIn(rules vessel.Type) string {
 
     flume pr --title "<what changes, in one line>" --body-file "$TMPDIR/body.md"
 
-Its checks run after that. When one fails, or the branch no longer fits the default branch, you get the unit back.`,
+Its checks run after that. When one fails, or the branch no longer fits the default branch, you get the unit back.
+
+What runs in the project's CI, such as .github, you may change only when this instance allows it. If the unit cannot do without, ask.`,
 		output.Report: `Hand in a report as one HTML file that needs no other file:
 
     flume report --file "$TMPDIR/<name>.html"`,

@@ -23,10 +23,7 @@ type Status struct {
 	State State
 	// Version names exactly what a human would accept now, such as a commit.
 	Version string
-	// Checked is true once there is any automatic check. One can take a
-	// moment to show up.
-	Checked bool
-	// Problem says what is wrong with a Broken one, for its agent.
+	// Problem says in a few words what is wrong with a Broken one.
 	Problem string
 }
 

@@ -38,7 +38,9 @@ func (g GitHub) Propose(ctx context.Context, p output.Proposal) (url string, err
 	if err != nil {
 		return "", err
 	}
-	url, err = g.run(ctx, "", "pr", "list", "--repo", repo, "--head", p.Branch, "--state", "open", "--json", "url", "--jq", `.[0].url // ""`)
+	// A fork can have a branch of the same name, with someone else's commits.
+	url, err = g.run(ctx, "", "pr", "list", "--repo", repo, "--head", p.Branch, "--state", "open", "--limit", "100",
+		"--json", "url,isCrossRepository", "--jq", `[.[] | select(.isCrossRepository | not)][0].url // ""`)
 	if err != nil {
 		return "", err
 	}
@@ -70,18 +72,9 @@ func name(origin string) (string, error) {
 
 // Status is how a pull request is doing.
 func (g GitHub) Status(ctx context.Context, url string) (s output.Status, err error) {
-	text, err := g.run(ctx, "", "pr", "view", url, "--json", "state,headRefOid,mergeable,statusCheckRollup")
+	pr, err := g.view(ctx, url)
 	if err != nil {
 		return s, err
-	}
-	var pr struct {
-		State             string
-		HeadRefOid        string
-		Mergeable         string
-		StatusCheckRollup []check
-	}
-	if err := json.Unmarshal([]byte(text), &pr); err != nil {
-		return s, fmt.Errorf("read what gh says about %s: %w", url, err)
 	}
 	s.Version = pr.HeadRefOid
 	switch pr.State {
@@ -92,33 +85,57 @@ func (g GitHub) Status(ctx context.Context, url string) (s output.Status, err er
 		s.State = output.TurnedDown
 		return s, nil
 	}
-	s.Checked = len(pr.StatusCheckRollup) > 0
-	var red []check
-	for _, c := range pr.StatusCheckRollup {
-		switch c.result() {
-		case failed:
-			red = append(red, c)
-		case running:
-			s.State = output.Pending
+	if pr.Mergeable == "CONFLICTING" {
+		s.State, s.Problem = output.Broken, conflict
+		return s, nil
+	}
+	result := pr.result()
+	if result == failed {
+		// It can be an old run of a check that has run again since.
+		checks, err := g.checks(ctx, url)
+		if err != nil {
+			return s, err
+		}
+		if red := red(checks); len(red) > 0 {
+			s.State, s.Problem = output.Broken, "These checks failed: "+strings.Join(names(red), ", ")+"."
+			return s, nil
+		}
+		result = passed
+		if slices.ContainsFunc(checks, func(c check) bool { return c.Bucket == "pending" }) {
+			result = running
 		}
 	}
-	switch {
-	case pr.Mergeable == "CONFLICTING":
-		s.State, s.Problem = output.Broken, "It conflicts with the default branch."
-	case len(red) > 0:
-		s.State, s.Problem = output.Broken, g.explain(ctx, url, pr.HeadRefOid, red)
-	case s.State == output.Pending, pr.Mergeable != "MERGEABLE": // GitHub works that out after a push
+	if result == running || pr.Mergeable != "MERGEABLE" { // GitHub works that out after a push
 		s.State = output.Pending
-	default:
-		s.State = output.Good
+		return s, nil
 	}
+	s.State = output.Good
 	return s, nil
 }
 
-// check is a check run, which has a status and a conclusion, or the older
-// commit status, which has a state.
-type check struct {
-	Name, Context, Status, Conclusion, State, DetailsURL string
+const conflict = "It conflicts with the default branch."
+
+// view is a pull request with every check that has run for its newest commit.
+type view struct {
+	State             string
+	HeadRefOid        string
+	Mergeable         string
+	StatusCheckRollup []run
+}
+
+// run is a check run, which has a status and a conclusion, or the older commit
+// status, which has a state.
+type run struct{ Status, Conclusion, State string }
+
+func (g GitHub) view(ctx context.Context, url string) (v view, err error) {
+	text, err := g.run(ctx, "", "pr", "view", url, "--json", "state,headRefOid,mergeable,statusCheckRollup")
+	if err != nil {
+		return v, err
+	}
+	if err := json.Unmarshal([]byte(text), &v); err != nil {
+		return v, fmt.Errorf("read what gh says about %s: %w", url, err)
+	}
+	return v, nil
 }
 
 type result int
@@ -129,45 +146,116 @@ const (
 	failed
 )
 
-func (c check) result() result {
+func (v view) result() (worst result) {
+	for _, r := range v.StatusCheckRollup {
+		worst = max(worst, r.result())
+	}
+	return worst
+}
+
+func (r run) result() result {
 	switch {
-	case slices.Contains([]string{"SUCCESS", "NEUTRAL", "SKIPPED", "STALE"}, c.Conclusion+c.State):
+	case slices.Contains([]string{"SUCCESS", "NEUTRAL", "SKIPPED", "STALE"}, r.Conclusion+r.State):
 		return passed
-	case c.State == "" && c.Status != "COMPLETED", c.State == "PENDING", c.State == "EXPECTED":
+	case r.State == "" && r.Status != "COMPLETED", r.State == "PENDING", r.State == "EXPECTED":
 		return running
 	}
 	return failed
 }
 
-var job = regexp.MustCompile(`^https://github\.com/([\w.-]+/[\w.-]+)/actions/runs/\d+/job/(\d+)`)
+// check is the newest run of one check. Its bucket is pass, fail, pending,
+// skipping or cancel.
+type check struct{ Name, Workflow, Bucket, Link, Description string }
 
-// explain says which checks failed and why: the end of the log for a job of
-// GitHub's own, and for any other what it says about itself. An agent cannot
-// look them up itself.
-func (g GitHub) explain(ctx context.Context, url, version string, red []check) string {
-	var text strings.Builder
-	var said map[string]string
-	text.WriteString("These checks failed:")
-	for _, c := range red {
-		fmt.Fprintf(&text, "\n\n- %s%s %s", c.Name, c.Context, c.DetailsURL)
-		parts := job.FindStringSubmatch(c.DetailsURL)
-		if parts == nil {
-			if said == nil {
-				said = g.said(ctx, url, version)
-			}
-			if why := said[c.Name+c.Context]; why != "" {
-				fmt.Fprintf(&text, "\n\n%s", end(why))
-			}
-			continue
-		}
-		log, err := g.run(ctx, "", "run", "view", "--repo", parts[1], "--job", parts[2], "--log-failed")
-		if err != nil {
-			continue // the name and the address have to do
-		}
-		fmt.Fprintf(&text, "\n\n%s", end(log))
+func (g GitHub) checks(ctx context.Context, url string) (all []check, err error) {
+	text, err := g.run(ctx, "", "pr", "checks", url, "--json", "name,workflow,bucket,link,description")
+	if err != nil {
+		return nil, err
 	}
-	return text.String()
+	if err := json.Unmarshal([]byte(text), &all); err != nil {
+		return nil, fmt.Errorf("read what gh says about the checks of %s: %w", url, err)
+	}
+	return all, nil
 }
+
+func red(checks []check) (red []check) {
+	for _, c := range checks {
+		if c.Bucket == "fail" || c.Bucket == "cancel" {
+			red = append(red, c)
+		}
+	}
+	return red
+}
+
+func names(checks []check) []string {
+	all := make([]string, len(checks))
+	for i, c := range checks {
+		all[i] = c.Name
+	}
+	return all
+}
+
+var (
+	pull = regexp.MustCompile(`^https://github\.com/([\w.-]+/[\w.-]+)/pull/\d+$`)
+	job  = regexp.MustCompile(`^https://github\.com/([\w.-]+/[\w.-]+)/actions/runs/\d+/job/(\d+)`)
+)
+
+// Explain says why the checks of a pull request failed: the end of the log for
+// a job of GitHub's own, and for any other what it says about itself. An agent
+// cannot look them up itself.
+func (g GitHub) Explain(ctx context.Context, url string) (string, error) {
+	pr, err := g.view(ctx, url)
+	if err != nil {
+		return "", err
+	}
+	if pr.Mergeable == "CONFLICTING" {
+		return conflict, nil
+	}
+	repo := pull.FindStringSubmatch(url)
+	if repo == nil {
+		return "", fmt.Errorf("%s is not a pull request on GitHub", url)
+	}
+	checks, err := g.checks(ctx, url)
+	if err != nil {
+		return "", err
+	}
+	var (
+		text strings.Builder
+		said map[string]string
+		logs int
+	)
+	text.WriteString("These checks failed:")
+	for i, c := range red(checks) {
+		if i == maxChecks {
+			text.WriteString("\n\n- and more")
+			break
+		}
+		fmt.Fprintf(&text, "\n\n- %s", strings.TrimSpace(c.Name+" "+c.Link))
+		why := c.Description
+		// Anyone who can set a status can link to a log elsewhere.
+		if parts := job.FindStringSubmatch(c.Link); parts != nil && strings.EqualFold(parts[1], repo[1]) {
+			if logs++; logs <= maxLogs {
+				// Without the log, the name and the address have to do.
+				why, _ = g.run(ctx, "", "run", "view", "--repo", repo[1], "--job", parts[2], "--log-failed")
+			}
+		} else if why == "" {
+			if said == nil {
+				said = g.said(ctx, repo[1], pr.HeadRefOid)
+			}
+			why = said[c.Name]
+		}
+		if why != "" {
+			fmt.Fprintf(&text, "\n\n%s", end(why))
+		}
+	}
+	return text.String(), nil
+}
+
+// An agent repairs a few checks at a time, and reads all of this.
+const (
+	maxChecks = 20
+	maxLogs   = 3
+)
 
 const maxLog = 6000
 
@@ -179,32 +267,21 @@ func end(log string) string {
 	return "…" + strings.ToValidUTF8(log[len(log)-maxLog:], "")
 }
 
-var pull = regexp.MustCompile(`^https://github\.com/([\w.-]+/[\w.-]+)/pull/\d+$`)
-
-// said is what the checks of a commit say about themselves, by name. Without
-// an answer it is empty, and the names have to do.
-func (g GitHub) said(ctx context.Context, url, version string) map[string]string {
+// said is what the check runs of a commit say about themselves, by name.
+// Without an answer it is empty, and the names have to do.
+func (g GitHub) said(ctx context.Context, repo, version string) map[string]string {
 	said := map[string]string{}
-	parts := pull.FindStringSubmatch(url)
-	if parts == nil {
+	text, err := g.run(ctx, "", "api", "repos/"+repo+"/commits/"+version+"/check-runs?per_page=100")
+	if err != nil {
 		return said
 	}
-	commit := "repos/" + parts[1] + "/commits/" + version
 	var answer struct {
-		Statuses  []struct{ Context, Description string }
 		CheckRuns []struct {
 			Name   string
 			Output struct{ Title, Summary string }
 		} `json:"check_runs"`
 	}
-	for _, path := range []string{commit + "/status?per_page=100", commit + "/check-runs?per_page=100"} {
-		if text, err := g.run(ctx, "", "api", path); err == nil {
-			json.Unmarshal([]byte(text), &answer)
-		}
-	}
-	for _, s := range answer.Statuses {
-		said[s.Context] = s.Description
-	}
+	json.Unmarshal([]byte(text), &answer)
 	for _, c := range answer.CheckRuns {
 		said[c.Name] = strings.TrimSpace(c.Output.Title + "\n" + c.Output.Summary)
 	}

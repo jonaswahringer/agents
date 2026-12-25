@@ -20,6 +20,7 @@ import (
 	"github.com/jonaswahringer/delta-flume/src/internal/api"
 	"github.com/jonaswahringer/delta-flume/src/internal/client"
 	"github.com/jonaswahringer/delta-flume/src/internal/output"
+	"github.com/jonaswahringer/delta-flume/src/internal/repo"
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
 )
 
@@ -47,7 +48,10 @@ func TestMain(m *testing.M) {
 	case "ask":
 		err = a.Ask(ctx, os.Args[2])
 	case "pr":
-		url, err = a.PR(ctx, api.Change{Title: os.Args[2], Body: os.Args[3]})
+		var pack []byte
+		if pack, err = repo.Pack(ctx, "."); err == nil {
+			url, err = a.PR(ctx, api.Change{Title: os.Args[2], Body: os.Args[3], Pack: pack})
+		}
 	case "report":
 		url, err = a.Report(ctx, api.Document{Name: os.Args[2], Text: os.Args[3]})
 	}
@@ -88,6 +92,10 @@ func (s *server) Ask(_ context.Context, a api.Asked) error {
 func (s *server) HandIn(_ context.Context, o api.HandedIn) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.away > 0 {
+		s.away--
+		return errors.New("no server answers")
+	}
 	s.heard = append(s.heard, o.Kind+": "+o.URL)
 	return nil
 }
@@ -397,6 +405,7 @@ func TestHandingIn(t *testing.T) {
 		"nothing committed": {`flume pr title body`, "commit your work first"},
 		"no title":          {commit + `flume pr "" body`, "needs a title"},
 		"a path as a name":  {`flume report ../x.html text`, "a plain name"},
+		"a workflow":        {`mkdir .github; ` + strings.ReplaceAll(commit, " b", " .github/b") + `flume pr title body`, "ask a human to allow it"},
 	} {
 		os.Remove(out)
 		w.list(w.one(strings.ReplaceAll(name, " ", "-"), 1, say(tc.script), ""))
@@ -412,6 +421,48 @@ func TestHandingIn(t *testing.T) {
 	w.hears("done")
 	if got := w.file(out); !strings.Contains(got, "does not hand in a pull_request") {
 		t.Errorf("an output the vessel does not have: got %q", got)
+	}
+	free := w.one("free", 1, `mkdir .github; `+strings.ReplaceAll(commit, " b", " .github/b")+`flume pr title body; flume done`, "")
+	free.MayChangeCI = true
+	w.list(free)
+	w.hears("pull_request: https://pr/main/title/body", "done")
+}
+
+func TestNothingAfterTheEnd(t *testing.T) {
+	a := &agent{Work: api.Work{Outputs: []string{output.Report}}}
+	heard := func(context.Context) error { return nil }
+	if err := errors.Join(a.may(output.Report), a.says(t.Context(), heard, false), a.may(output.Report), a.says(t.Context(), heard, true)); err != nil {
+		t.Fatal(err)
+	}
+	if a.may(output.Report) != errSaid || a.says(t.Context(), heard, false) != errSaid || a.says(t.Context(), heard, true) != errSaid {
+		t.Error("the agent can say more after the last")
+	}
+}
+
+// TestHandingInWhileTheServerIsAway: it hears everything later, in order.
+func TestHandingInWhileTheServerIsAway(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	on := filepath.Join(t.TempDir(), "on")
+	w.list(w.one("a", 1, `touch '`+on+`'; until [ -f '`+on+`.2' ]; do sleep 0.01; done; flume report 1.html x; flume report 2.html x; flume done`, ""))
+	if !w.until(func() bool { _, err := os.Stat(on); return err == nil }) {
+		t.Fatal("it did not start")
+	}
+	w.mu.Lock()
+	w.away = 40
+	w.mu.Unlock()
+	if err := os.WriteFile(on+".2", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"report: https://report/1.html/x", "report: https://report/2.html/x", "done"}
+	var got []string
+	if !w.until(func() bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		got = slices.Clone(w.heard)
+		return len(got) == 3
+	}) || !slices.Equal(got, want) {
+		t.Errorf("the server heard %q, want %q", got, want)
 	}
 }
 
