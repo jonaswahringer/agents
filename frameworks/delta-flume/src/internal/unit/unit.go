@@ -73,7 +73,8 @@ type Unit struct {
 	// StartedAt is when its agent last started.
 	StartedAt time.Time `json:"started_at,omitzero"`
 	UpdatedAt time.Time `json:"updated_at"`
-	// Detail is what happened last, such as the question an agent asked or why
+	// Detail is what happened last. While the unit waits for a human it stays
+	// what they need to know: the question an agent asked, or why
 	// the unit failed. The store fills it in from the log.
 	Detail string `json:"detail,omitempty"`
 }

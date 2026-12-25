@@ -52,6 +52,10 @@ var commands = []command{
 	{whole, "token create", "make a token for another machine or a script", tokenCreate},
 	{whole, "token list", "show the tokens", tokenList},
 	{whole, "token remove", "make a token stop working", tokenRemove},
+	{whole, "push add", "let a phone or computer get a message when something waits", pushAdd},
+	{whole, "push list", "show the devices that get messages", pushList},
+	{whole, "push remove", "make a device get no more messages", pushRemove},
+	{whole, "push test", "send a message to all of them", pushTest},
 }
 
 const (
