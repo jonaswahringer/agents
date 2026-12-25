@@ -119,6 +119,8 @@ delta-flume token create --name macbook --kind device    # on a connected machin
 delta-flume connect --server http://100.64.0.1:7420      # on the new one; asks for the token
 ```
 
+If you lose every `device` token, move `~/.delta-flume/connection.json` away on the server's machine and start the server again. It makes a new one.
+
 A trigger hands in work with one command:
 
 ```

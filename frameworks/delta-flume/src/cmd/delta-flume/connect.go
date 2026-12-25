@@ -26,8 +26,8 @@ func connect(ctx context.Context, c call) error {
 		return err
 	}
 	fmt.Fprint(c.stderr, "Token: ")
-	line, err := bufio.NewReader(c.stdin).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
+	line, err := readLine(ctx, c.stdin)
+	if err != nil {
 		return err
 	}
 	to := connection{Server: *address, Token: strings.TrimSpace(line)}
@@ -52,4 +52,26 @@ func connect(ctx context.Context, c call) error {
 	}
 	fmt.Fprintf(c.stdout, "connected to %s as %s (%s)\n", to.Server, me.Name, me.Kind)
 	return nil
+}
+
+// readLine reads one line, and stops waiting for it when ctx ends.
+func readLine(ctx context.Context, from io.Reader) (string, error) {
+	type result struct {
+		line string
+		err  error
+	}
+	read := make(chan result, 1)
+	go func() {
+		line, err := bufio.NewReader(from).ReadString('\n')
+		read <- result{line, err}
+	}()
+	select {
+	case got := <-read:
+		if errors.Is(got.err, io.EOF) { // the last line may have no end
+			got.err = nil
+		}
+		return got.line, got.err
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
 }

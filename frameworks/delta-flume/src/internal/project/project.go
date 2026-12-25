@@ -74,7 +74,7 @@ var (
 )
 
 // Add clones a project and remembers it. A project that is there already is
-// left as it is.
+// only cloned again if its clone is gone.
 func (p *Projects) Add(ctx context.Context, one Project) error {
 	if !unit.ValidName(one.Name) {
 		return fmt.Errorf("%w: the name %q must be lower case, such as tiro", ErrInvalid, one.Name)
@@ -82,10 +82,9 @@ func (p *Projects) Add(ctx context.Context, one Project) error {
 	if strings.TrimSpace(one.Repo) == "" || strings.HasPrefix(one.Repo, "-") {
 		return fmt.Errorf("%w: %q is not a repository to clone from", ErrInvalid, one.Repo)
 	}
-	if u, err := url.Parse(one.Repo); err == nil && u.User != nil {
-		if _, has := u.User.Password(); has {
-			return fmt.Errorf("%w: leave the password out of the repository's address; git finds it with a credential helper", ErrInvalid)
-		}
+	if holdsSecret(one.Repo) {
+		// The address is not in the error, because it would end up in a log.
+		return fmt.Errorf("%w: leave the login out of the repository's address; git finds it with a credential helper", ErrInvalid)
 	}
 	all, err := p.store.Projects(ctx)
 	if err != nil {
@@ -93,6 +92,9 @@ func (p *Projects) Add(ctx context.Context, one Project) error {
 	}
 	for _, known := range all {
 		if known == one {
+			if err := p.clone(one).ready(ctx); err != nil { // makes a lost clone again
+				return fmt.Errorf("clone project %s: %w", one.Name, err)
+			}
 			return nil
 		}
 		if known.Name == one.Name {
@@ -109,6 +111,22 @@ func (p *Projects) Add(ctx context.Context, one Project) error {
 	return p.store.AddProject(ctx, one)
 }
 
+// holdsSecret says whether an address has a login in it, or may have one. A
+// name alone is a secret over https, where it can be a token.
+func holdsSecret(repo string) bool {
+	scheme, rest, ok := strings.Cut(repo, "://")
+	if !ok {
+		return false // a folder, or git@host:path
+	}
+	u, err := url.Parse(repo)
+	if err != nil {
+		return strings.Contains(rest, "@")
+	}
+	_, password := u.User.Password()
+	web := strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "https")
+	return password || web && u.User != nil
+}
+
 // List returns every project, ordered by name.
 func (p *Projects) List(ctx context.Context) ([]Project, error) { return p.store.Projects(ctx) }
 
@@ -123,16 +141,18 @@ func (p *Projects) Find(ctx context.Context, key unit.Key) error {
 		return fmt.Errorf("clone project %s: %w", key.Project, err)
 	}
 	file := ".delta-flume/vessels/" + key.Vessel + "/" + key.Instance + ".md"
-	found, err := c.has(ctx, file)
-	if err != nil || found {
-		return err
+	// An error here can mean that the default branch is not known, which the
+	// fetch finds out again.
+	if found, err := c.has(ctx, file); err == nil && found {
+		return nil
 	}
 	failed := c.fetch(ctx)
 	// A fetch can fail over some other branch and still bring this one.
-	if found, err = c.has(ctx, file); err != nil || found {
-		return err
+	found, err := c.has(ctx, file)
+	if found {
+		return nil
 	}
-	if failed != nil {
+	if failed = errors.Join(failed, err); failed != nil {
 		return fmt.Errorf("look for a new %s in project %s: %w", file, key.Project, failed)
 	}
 	return fmt.Errorf("%w vessel instance %s/%s: project %s has no %s on its default branch",
@@ -145,17 +165,13 @@ func (p *Projects) known(ctx context.Context, name string) (*clone, error) {
 	if err != nil {
 		return nil, err
 	}
-	names := make([]string, 0, len(all))
 	for _, one := range all {
 		if one.Name == name {
 			return p.clone(one), nil
 		}
-		names = append(names, one.Name)
 	}
-	if len(names) == 0 {
-		names = []string{"no projects yet (add one with: delta-flume project add)"}
-	}
-	return nil, fmt.Errorf("%w project %q: delta-flume knows %s", ErrUnknown, name, strings.Join(names, ", "))
+	// The names of the others are not for every caller.
+	return nil, fmt.Errorf("%w project %q; see them with: delta-flume project list", ErrUnknown, name)
 }
 
 func (p *Projects) clone(one Project) *clone {
@@ -234,8 +250,10 @@ func (c *clone) fetch(ctx context.Context) error {
 
 // update brings a clone's branches up to date, and which one is the default.
 func update(ctx context.Context, folder string, limit time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, limit) // for both together
+	defer cancel()
 	_, failed := git(ctx, folder, limit, "fetch", "--quiet", "--prune", "origin")
-	if _, err := git(ctx, folder, quick, "remote", "set-head", "origin", "--auto"); err != nil {
+	if _, err := git(ctx, folder, limit, "remote", "set-head", "origin", "--auto"); err != nil {
 		return errors.Join(failed, fmt.Errorf("find the default branch: %w", err))
 	}
 	return failed
@@ -258,7 +276,7 @@ func git(ctx context.Context, folder string, limit time.Duration, args ...string
 		// No other protocols: some of them run a command.
 		"GIT_ALLOW_PROTOCOL=file:git:http:https:ssh",
 	)
-	if os.Getenv("GIT_SSH_COMMAND") == "" {
+	if os.Getenv("GIT_SSH_COMMAND") == "" && !ownSSH() {
 		// ssh asks on the terminal by itself, unless it is told not to.
 		cmd.Env = append(cmd.Env, "GIT_SSH_COMMAND=ssh -oBatchMode=yes")
 	}
@@ -270,8 +288,17 @@ func git(ctx context.Context, folder string, limit time.Duration, args ...string
 	if exit := (*exec.ExitError)(nil); errors.As(err, &exit) && len(exit.Stderr) > 0 {
 		err = fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exit.Stderr)))
 	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		err = errors.New("it took too long")
+	}
 	if err != nil {
 		return "", fmt.Errorf("git %s: %w", args[0], err)
 	}
 	return string(out), nil
 }
+
+// ownSSH says whether the user has told git which ssh command to use, such as
+// one with a key of its own.
+var ownSSH = sync.OnceValue(func() bool {
+	return exec.Command("git", "config", "--global", "--includes", "--get", "core.sshCommand").Run() == nil
+})

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
 )
@@ -119,6 +120,13 @@ func TestFind(t *testing.T) {
 		t.Errorf("trunk became main: %v", err)
 	}
 
+	// Older versions of git can lose track of the default branch when origin
+	// drops the connection at the wrong moment.
+	run(t, filepath.Join(folder, "tiro.git"), "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/gone")
+	if err := projects.Find(t.Context(), key("tiro", "types")); err != nil {
+		t.Errorf("the default branch was lost: %v", err)
+	}
+
 	// A clone that is gone is made again.
 	if err := os.RemoveAll(filepath.Join(folder, "tiro.git")); err != nil {
 		t.Fatal(err)
@@ -128,7 +136,7 @@ func TestFind(t *testing.T) {
 	}
 
 	err = projects.Find(t.Context(), key("tyro", "docs"))
-	if !errors.Is(err, ErrUnknown) || !strings.Contains(err.Error(), "delta-flume knows tiro") {
+	if !errors.Is(err, ErrUnknown) || !strings.Contains(err.Error(), `"tyro"`) || strings.Contains(err.Error(), "tiro") {
 		t.Errorf("a misspelled project: %v", err)
 	}
 
@@ -182,7 +190,10 @@ func TestAdd(t *testing.T) {
 	origin := t.TempDir()
 	run(t, origin, "init", "-q", "-b", "main")
 	merge(t, origin, "maintenance/dependencies")
-	projects, _ := with(t, map[string]string{"tiro": origin})
+	projects, folder := with(t, map[string]string{"tiro": origin})
+	if err := os.RemoveAll(filepath.Join(folder, "tiro.git")); err != nil {
+		t.Fatal(err)
+	}
 	ran := filepath.Join(t.TempDir(), "ran")
 	for name, tc := range map[string]struct {
 		in   Project
@@ -194,18 +205,41 @@ func TestAdd(t *testing.T) {
 		"no repository":       {Project{"other", " "}, ErrInvalid},
 		"a flag":              {Project{"other", "--upload-pack=x"}, ErrInvalid},
 		"a password":          {Project{"other", "https://me:secret@example.com/x.git"}, ErrInvalid},
+		"a token as a name":   {Project{"other", "https://secret@example.com/x.git"}, ErrInvalid},
+		"a broken password":   {Project{"other", "https://me:secret%zz@example.com/x.git"}, ErrInvalid},
 		"a missing folder":    {Project{"other", "/does/not/exist"}, ErrInvalid},
 		"a command":           {Project{"other", "ext::touch " + ran}, ErrInvalid},
 		"an empty repository": {Project{"other", t.TempDir()}, ErrInvalid},
 	} {
 		if err := projects.Add(t.Context(), tc.in); !errors.Is(err, tc.want) || (err != nil) != (tc.want != nil) {
 			t.Errorf("%s: got %v, want %v", name, err, tc.want)
+		} else if err != nil && strings.Contains(err.Error(), "secret") {
+			t.Errorf("%s: the error shows it: %v", name, err)
 		}
+	}
+	if _, err := os.Stat(filepath.Join(folder, "tiro.git")); err != nil {
+		t.Errorf("adding a project again must bring its clone back: %v", err)
 	}
 	if _, err := os.Stat(ran); err == nil {
 		t.Error("a repository's address ran a command")
 	}
 	if all, err := projects.List(t.Context()); err != nil || len(all) != 1 {
 		t.Errorf("got %v, %v; want only tiro", all, err)
+	}
+}
+
+func TestTimeLimit(t *testing.T) {
+	origin := t.TempDir()
+	run(t, origin, "init", "-q", "-b", "main")
+	merge(t, origin, "maintenance/dependencies")
+	_, folder := with(t, map[string]string{"tiro": origin})
+	clone := filepath.Join(folder, "tiro.git")
+	run(t, clone, "config", "remote.origin.uploadpack", "exec sleep 5;")
+	start := time.Now()
+	if err := update(t.Context(), clone, 300*time.Millisecond); err == nil || !strings.Contains(err.Error(), "too long") {
+		t.Errorf("got %v", err)
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("a limit of 0.3 s took %s", took)
 	}
 }

@@ -61,12 +61,16 @@ func New(name string, kind Kind, now time.Time) (token Token, secret string, err
 	if !nameRE.MatchString(name) {
 		return token, "", fmt.Errorf("name %q must match %s", name, nameRE)
 	}
-	secret = prefix + string(kind) + "_" + base64.RawURLEncoding.EncodeToString(random())
+	secret = start(kind) + base64.RawURLEncoding.EncodeToString(random())
 	return Token{Name: name, Kind: kind, CreatedAt: now, Hash: Hash(secret)}, secret, nil
 }
 
-// prefix makes a secret easy to spot, for a person and for a secret scanner.
-const prefix = "dfl_"
+// start is how every secret of a kind begins. It makes one easy to spot, for a
+// person and for a secret scanner.
+func start(kind Kind) string { return "dfl_" + string(kind) + "_" }
+
+// IsSecretOf says whether a secret was made for this kind of token.
+func IsSecretOf(kind Kind, secret string) bool { return strings.HasPrefix(secret, start(kind)) }
 
 func random() []byte {
 	b := make([]byte, 32)

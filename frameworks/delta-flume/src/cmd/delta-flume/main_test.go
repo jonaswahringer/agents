@@ -122,7 +122,7 @@ func TestFromFirstStartToATriggerFromAnotherMachine(t *testing.T) {
 	if info, err := os.Stat(filepath.Join(server, "connection.json")); err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("only the owner may read the token: %v, %v", info, err)
 	}
-	w.fails(server, "no projects yet", "", "delta "+lodash, "one")
+	w.fails(server, `unknown project "tiro"`, "", "delta "+lodash, "one")
 	w.must(server, "", "delta-flume project add --name tiro --repo", w.origin)
 	if got := w.must(server, "", "dfl project list"); got != "tiro  "+w.origin+"\n" {
 		t.Errorf("projects: %q", got)
@@ -178,6 +178,48 @@ func TestServeKeepsAConnectionToAnotherServer(t *testing.T) {
 	w.fails(w.home, "is connected to http://100.64.0.9:7420", "", "dfl serve --listen "+w.address)
 	if got, err := home(w.home).readConnection(); err != nil || got != other {
 		t.Errorf("the connection is now %v, %v", got, err)
+	}
+}
+
+// TestLostTokens is about the ways to end up without a token that works.
+func TestLostTokens(t *testing.T) {
+	w := newWorld(t)
+	file := home(w.home).connectionFile()
+	w.start()()
+	first, err := home(w.home).readConnection()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The file is gone: the next start makes another token.
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	stop := w.start()
+	if got := w.must(w.home, "", "dfl token list"); strings.Count(got, "device") != 2 || !strings.Contains(got, machineName()+"-2 ") {
+		t.Errorf("tokens: %q", got)
+	}
+	stop()
+
+	// The first start ended before the server had stored the token.
+	if err := os.RemoveAll(filepath.Join(w.home, "server")); err != nil {
+		t.Fatal(err)
+	}
+	if err := home(w.home).writeConnection(first); err != nil {
+		t.Fatal(err)
+	}
+	defer w.start()()
+	if got := w.must(w.home, "", "dfl token list"); strings.Count(got, "device") != 1 {
+		t.Errorf("tokens: %q", got)
+	}
+}
+
+func TestConnectCanBeStopped(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	silent, _ := io.Pipe()
+	if err := run(ctx, whole, []string{"connect", "--server", "http://127.0.0.1:1"}, silent, io.Discard, io.Discard); !errors.Is(err, context.Canceled) {
+		t.Errorf("got %v", err)
 	}
 }
 

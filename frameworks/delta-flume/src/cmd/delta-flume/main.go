@@ -57,6 +57,7 @@ var errUsage = errors.New("wrong usage")
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(ctx, stop) // a second Ctrl-C ends the program at once
 	name := filepath.Base(os.Args[0])
 	err := run(ctx, name, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 	stop()
