@@ -7,12 +7,13 @@ import (
 	"time"
 )
 
-// The watcher's limits. A test makes them short.
+// Silence is how long an agent may print nothing. It prints something for every
+// step it takes. A runner must see to it that a single command of the agent's
+// cannot take this long.
+const Silence = 20 * time.Minute
+
+// A test makes these short.
 var (
-	// silence is how long an agent may print nothing. It prints something for
-	// every step it takes. A runner must see to it that a single command of
-	// the agent's cannot take this long.
-	silence = 20 * time.Minute
 	// lookEvery is how often the watcher looks.
 	lookEvery = 10 * time.Second
 	// minute is the unit of an allowance.
@@ -20,11 +21,12 @@ var (
 )
 
 // watch gives up on an agent that is silent, or that takes much longer than
-// its unit should. log is the file it prints to. It ends with ctx.
+// its unit should. log is the file it prints to.
+// It ends with ctx.
 //
 // The times are this node's own: they leave out when the machine was asleep,
 // and start again with the node.
-func watch(ctx context.Context, giveUp func(error), log string, allowance time.Duration) {
+func watch(ctx context.Context, giveUp func(error), log string, silence, allowance time.Duration) {
 	limit := allowance + allowance/2
 	began, heard, size := time.Now(), time.Now(), int64(-1)
 	for {

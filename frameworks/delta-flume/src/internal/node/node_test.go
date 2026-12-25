@@ -28,7 +28,7 @@ import (
 func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) != "flume" {
 		grace = 200 * time.Millisecond
-		silence, lookEvery, minute = 4*time.Second, 50*time.Millisecond, time.Second
+		lookEvery, minute = 50*time.Millisecond, time.Second
 		os.Setenv("A_SECRET", "x") // which no agent may see
 		var err error
 		if temps, err = os.MkdirTemp(temps, "dfl-test-"); err != nil {
@@ -165,12 +165,13 @@ type world struct {
 	*testing.T
 	*server
 	folder, origin string
+	silence        time.Duration
 	stop           func()
 }
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	w := &world{T: t, server: new(server), folder: t.TempDir(), origin: t.TempDir()}
+	w := &world{T: t, server: new(server), folder: t.TempDir(), origin: t.TempDir(), silence: Silence}
 	w.sh("git init -q -b main && echo one > a && git add a && git commit -qm x")
 	w.start()
 	t.Cleanup(func() { w.stop() })
@@ -194,7 +195,7 @@ func (w *world) start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	ended := make(chan error, 1)
 	go func() {
-		ended <- Run(ctx, Config{Server: w.server, Runner: shell{}, PullRequests: services{}, Reports: services{}, Folder: w.folder, Capacity: 2, Every: 20 * time.Millisecond, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		ended <- Run(ctx, Config{Server: w.server, Runner: shell{}, PullRequests: services{}, Reports: services{}, Folder: w.folder, Capacity: 2, Every: 20 * time.Millisecond, Silence: w.silence, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	}()
 	w.stop = sync.OnceFunc(func() {
 		cancel()
@@ -586,11 +587,14 @@ func TestLeftInTheTemporaryFolder(t *testing.T) {
 func TestSilence(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
+	w.stop()
+	w.silence = 4 * time.Second
+	w.start()
 	w.list(
 		w.one("hangs", 1, `git commit -q --allow-empty -m mine; sleep 100`, ""),
 		w.one("prints", 1, `for i in 1 2 3 4 5 6; do echo $i; sleep 1; done; flume done`, ""),
 	)
-	w.hears("ended: the agent was stopped: it was silent for "+spell(silence), "done")
+	w.hears("ended: the agent was stopped: it was silent for "+spell(w.silence), "done")
 	w.list(w.one("hangs", 2, "exit 1", `git log -1 --format=%s | grep -q mine && flume done`))
 	w.hears("done")
 }
@@ -619,7 +623,7 @@ func TestLimit(t *testing.T) {
 	}()
 	var why error
 	began := time.Now()
-	watch(ctx, func(err error) { why = err }, log, 400*time.Millisecond)
+	watch(ctx, func(err error) { why = err }, log, Silence, 400*time.Millisecond)
 	stop()
 	if took := time.Since(began); took < 600*time.Millisecond || why == nil || !strings.Contains(why.Error(), "it worked for 600ms") {
 		t.Errorf("after %s: %v", took, why)
@@ -628,7 +632,7 @@ func TestLimit(t *testing.T) {
 	// Without an allowance only silence counts, and the end of the run ends it.
 	short, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
 	defer cancel()
-	watch(short, func(err error) { t.Errorf("gave up: %v", err) }, log, 0)
+	watch(short, func(err error) { t.Errorf("gave up: %v", err) }, log, Silence, 0)
 }
 
 func TestSpell(t *testing.T) {
