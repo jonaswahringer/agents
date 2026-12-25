@@ -1,0 +1,588 @@
+<!-- report-blocks: the reader can hide, restore and edit blocks. How to use it: report-blocks.md in the html-communication skill. -->
+<style data-report-blocks>
+[data-block-hide]:not(.rb-peek) { display: none !important; }
+.rb-peek { opacity: .45; }
+.rb-layer { position: absolute; top: 0; left: 0; z-index: 11; font: 1rem/1.4 var(--font); }
+.rb-layer button, .rb-editor button { font: inherit; font-size: .9rem; font-weight: 500; line-height: 1; min-height: 34px; padding: .5rem .8rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--fg); cursor: pointer; }
+.rb-layer button:focus-visible, .rb-editor :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.rb-layer [hidden] { display: none !important; }
+.rb-main.rb-main { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.rb-tools { position: absolute; display: flex; gap: 4px; }
+.rb-dock { position: fixed; left: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: calc(100vw - 32px); pointer-events: none; }
+.rb-dock > * { pointer-events: auto; }
+.rb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rb-bar:not(.rb-quiet), .rb-toast { padding: 8px; border: 1px solid var(--line); border-radius: calc(var(--radius) + 4px); background: var(--bg); color: var(--fg); }
+.rb-bar span { padding: 0 6px; color: var(--muted); font-size: .9rem; }
+.rb-toast { display: flex; align-items: center; gap: 10px; padding-left: 14px; font-size: .9rem; }
+@media (max-width: 40rem) { .rb-bar:not(.rb-open) button ~ button { display: none; } } /* on a phone, reading comes first */
+@media (hover: hover) { .rb-quiet:not(:focus-within) { opacity: 0; pointer-events: none; } }
+@media (hover: none) { .rb-layer button, .rb-editor button { min-height: 44px; } }
+.rb-on { outline: 2px solid var(--line); outline-offset: 5px; border-radius: 2px; }
+.rb-on:focus-visible { outline-color: var(--link); }
+.rb-edited { box-shadow: -7px 0 0 var(--bg), -9px 0 0 var(--accent-2); }
+.rb-editing { display: none !important; }
+.rb-editor { margin: 0 0 1rem; }
+.rb-editor textarea { display: block; box-sizing: border-box; width: 100%; padding: .6rem .7rem; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--bg); color: var(--fg); font: inherit; font-size: max(16px, 1em); resize: vertical; }
+.rb-editor textarea.rb-mono { font-family: var(--font-mono); font-size: 16px; white-space: pre; }
+.rb-editor p { margin: .4rem 0; color: var(--muted); font-size: .85rem; }
+.rb-editor button + button { margin-left: 6px; }
+@media print { .rb-layer, .rb-editor { display: none; } .rb-on { outline: 0; } .rb-edited { box-shadow: none !important; } }
+</style>
+<script data-report-blocks>
+(() => {
+  'use strict';
+
+  /* ---- Text and elements. A block is edited as plain text, and only these functions turn
+     text back into elements: always element by element, never as HTML, so markup stays text. ---- */
+  const INLINE = /\\([\\*`[\]])|`([^`]+)`|\*\*(?=\S)([^]*?[^\s\\])\*\*(?!\*)|\*(?=[^\s*])([^]*?[^\s*\\])\*|\[([^\]]+)\]\(([^()\s]*(?:\([^()\s]*\)[^()\s]*)*)\)|\n/g;
+  const ITEM = /^(\s*)(?:([-*•])|\d+[.)])\s+(.*)$/;
+  const safeLink = href => /^(https?|mailto):/i.test(href) || !/^[^/?#]*:/.test(href.replace(/[\0-\x20]/g, ''));
+
+  function inline(text) {
+    const out = document.createDocumentFragment();
+    let at = 0;
+    for (const m of text.matchAll(INLINE)) {
+      const [all, escaped, code, bold, italic, label, href] = m;
+      if (label !== undefined && !safeLink(href)) continue; // a javascript: link stays text
+      out.append(text.slice(at, m.index));
+      at = m.index + all.length;
+      if (escaped) { out.append(escaped); continue; }
+      const el = document.createElement(code ? 'code' : bold ? 'strong' : italic ? 'em' : label ? 'a' : 'br');
+      if (code) el.textContent = code;
+      else if (label) { el.setAttribute('href', href); el.append(inline(label)); }
+      else if (bold || italic) el.append(inline(bold || italic));
+      out.append(el);
+    }
+    out.append(text.slice(at));
+    return out;
+  }
+
+  function inlineText(nodes, escape) {
+    return [...nodes].map(n => {
+      if (n.nodeType === 3) {
+        const text = n.nodeValue.replace(/\s+/g, ' ');
+        return escape ? text.replace(/[\\*`[\]]/g, '\\$&') : text;
+      }
+      if (n.nodeType !== 1) return '';
+      const inner = () => inlineText(n.childNodes, escape);
+      switch (n.tagName) {
+        case 'STRONG': case 'B': return `**${inner()}**`;
+        case 'EM': case 'I': return `*${inner()}*`;
+        case 'CODE': return '`' + n.textContent + '`';
+        case 'A': return `[${inner()}](${n.getAttribute('href')})`;
+        case 'BR': return '\n';
+        default: return inner(); // toText notices what this loses
+      }
+    }).join('').replace(/ *\n */g, '\n').trim();
+  }
+
+  const isList = n => n.tagName === 'UL' || n.tagName === 'OL';
+  const listLines = (list, escape, indent = '') => [...list.children].flatMap((li, i) => [
+    indent + (list.tagName === 'OL' ? `${i + 1}. ` : '- ') + inlineText([...li.childNodes].filter(n => !isList(n)), escape),
+    ...[...li.children].filter(isList).flatMap(sub => listLines(sub, escape, indent + '  ')),
+  ]);
+  const cellText = (cell, escape) => inlineText(cell.childNodes, escape).replace(/\|/g, '\\|');
+  const rowLine = (row, escape) => [...row.cells].map(c => cellText(c, escape)).join(' | ');
+  const codeOf = pre => pre.children.length === 1 && pre.firstElementChild.tagName === 'CODE' ? pre.firstElementChild : pre;
+
+  function write(el, escape) {
+    if (isList(el)) return listLines(el, escape).join('\n');
+    if (el.tagName === 'TABLE') return [...el.rows].map(r => rowLine(r, escape)).join('\n');
+    if (el.tagName === 'PRE') return el.textContent;
+    return inlineText(el.childNodes, escape);
+  }
+
+  const another = (el, tag) => {
+    const copy = el ? el.cloneNode(false) : document.createElement(tag);
+    for (const a of [...copy.attributes]) if (a.name === 'id' || a.name.startsWith('data-')) copy.removeAttribute(a.name);
+    return copy;
+  };
+  /* Rows and items carry classes and glossary marks, so an unchanged line keeps its own element. */
+  function pair(olds, before, lines) {
+    const free = new Set(olds.keys());
+    const taken = lines.map(line => { const i = [...free].find(i => before[i] === line); free.delete(i); return i; });
+    return taken.map((i, n) => {
+      if (i === undefined && free.has(n)) { i = n; free.delete(n); }
+      return olds[i];
+    });
+  }
+
+  function fillList(list, items) {
+    const olds = [...list.children];
+    const reuse = pair(olds, olds.map(li => inlineText([...li.childNodes].filter(n => !isList(n)))), items.map(i => i.text));
+    list.replaceChildren(...items.map((item, i) => {
+      const li = reuse[i] ?? another(olds.at(-1), 'li');
+      const sub = item.items.length && ([...li.children].find(isList) ?? document.createElement(item.items[0].bullet ? 'ul' : 'ol'));
+      li.replaceChildren(inline(item.text), ...(sub ? [sub] : []));
+      if (sub) fillList(sub, item.items);
+      return li;
+    }));
+  }
+
+  function fillTable(table, lines) {
+    const olds = [...table.rows], width = olds[0].cells.length;
+    if (olds.some(r => r.cells.length !== width)) throw Error('This table can’t be edited as text.');
+    const cells = lines.map(line => line.split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|')));
+    const odd = cells.findIndex(c => c.length !== width);
+    if (odd >= 0) throw Error(`Line ${odd + 1} has ${cells[odd].length} cells, but this table has ${width} columns.`);
+    const reuse = pair(olds, olds.map(r => rowLine(r)), lines);
+    const last = table.tBodies[0]?.rows[table.tBodies[0].rows.length - 1] ?? olds.at(-1), body = last.parentNode;
+    const rows = lines.map((_, i) => reuse[i] ?? (() => {
+      const row = another(last);
+      row.append(...[...last.cells].map(c => another(c)));
+      return row;
+    })());
+    for (const row of olds) if (!rows.includes(row)) row.remove();
+    rows.forEach((row, i) => {
+      (row.parentNode ?? body).append(row);
+      [...row.cells].forEach((cell, c) => cell.replaceChildren(inline(cells[i][c])));
+    });
+  }
+
+  /** Puts text into a block. Throws a message for the reader when the text doesn't fit. */
+  function fill(el, text) {
+    if (!text.trim()) throw Error('Nothing is left. Hide the block instead.');
+    if (el.tagName === 'PRE') { codeOf(el).textContent = text; return; }
+    const lines = text.split('\n').map(l => l.trimEnd()).filter(Boolean);
+    if (el.tagName === 'TABLE') return fillTable(el, lines);
+    if (!isList(el)) { el.replaceChildren(inline(text.trim())); return; }
+    const top = { items: [], indent: -1 }, open = [top];
+    for (const line of lines) {
+      const [, space = '', bullet, rest = line.trim()] = ITEM.exec(line) ?? [];
+      const item = { text: rest, items: [], bullet, indent: space.replace(/\t/g, '  ').length };
+      while (open.at(-1).indent >= item.indent) open.pop();
+      open.at(-1).items.push(item);
+      open.push(item);
+    }
+    fillList(el, top.items);
+  }
+
+  const shape = el => el.tagName === 'PRE' ? el.innerHTML : el.innerHTML.replace(/<!--[^]*?-->/g, '')
+    .replace(/<(\/?)b>/g, '<$1strong>').replace(/<(\/?)i>/g, '<$1em>').replace(/\s+/g, ' ')
+    .replace(/ ?(<\/?(?:[uo]l|li|table|caption|thead|tbody|tfoot|tr|t[hd]|br)\b[^>]*>) ?/g, '$1').trim();
+
+  /** The text of a block, or null when editing it as text would lose something. */
+  function toText(el) {
+    for (const escape of [false, true]) {
+      try {
+        const text = write(el, escape), copy = el.cloneNode(true);
+        fill(copy, text);
+        if (shape(copy) === shape(el)) return text;
+      } catch {}
+    }
+    return null;
+  }
+
+  /* ---- Blocks: which elements a reader can work on, each with a stable id. ---- */
+  const INSIDE = 'p,h1,h2,h3,h4,h5,h6,ul,ol,dl,table,pre,blockquote,figure,aside,section,article,details,div,nav';
+  /** What a block says, without gluing the words of neighbouring cells or items together. */
+  const plain = el => {
+    if (!el.querySelector('td, th, li, p, dt, dd, figcaption')) return el.textContent.replace(/\s+/g, ' ').trim();
+    return [...el.children].map(plain).filter(Boolean).join(' ');
+  };
+  const rootOf = doc => doc.querySelector('[data-blocks-root]') ?? doc.querySelector('main') ?? doc.querySelector('body');
+
+  function scan(root) {
+    const blocks = [];
+    const add = (el, kind, box) => { const b = { el, kind, box }; blocks.push(b); return b; };
+    const walk = (parent, box) => {
+      for (const el of parent.children) {
+        const tag = el.tagName.toLowerCase();
+        if (el.matches('[data-blocks-skip], [hidden]')) continue;
+        if (/^h[1-6]$/.test(tag)) add(el, 'heading', box);
+        else if (/^[uo]l$/.test(tag)) add(el, 'list', box);
+        else if (tag === 'table') add(el, 'table', box);
+        else if (tag === 'pre') add(el, 'code', box);
+        else if (/^(svg|img|picture|video|audio|canvas)$/.test(tag)) add(el, 'picture', box);
+        else if (/^(p|dt|dd|figcaption)$/.test(tag) || (/^(div|aside|blockquote)$/.test(tag) && el.textContent.trim() && !el.querySelector(INSIDE))) add(el, 'text', box);
+        else if (/^(aside|figure|details|dl|nav|blockquote)$/.test(tag) || (tag === 'div' && el.className)) walk(el, add(el, 'box', box));
+        else if (/^(section|article|header|footer|hgroup|main|div)$/.test(tag)) walk(el, box);
+      }
+    };
+    walk(root);
+    const used = new Set(blocks.map(b => b.el.dataset.block).filter(Boolean));
+    for (const b of blocks) {
+      b.id = b.el.dataset.block;
+      if (b.id) continue;
+      const words = plain(b.el).toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+      const name = b.el.id || [b.el.tagName.toLowerCase(), ...words.slice(0, 5)].join('-').slice(0, 48);
+      b.id = name;
+      for (let n = 2; used.has(b.id); n++) b.id = `${name}-${n}`;
+      used.add(b.id);
+    }
+    return blocks;
+  }
+
+  const level = b => +b.el.tagName[1];
+  /** What hiding a block hides: a heading takes its section along, a box what is inside. */
+  function covered(blocks, b) {
+    if (b.kind === 'box') return blocks.filter(o => b.el.contains(o.el));
+    if (b.kind !== 'heading') return [b];
+    const from = blocks.indexOf(b);
+    const end = blocks.findIndex((o, i) => i > from && (!b.el.parentNode.contains(o.el) || (o.kind === 'heading' && level(o) <= level(b))));
+    return blocks.slice(from, end < 0 ? undefined : end);
+  }
+  const canHide = b => b.el.tagName !== 'H1';
+
+  /* ---- The reader's changes: a map from id to { hide } and { was, now }.
+     In a saved file they are attributes, so the original text is still there to return to. ---- */
+  const pack = changes => JSON.stringify([...changes].filter(([, c]) => c.hide || c.now !== undefined)
+    .map(([id, { hide, was, now }]) => [id, { hide, was, now }]).sort(([a], [b]) => (a < b ? -1 : 1)));
+
+  function takeFromFile(blocks) {
+    const changes = new Map();
+    for (const { el, id } of blocks) {
+      const c = {}, was = el.getAttribute('data-block-was');
+      if (el.getAttribute('data-block-hide') === 'reader') c.hide = true;
+      if (was !== null) {
+        const now = toText(el);
+        try { if (now !== null) { fill(el, was); c.was = was; c.now = now; } } catch {}
+      }
+      el.removeAttribute('data-block-hide');
+      el.removeAttribute('data-block-was');
+      if (c.hide || c.was !== undefined) changes.set(id, c);
+    }
+    return changes;
+  }
+
+  function hiddenBy(blocks, changes) {
+    const hidden = new Map();
+    for (const b of blocks) if (changes.get(b.id)?.hide && canHide(b)) for (const o of covered(blocks, b)) if (o === b || !hidden.has(o)) hidden.set(o, b);
+    return hidden;
+  }
+
+  function fileWith(base, changes) {
+    const page = base.cloneNode(true), blocks = scan(rootOf(page));
+    for (const [b, by] of hiddenBy(blocks, changes)) {
+      by.el.setAttribute('data-block', by.id);
+      b.el.setAttribute('data-block-hide', changes.get(b.id)?.hide ? 'reader' : 'section');
+    }
+    for (const b of blocks) {
+      const c = changes.get(b.id);
+      if (c?.now === undefined || toText(b.el) !== c.was) continue;
+      fill(b.el, c.now);
+      b.el.setAttribute('data-block', b.id);
+      b.el.setAttribute('data-block-was', c.was);
+    }
+    for (const el of page.querySelectorAll('[data-blocks-unsaved]')) el.remove();
+    return `<!doctype html>\n${page.outerHTML}`; // a line break after </html> would move into the body
+  }
+
+  /* ---- The page ---- */
+  function start() {
+    const blocks = scan(rootOf(document));
+    const saved = takeFromFile(blocks);
+    // Taken before other scripts run, so a saved file has none of what they add.
+    const base = document.documentElement.cloneNode(true);
+    const originals = scan(rootOf(base));
+    blocks.forEach((b, i) => { b.base = originals[i].el; });
+    const byId = new Map(blocks.map(b => [b.id, b])), byElement = new Map(blocks.map(b => [b.el, b]));
+    const original = b => b.text === undefined ? (b.text = !b.base || b.kind === 'box' || b.kind === 'picture' ? null : toText(b.base)) : b.text;
+
+    /* A draft in this browser counts only on top of the file it was made on. */
+    const KEY = `report-blocks:${location.pathname}:${document.title}`;
+    let changes = saved, files = [pack(saved)];
+    try {
+      const draft = JSON.parse(localStorage.getItem(KEY));
+      if (draft?.files.includes(files[0])) { changes = new Map(JSON.parse(draft.changes)); files = draft.files; }
+    } catch {}
+    const fits = (id, c) => c.now === undefined || (byId.has(id) && original(byId.get(id)) === c.was);
+    for (const [id, c] of changes) {
+      const b = byId.get(id);
+      if (!b) delete c.hide;
+      let good = typeof c.now === 'string' && typeof c.was === 'string' && original(b ?? {}) !== c.now; // else the agent has already made this edit
+      if (good && fits(id, c)) try { fill(b.base.cloneNode(true), c.now); } catch { good = false; }
+      if (!good) { delete c.was; delete c.now; }
+      if (!c.hide && c.now === undefined) changes.delete(id);
+    }
+    const keep = () => { try { localStorage.setItem(KEY, JSON.stringify({ files, changes: pack(changes) })); } catch {} };
+    const textOf = b => { const c = changes.get(b.id); return c?.now !== undefined && fits(b.id, c) ? c.now : original(b); };
+
+    let hidden = new Map(), peek = false, mode = false, current = null, editor = null, past = [], fileHandle;
+
+    /* Controls */
+    const h = (tag, props, ...kids) => { const el = Object.assign(document.createElement(tag), props); el.append(...kids); return el; };
+    const button = (text, act, more) => h('button', { type: 'button', textContent: text, onclick: act, ...more });
+    const tools = h('div', { className: 'rb-tools', hidden: true });
+    const count = h('span');
+    const modeButton = button('Edit', () => setMode(!mode));
+    const peekButton = button('Show hidden', () => { peek = !peek; render(); });
+    const more = [count, peekButton, button('Copy edits', copy), button('Save file', save, { className: 'rb-main' }), button('Reset', () => { change(() => changes.clear()); say('Everything is as it was.', true); })];
+    const bar = h('div', { className: 'rb-bar' }, modeButton, ...more);
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', 'Your edits to this report');
+    const said = h('div'), undoButton = button('Undo', undo);
+    const toast = h('div', { className: 'rb-toast', hidden: true }, said, undoButton);
+    toast.setAttribute('role', 'status');
+    const layer = h('div', { className: 'rb-layer' }, h('div', { className: 'rb-dock' }, toast, bar), tools);
+    layer.setAttribute('data-gloss-skip', '');
+    document.body.prepend(layer); // the first tab stop
+
+    let quiet;
+    function say(text, canUndo) {
+      said.textContent = text;
+      undoButton.hidden = !canUndo;
+      toast.hidden = false;
+      clearTimeout(quiet);
+      quiet = setTimeout(() => { toast.hidden = true; }, 8000);
+    }
+
+    function render() {
+      hidden = hiddenBy(blocks, changes);
+      for (const b of blocks) {
+        const text = textOf(b), shown = b.shown ?? original(b);
+        if (text !== shown) {
+          b.el.replaceChildren(...b.base.cloneNode(true).childNodes);
+          if (text !== original(b)) fill(b.el, text);
+          b.shown = text;
+        }
+        b.el.toggleAttribute('data-block-hide', hidden.has(b));
+        b.el.classList.toggle('rb-peek', peek && hidden.has(b));
+        b.el.classList.toggle('rb-edited', text !== original(b));
+      }
+      const all = [...changes], lost = all.filter(([id, c]) => !fits(id, c)).length;
+      count.textContent = `${all.length} edit${all.length === 1 ? '' : 's'}${lost ? `, ${lost} no longer fit${lost === 1 ? 's' : ''} this version` : ''}`;
+      for (const el of more) el.hidden = !all.length;
+      if (!hidden.size) peek = false;
+      peekButton.hidden = !hidden.size;
+      peekButton.textContent = peek ? 'Put hidden away' : 'Show hidden';
+      modeButton.textContent = mode ? 'Done' : 'Edit';
+      bar.classList.toggle('rb-open', mode);
+      bar.classList.toggle('rb-quiet', !all.length && !mode);
+      if (current && !visible(current)) select(null);
+      else select(current);
+    }
+
+    function change(act) {
+      past.push(pack(changes));
+      act();
+      for (const [id, c] of changes) if (!c.hide && c.now === undefined) changes.delete(id);
+      keep();
+      render();
+    }
+    function undo() {
+      if (!past.length) return;
+      changes = new Map(JSON.parse(past.pop()));
+      toast.hidden = true;
+      keep();
+      render();
+    }
+    const entry = id => { if (!changes.has(id)) changes.set(id, {}); return changes.get(id); };
+
+    const words = b => plain(b.base) || b.base.getAttribute('aria-label') || b.base.getAttribute('alt') || '';
+    const name = (b, heading = 'section') => {
+      const says = words(b) || b.id;
+      const kind = { text: 'paragraph', heading, code: 'code block' }[b.kind] ?? b.kind;
+      return `${kind} “${says.length > 48 ? `${says.slice(0, 46).trimEnd()}…` : says}”`;
+    };
+
+    function hide(id) {
+      const b = byId.get(id);
+      if (!b || !canHide(b)) throw Error('This block can’t be hidden.');
+      const next = blocks[blocks.indexOf(b) + covered(blocks, b).length];
+      change(() => { entry(id).hide = true; });
+      if (mode && current === null) select(next && visible(next) ? next : blocks.find(visible), true);
+      say(`Hidden: ${name(b)}`, true);
+    }
+    function restore(id) {
+      const by = hidden.get(byId.get(id));
+      if (by) change(() => { delete entry(by.id).hide; });
+    }
+    /** Gives a block new text. The text that was there first is its original. */
+    function setText(id, text) {
+      const b = byId.get(id), first = b && original(b);
+      if (first == null) throw Error('This block can’t be edited.');
+      if (editor?.block === b) throw Error('Finish your own edit of this block first.');
+      const copy = b.base.cloneNode(true);
+      fill(copy, text);
+      const clean = toText(copy) ?? text;
+      if (clean === textOf(b)) return;
+      change(() => {
+        const c = entry(id);
+        delete c.was; delete c.now;
+        if (clean !== first) { c.was = first; c.now = clean; }
+      });
+      say(clean === first ? 'Back to the original text.' : 'Edited.', true);
+    }
+
+    /* Selecting: by pointer, by touch in edit mode, by arrow keys in edit mode */
+    const visible = b => !hidden.has(b) || peek;
+    const blockAt = node => { let el = node; while (el && !byElement.has(el)) el = el.parentElement; return byElement.get(el) ?? null; };
+
+    function select(b, focus) {
+      current?.el.classList.remove('rb-on');
+      if (current && current !== b) current.el.removeAttribute('tabindex');
+      current = b;
+      tools.hidden = !b || !!editor;
+      if (!b) return;
+      b.el.classList.add('rb-on');
+      if (mode) b.el.tabIndex = 0;
+      const by = hidden.get(b);
+      const act = [
+        !by && original(b) !== null && button('Edit', () => edit(b)),
+        !by && b.shown !== undefined && b.shown !== original(b) && button('Original', () => setText(b.id, original(b)), { title: 'Bring back the original text' }),
+        !by && canHide(b) && button('×', () => hide(b.id), { title: b.kind === 'heading' ? 'Hide this section' : 'Hide this block', ariaLabel: `Hide ${name(b)}` }),
+        !by && b.box && button('Box', () => select(b.box, mode), { title: 'Select the box around this' }),
+        by && button('Restore', () => restore(b.id)),
+      ].filter(Boolean);
+      tools.replaceChildren(...act);
+      if (focus) { b.el.focus({ preventScroll: true }); b.el.scrollIntoView({ block: 'nearest' }); }
+      if (!editor) place();
+    }
+    function place() {
+      if (!current || tools.hidden) return;
+      const at = current.el.getBoundingClientRect(), zero = layer.getBoundingClientRect(), wide = document.documentElement.clientWidth;
+      const right = Math.min(at.right, wide - 8), beside = right + 14 + tools.offsetWidth < wide;
+      tools.style.left = `${(beside ? right + 14 : Math.max(8, right - tools.offsetWidth)) - zero.left}px`;
+      tools.style.top = `${(beside ? at.top : Math.max(at.top - tools.offsetHeight + 6, 4)) - zero.top}px`;
+    }
+
+    function setMode(on) {
+      mode = on;
+      const first = blocks.find(b => visible(b) && b.el.getBoundingClientRect().bottom > 0);
+      if (!on) { closeEditor(true); select(null); }
+      render();
+      if (!on) return;
+      select(first ?? null, true);
+      if (matchMedia('(hover: hover)').matches) say('↑ ↓ choose a block, Enter edits, Delete hides, z undoes, Esc ends.');
+    }
+
+    /* Editing */
+    function edit(b) {
+      if (editor && !closeEditor(true)) return;
+      const area = h('textarea', { value: textOf(b), rows: 1, spellcheck: b.kind !== 'code', className: b.kind === 'code' ? 'rb-mono' : '' });
+      area.setAttribute('aria-label', `Edit ${name(b, 'heading')}`);
+      const hint = h('p', { textContent: { table: 'One line per row, with | between cells. ', list: 'One line per item, two spaces deeper for a sub-item. ' }[b.kind] ?? '' });
+      if (b.kind !== 'code') hint.append('**bold**, *italic*, `code`, [link](https://…)');
+      hint.setAttribute('role', 'status');
+      const box = h('div', { className: 'rb-editor' }, area, hint, button('Keep', () => closeEditor(true), { className: 'rb-main' }), button('Cancel', () => closeEditor(false)));
+      box.setAttribute('data-gloss-skip', '');
+      const fit = () => { area.style.height = 'auto'; area.style.height = `${area.scrollHeight + 2}px`; };
+      area.addEventListener('input', fit);
+      box.addEventListener('keydown', e => {
+        e.stopPropagation();
+        if (e.key === 'Escape') { e.preventDefault(); closeEditor(false); }
+        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); closeEditor(true); }
+      });
+      editor = { block: b, area, hint, box };
+      bar.hidden = toast.hidden = true; // on a phone they would cover the buttons
+      b.el.classList.add('rb-editing');
+      b.el.after(box);
+      tools.hidden = true;
+      fit();
+      area.focus();
+    }
+    function closeEditor(accept) {
+      if (!editor) return true;
+      const { block, area, hint, box } = editor, open = editor;
+      editor = null;
+      try { if (accept) setText(block.id, area.value); }
+      catch (error) { editor = open; hint.textContent = error.message; area.focus(); return false; }
+      box.remove();
+      bar.hidden = false;
+      block.el.classList.remove('rb-editing');
+      select(block, mode);
+      return true;
+    }
+
+    /* Handing back */
+    function describe() {
+      const quote = (mark, text) => text.split('\n').map(l => `${mark} ${l}`).join('\n');
+      return [`Edits to “${document.title}”`, ...[...changes].flatMap(([id, c]) => {
+        const b = byId.get(id), extra = b && c.hide ? covered(blocks, b).length - 1 : 0;
+        return [
+          c.hide && `Hide [${id}]: ${name(b)}${extra > 0 ? `, with the ${extra} block${extra === 1 ? '' : 's'} in it` : ''}`,
+          c.now !== undefined && `Change [${id}]${fits(id, c) ? '' : ' (made on another version of the report)'}:\n${quote('-', c.was)}\n${quote('+', c.now)}`,
+        ].filter(Boolean);
+      })].join('\n\n') + '\n';
+    }
+    async function copy() {
+      closeEditor(true);
+      const text = describe();
+      try { await navigator.clipboard.writeText(text); say('Copied. Paste it to your agent.'); return; } catch {}
+      const area = h('textarea', { value: text, readOnly: true, rows: 4 });
+      say('Copy this and paste it to your agent:');
+      clearTimeout(quiet);
+      said.append(area);
+      area.select();
+      if (document.execCommand('copy')) say('Copied. Paste it to your agent.');
+    }
+    async function save() {
+      if (!closeEditor(true)) return;
+      const html = fileWith(base, changes);
+      const last = decodeURIComponent(location.pathname.split('/').pop());
+      let file = /\.html?$/i.test(last) ? last : `${document.title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'report'}.html`;
+      try {
+        fileHandle ??= await showSaveFilePicker({ suggestedName: file, types: [{ accept: { 'text/html': ['.html', '.htm'] } }] });
+        const out = await fileHandle.createWritable();
+        await out.write(html);
+        await out.close();
+        file = fileHandle.name;
+      } catch (error) {
+        if (error.name === 'AbortError') return;
+        const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+        h('a', { href: url, download: file }).click();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+      }
+      files = [...new Set([...files, pack(new Map([...changes].filter(([id, c]) => fits(id, c))))])].slice(-20);
+      keep();
+      say(`Saved as ${file}.${hidden.size ? ' Hidden blocks are still in the file and can be restored.' : ''}`);
+    }
+
+    /* Events */
+    let leave;
+    const root = rootOf(document);
+    document.addEventListener('pointerover', e => {
+      if (e.pointerType !== 'mouse' || mode || editor) return;
+      clearTimeout(leave);
+      if (layer.contains(e.target)) return;
+      const b = root.contains(e.target) ? blockAt(e.target) : null;
+      if (b) { if (b !== current) select(b); }
+      else if (!tools.contains(document.activeElement)) leave = setTimeout(() => { if (!mode && !editor) select(null); }, 400);
+    });
+    root.addEventListener('click', e => {
+      if (!mode || e.target.closest('.rb-editor')) return;
+      const b = blockAt(e.target);
+      if (!b) return;
+      e.preventDefault(); // a tap on a link selects its block
+      e.stopPropagation();
+      if (b !== current) select(b, true);
+    }, true);
+    root.addEventListener('keydown', e => {
+      if (!mode || editor || !current || e.target !== current.el || e.metaKey || e.ctrlKey || e.altKey) return;
+      const seen = blocks.filter(visible), i = seen.indexOf(current);
+      const keys = {
+        ArrowDown: () => select(seen[Math.min(i + 1, seen.length - 1)], true),
+        ArrowUp: () => select(seen[Math.max(i - 1, 0)], true),
+        Enter: () => original(current) !== null && !hidden.has(current) && edit(current),
+        Delete: () => hidden.has(current) ? restore(current.id) : canHide(current) && hide(current.id),
+        ArrowLeft: () => current.box && select(current.box, true),
+        o: () => original(current) !== null && setText(current.id, original(current)),
+        z: undo,
+        Escape: () => { setMode(false); modeButton.focus(); },
+      };
+      keys.Backspace = keys.Delete;
+      if (!Object.hasOwn(keys, e.key)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      keys[e.key]();
+    });
+    addEventListener('resize', place);
+    addEventListener('load', place);
+
+    /** For docchat, and for tests. */
+    window.ReportBlocks = {
+      list: () => blocks.map(b => ({ id: b.id, kind: b.kind, text: textOf(b), words: b.kind === 'box' ? '' : words(b), hidden: hidden.has(b), canHide: canHide(b) })),
+      show: id => { const b = byId.get(id); if (b && visible(b)) { select(b); b.el.scrollIntoView({ block: 'center' }); } },
+      setText, hide, restore, undo, describe,
+      html: () => fileWith(base, changes),
+    };
+    render();
+  }
+
+  // "interactive" comes before DOMContentLoaded, where the glossary and other scripts start.
+  if (document.readyState === 'loading') document.addEventListener('readystatechange', start, { once: true });
+  else start();
+})();
+</script>
+<!-- /report-blocks -->

@@ -7,8 +7,6 @@
 
 ## Reports and interaction
 
-- HTML report blocks the reader can hide, restore and hand back as edits or save
-  into the file. Use Notion blocks as the reference; keep the file small.
 - Docchat: talk to an agent about a generated document through a reachable agent
   endpoint, building on report block edits.
 
