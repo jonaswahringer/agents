@@ -85,7 +85,7 @@ func serve(ctx context.Context, c call) (err error) {
 // server. The first token has to come from somewhere, and whoever starts the
 // server can read its files anyway.
 func connectSelf(ctx context.Context, tokens server.Tokens, home home, address string, log *slog.Logger) error {
-	have, err := home.readConnection()
+	have, err := readConnection(home.connectionFile())
 	if errors.Is(err, errNotConnected) {
 		return newConnection(ctx, tokens, home, address, log)
 	}
@@ -94,7 +94,7 @@ func connectSelf(ctx context.Context, tokens server.Tokens, home home, address s
 	}
 	_, err = tokens.Token(ctx, access.Hash(have.Token))
 	if err == nil { // it is this server's own token, so only the address can be old
-		return home.writeConnection(connection{address, have.Token})
+		return writeConnection(home.connectionFile(), connection{address, have.Token})
 	}
 	if !errors.Is(err, access.ErrUnknown) {
 		return err
@@ -128,7 +128,7 @@ func newConnection(ctx context.Context, tokens server.Tokens, home home, address
 		return err
 	}
 	// The file comes first: a token that nobody has would lock everyone out.
-	if err := home.writeConnection(connection{address, secret}); err != nil {
+	if err := writeConnection(home.connectionFile(), connection{address, secret}); err != nil {
 		return err
 	}
 	if err := tokens.AddToken(ctx, token); err != nil {

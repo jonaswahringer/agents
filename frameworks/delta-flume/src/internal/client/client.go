@@ -75,6 +75,16 @@ func (c *Client) Sync(ctx context.Context, report api.Report) (work []api.Work, 
 	return work, c.call(ctx, quick, http.MethodPost, api.Sync, report, &work)
 }
 
+// Done says that the agent of a run on this node is finished.
+func (c *Client) Done(ctx context.Context, run api.Run) error {
+	return c.call(ctx, quick, http.MethodPost, api.Done, run, nil)
+}
+
+// Ask hands on a question from the agent of a run on this node.
+func (c *Client) Ask(ctx context.Context, asked api.Asked) error {
+	return c.call(ctx, quick, http.MethodPost, api.Ask, asked, nil)
+}
+
 // AddProject lets the server work in a project.
 func (c *Client) AddProject(ctx context.Context, p project.Project) error {
 	return c.call(ctx, slow, http.MethodPost, api.Projects, p, nil)
@@ -106,6 +116,11 @@ func (c *Client) RemoveToken(ctx context.Context, name string) error {
 func (c *Client) Me(ctx context.Context) (token access.Token, err error) {
 	return token, c.call(ctx, quick, http.MethodGet, api.Me, nil, &token)
 }
+
+// Refused is the error when the server answered, and the answer was no.
+type Refused struct{ why string }
+
+func (r *Refused) Error() string { return r.why }
 
 // call makes one request. in is sent as JSON unless it is nil, and the answer
 // is read into out unless that is nil.
@@ -141,7 +156,7 @@ func (c *Client) call(ctx context.Context, limit time.Duration, method, path str
 		if err := json.NewDecoder(answer.Body).Decode(&refused); err != nil || refused.Error == "" {
 			return fmt.Errorf("%s answered %s", c.server, answer.Status)
 		}
-		return errors.New(refused.Error)
+		return &Refused{refused.Error}
 	}
 	if out == nil {
 		return nil

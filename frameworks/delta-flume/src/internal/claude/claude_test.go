@@ -1,0 +1,126 @@
+package claude
+
+import (
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jonaswahringer/delta-flume/src/internal/node"
+)
+
+func job(t *testing.T) node.Job {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	folder := t.TempDir()
+	return node.Job{
+		Folder: folder, Repo: folder + "/repo", Temp: folder + "/tmp", Task: "the task", Update: "the update",
+		Env: []string{"HOME=x"}, MayWrite: []string{folder + "/tmp"}, MayRead: []string{"/tools"}, Address: "127.0.0.1:50000",
+	}
+}
+
+func TestCommandGoesOnWithASession(t *testing.T) {
+	j := job(t)
+	start := func(want, flag string) (session string) {
+		t.Helper()
+		cmd, err := Runner{Program: "/bin/claude"}.Command(j)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prompt, _ := io.ReadAll(cmd.Stdin)
+		i := slices.Index(cmd.Args, flag)
+		if string(prompt) != want || i < 0 || cmd.Dir != j.Repo {
+			t.Fatalf("got %q with %v in %s, want %q and %s", prompt, cmd.Args, cmd.Dir, want, flag)
+		}
+		return cmd.Args[i+1]
+	}
+	first := start("the task", "--session-id")
+	// The first start failed before Claude Code had made the session.
+	if again := start("the task", "--session-id"); again != first {
+		t.Errorf("the session changed from %s to %s", first, again)
+	}
+	file := filepath.Join(os.Getenv("HOME"), ".claude", "projects", "x", first+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if next := start("the update", "--resume"); next != first {
+		t.Errorf("it goes on with %s, want %s", next, first)
+	}
+}
+
+// TestTheWall checks the settings that nothing else would notice. Whether
+// Claude Code keeps to them can only be tried with a real one.
+func TestTheWall(t *testing.T) {
+	j := job(t)
+	cmd, err := Runner{Program: "/bin/claude"}.Command(j)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := strings.Join(cmd.Args, "\x00")
+	for _, want := range []string{"--setting-sources\x00\x00", "--strict-mcp-config", "--tools\x00Bash,"} {
+		if !strings.Contains(args, want) {
+			t.Errorf("%q is missing from %q", want, cmd.Args)
+		}
+	}
+	text, err := os.ReadFile(filepath.Join(j.Folder, "claude.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Permissions struct {
+			DefaultMode string
+			Reads       bool `json:"blockReadsOutsideWorkingDirectories"`
+			Writes      bool `json:"blockWritesOutsideWorkingDirectories"`
+		}
+		Sandbox struct {
+			Enabled, FailIfUnavailable bool
+			AllowUnsandboxedCommands   *bool
+			ExcludedCommands           []string
+			Network                    struct{ AllowedDomains []string }
+			Filesystem                 struct{ DenyRead, AllowRead, AllowWrite []string }
+		}
+	}
+	if err := json.Unmarshal(text, &got); err != nil {
+		t.Fatal(err)
+	}
+	s := got.Sandbox
+	if got.Permissions.DefaultMode != "dontAsk" || !got.Permissions.Reads || !got.Permissions.Writes ||
+		!s.Enabled || !s.FailIfUnavailable || s.AllowUnsandboxedCommands == nil || *s.AllowUnsandboxedCommands || len(s.ExcludedCommands) > 0 {
+		t.Errorf("the wall has a hole: %s", text)
+	}
+	home, _ := filepath.EvalSymlinks(os.Getenv("HOME"))
+	if !slices.Contains(s.Filesystem.DenyRead, home) || slices.Contains(s.Filesystem.DenyRead, "/tmp") && isLink("/tmp") {
+		t.Errorf("closed for reading: %v", s.Filesystem.DenyRead)
+	}
+	if !slices.Equal(s.Filesystem.AllowWrite, j.MayWrite) || slices.Contains(s.Filesystem.AllowRead, j.Folder) {
+		t.Errorf("open: %+v", s.Filesystem)
+	}
+	if s.Network.AllowedDomains[0] != j.Address || slices.Contains(s.Network.AllowedDomains, "github.com") {
+		t.Errorf("reachable: %v", s.Network.AllowedDomains)
+	}
+}
+
+func isLink(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode()&os.ModeSymlink != 0
+}
+
+func TestProblem(t *testing.T) {
+	for output, want := range map[string]string{
+		"": "",
+		`{"type":"system"}` + "\n" + `{"type":"result","is_error":false,"result":"all good"}` + "\n":         "",
+		`{"type":"result","subtype":"error_max_turns","is_error":true}`:                                      "error_max_turns",
+		`{"type":"assistant"}` + "\n" + `{"type":"result","is_error":true,"result":"You've hit your limit"}`: "You've hit your limit",
+		"Error: the sandbox is not available\n":                                                              "Error: the sandbox is not available",
+	} {
+		if got := (Runner{}).Problem([]byte(output)); got != want {
+			t.Errorf("%q: got %q, want %q", output, got, want)
+		}
+	}
+}

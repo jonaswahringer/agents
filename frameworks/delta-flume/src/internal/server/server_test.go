@@ -191,6 +191,8 @@ func TestWhoMayDoWhat(t *testing.T) {
 		{"GET", "/units", "", []access.Kind{device}},
 		{"POST", "/units/retry", `{"key":"maintenance/tiro/dependencies/failed","note":""}`, []access.Kind{device}},
 		{"POST", "/nodes/sync", `{"capacity":1,"has":[],"ended":[]}`, []access.Kind{node}},
+		{"POST", "/units/done", `{"key":"maintenance/tiro/dependencies/running","run":1}`, []access.Kind{node}},
+		{"POST", "/units/ask", `{"key":"maintenance/tiro/dependencies/running","run":1,"question":"x"}`, []access.Kind{node}},
 		{"GET", "/projects", "", []access.Kind{device}},
 		{"POST", "/projects", `{"name":"new","repo":"x"}`, []access.Kind{device}},
 		{"GET", "/tokens", "", []access.Kind{device}},
@@ -207,7 +209,7 @@ func TestWhoMayDoWhat(t *testing.T) {
 				want = http.StatusOK
 			}
 			db, callers := newServer(t)
-			failed(t, db)
+			twoUnits(t, db)
 			if code, answer := callers[kind].call(p.method, p.path, p.body); code != want {
 				t.Errorf("%s %s as %q: got %d %v, want %d", p.method, p.path, kind, code, answer, want)
 			}
@@ -222,18 +224,24 @@ func TestWhoMayDoWhat(t *testing.T) {
 	}
 }
 
-// failed stores a unit that can be tried again.
-func failed(t *testing.T, db *store.DB) {
+// twoUnits stores a unit that failed and one that runs on the node.
+func twoUnits(t *testing.T, db *store.DB) {
 	t.Helper()
-	u := unit.New(unit.Submission{
-		Key:     unit.Key{Vessel: "maintenance", Project: "tiro", Instance: "dependencies", Subject: "failed"},
-		Message: "x", Priority: unit.Low, TriggerName: "x", TriggeredBy: "x", TriggeredAt: now,
-	}, now)
-	if err := errors.Join(u.Start("gone", unit.Terms{}, now), u.Fail(now)); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Change(t.Context(), u.Key, func(*unit.Unit) (*unit.Unit, string, error) { return &u, "", nil }); err != nil {
-		t.Fatal(err)
+	for _, subject := range []string{"failed", "running"} {
+		u := unit.New(unit.Submission{
+			Key:     unit.Key{Vessel: "maintenance", Project: "tiro", Instance: "dependencies", Subject: subject},
+			Message: "x", Priority: unit.Low, TriggerName: "x", TriggeredBy: "x", TriggeredAt: now,
+		}, now)
+		err := u.Start(string(access.Node), unit.Terms{}, now)
+		if subject == "failed" {
+			err = errors.Join(err, u.Fail(now))
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Change(t.Context(), u.Key, func(*unit.Unit) (*unit.Unit, string, error) { return &u, "", nil }); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

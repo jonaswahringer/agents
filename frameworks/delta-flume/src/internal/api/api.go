@@ -22,6 +22,9 @@ const (
 	Retry = "/units/retry"
 	// Sync: POST a Report from a node, get the Work it should be doing.
 	Sync = "/nodes/sync"
+	// Done and Ask: POST a Run or an Asked, from the node that has the run.
+	Done = "/units/done"
+	Ask  = "/units/ask"
 	// Me: GET the token the caller is using.
 	Me = "/me"
 )
@@ -79,18 +82,28 @@ type Report struct {
 	Ended []Ended `json:"ended"`
 }
 
+// Run names one run of a unit.
+type Run struct {
+	Key unit.Key `json:"key"`
+	Run int      `json:"run"`
+}
+
 // Ended is a run that stopped, and why.
 type Ended struct {
-	Key    unit.Key `json:"key"`
-	Run    int      `json:"run"`
-	Reason string   `json:"reason"`
+	Run
+	Reason string `json:"reason"`
+}
+
+// Asked is a question for a human, which ends the run.
+type Asked struct {
+	Run
+	Question string `json:"question"`
 }
 
 // Work is one unit that a node should be running. The answer to a Report has
 // all of them: the node starts what is new, and stops what is not in it.
 type Work struct {
-	Key unit.Key `json:"key"`
-	Run int      `json:"run"`
+	Run
 	// Repo is where to clone the project from, and Branch where to work.
 	Repo   string `json:"repo"`
 	Branch string `json:"branch"`
