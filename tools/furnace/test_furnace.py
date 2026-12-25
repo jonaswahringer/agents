@@ -2,14 +2,14 @@
 import json
 import os
 from pathlib import Path
+import pwd
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
 
-ROOT = Path(__file__).resolve().parents[2]
-CLI = ROOT / "tools/furnace/furnace.py"
+from testsupport import CLI, refuse_real_state, run_cli
 
 
 class FurnaceTests(unittest.TestCase):
@@ -20,13 +20,13 @@ class FurnaceTests(unittest.TestCase):
         self.repo = self.home / "project with spaces"
         self.repo.mkdir()
         self.env = dict(os.environ, HOME=str(self.home), XDG_STATE_HOME=str(self.home / "default state"))
+        refuse_real_state(self.env, self.state)
 
     def tearDown(self):
         self.temp.cleanup()
 
     def command(self, *args, ok=True):
-        result = subprocess.run([sys.executable, str(CLI), "--state-dir", str(self.state), *args],
-                                env=self.env, capture_output=True, text=True, timeout=10)
+        result = run_cli(self.env, *args, state=self.state)
         self.assertEqual(result.returncode, 0 if ok else 1, result.stdout + result.stderr)
         return json.loads(result.stdout) if ok else result.stderr
 
@@ -51,21 +51,27 @@ class FurnaceTests(unittest.TestCase):
         history = self.command("show", idea["id"])
         self.assertGreaterEqual(len(history["history"]), 4)
         self.assertEqual(len(history["runs"]), 1)
-        report = subprocess.run([sys.executable, str(CLI), "--state-dir", str(self.state), "report"],
-                                env=self.env, text=True, capture_output=True, check=True).stdout
+        report = run_cli(self.env, "report", state=self.state, check=True).stdout
         self.assertIn("Passed; device skipped", report)
         self.assertIn("Missing: Review", report)
         self.assertEqual(self.state.stat().st_mode & 0o777, 0o700)
         self.assertEqual((self.state / "furnace.sqlite3").stat().st_mode & 0o777, 0o600)
 
     def test_default_private_state_and_repo_state_rejection(self):
-        result = subprocess.run([sys.executable, str(CLI), "add", "Private idea"], env=self.env,
-                                text=True, capture_output=True, check=True)
+        result = run_cli(self.env, "add", "Private idea", check=True)
         self.assertEqual(json.loads(result.stdout)["status"], "idea")
         self.assertTrue((self.home / "default state/agents/furnace/furnace.sqlite3").exists())
-        bad = subprocess.run([sys.executable, str(CLI), "--state-dir", str(self.repo / "state"), "add", "Bad",
-                              "--repo", str(self.repo)], env=self.env, text=True, capture_output=True)
+        bad = run_cli(self.env, "add", "Bad", "--repo", str(self.repo), state=self.repo / "state")
         self.assertNotEqual(bad.returncode, 0)
+
+    def test_the_real_home_is_refused_before_a_command_starts(self):
+        real = pwd.getpwuid(os.getuid()).pw_dir
+        for env in (dict(self.env, HOME=real), dict(self.env, XDG_STATE_HOME=real + "/.local/state"),
+                    {k: v for k, v in self.env.items() if k != "XDG_STATE_HOME"}):
+            with self.assertRaises(AssertionError):
+                run_cli(env, "list")
+        with self.assertRaises(AssertionError):
+            run_cli(self.env, "list", state=real + "/.local/state/agents/furnace")
 
     def test_launcher_follows_relative_and_absolute_symlinks(self):
         first = self.home / "absolute furnace"
