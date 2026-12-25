@@ -56,10 +56,10 @@ const keepSent = 30 * 24 * time.Hour
 func (db *DB) SaveSent(ctx context.Context, s push.Sent) error {
 	return db.inTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
-			INSERT INTO pushes (device, topic, id, about, mark, open, at)
-			SELECT name, ?, ?, ?, ?, ?, ? FROM devices WHERE name = ?
-			ON CONFLICT (device, topic) DO UPDATE SET id = excluded.id, about = excluded.about, mark = excluded.mark, open = excluded.open, at = excluded.at`,
-			s.Topic, s.ID, s.About, s.Mark, s.Open, millis(s.At), s.Device)
+			INSERT INTO pushes (device, topic, about, mark, open, at)
+			SELECT name, ?, ?, ?, ?, ? FROM devices WHERE name = ?
+			ON CONFLICT (device, topic) DO UPDATE SET about = excluded.about, mark = excluded.mark, open = excluded.open, at = excluded.at`,
+			s.Topic, s.About, s.Mark, s.Open, millis(s.At), s.Device)
 		if err != nil {
 			return err
 		}
@@ -72,10 +72,10 @@ func (db *DB) SaveSent(ctx context.Context, s push.Sent) error {
 func (db *DB) AllSent(ctx context.Context) ([]push.Sent, error) {
 	return query(ctx, db.read, func(row scanner) (s push.Sent, err error) {
 		var at int64
-		err = row.Scan(&s.Device, &s.Topic, &s.ID, &s.About, &s.Mark, &s.Open, &at)
+		err = row.Scan(&s.Device, &s.Topic, &s.About, &s.Mark, &s.Open, &at)
 		s.At = fromMillis(at)
 		return s, err
-	}, "SELECT device, topic, id, about, mark, open, at FROM pushes")
+	}, "SELECT device, topic, about, mark, open, at FROM pushes")
 }
 
 // LandedSince returns the units that landed after a time, ordered by key.

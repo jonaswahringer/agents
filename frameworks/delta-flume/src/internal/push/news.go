@@ -15,8 +15,9 @@ type news struct {
 	// topic is the same for everything about a unit until it starts from
 	// nothing again, and about names it for a person.
 	topic, about string
-	// mark changes when there is something new to know.
-	mark string
+	// marks stand for the single things to know. A new one is worth a message,
+	// and one that is gone is not.
+	marks []string
 	// waits is false for a pull request whose checks run. There is nothing to
 	// say about it, but it is not handled either.
 	waits bool
@@ -43,6 +44,7 @@ func newsOf(units []unit.Unit) (all []news) {
 				if o.Problem != "" {
 					body = "Not in order: " + o.Problem
 				}
+				n.marks = append(n.marks, mark(u.Run, o.URL, o.Version, o.Problem))
 			}
 		case unit.Landed:
 			// When a human accepted something, they know about it.
@@ -56,13 +58,18 @@ func newsOf(units []unit.Unit) (all []news) {
 		}
 		n.waits, n.Loud = true, u.Status != unit.Landed
 		n.Title, n.Body = what+": "+about, cut(body, 600)
-		// Without the run, a second failure for the same reason would be
-		// silent. The address is left out: when one of two outputs has been
-		// decided on, the other one is no news.
-		n.mark = fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%q %d", []string{n.Title, n.Body}, u.Run)))
+		if n.marks == nil {
+			n.marks = []string{mark(u.Run, what, body, n.URL)}
+		}
 		all = append(all, n)
 	}
 	return all
+}
+
+// mark is short, because the store keeps it. With the run in it, a second
+// failure for the same reason is something new.
+func mark(run int, what ...string) string {
+	return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%d %q", run, what)))[:16]
 }
 
 // handled takes the place of a message that no longer waits for anyone.

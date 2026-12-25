@@ -240,7 +240,8 @@ func TestPushDevices(t *testing.T) {
 	if out := w.must(w.home, bark.URL+"/secret\n", "dfl push add --name iphone"); !strings.Contains(out, "AES256") || !strings.Contains(out, "\n  key ") {
 		t.Errorf("add: %q", out)
 	}
-	w.must(w.home, "", "dfl push test")
+	w.fails(w.home, "no such device", "", "dfl push test --name mac")
+	w.must(w.home, "", "dfl push test --name iphone")
 	if len(got) != 1 || <-got != "secret" {
 		t.Error("Bark did not get one message for the device")
 	}

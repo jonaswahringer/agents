@@ -212,7 +212,7 @@ func TestWhoMayDoWhat(t *testing.T) {
 		{"GET", "/push/devices", "", []access.Kind{device}},
 		{"POST", "/push/devices", `{"name":"mac","address":"https://bark.example/key"}`, []access.Kind{device}},
 		{"DELETE", "/push/devices/iphone", "", []access.Kind{device}},
-		{"POST", "/push/test", "", []access.Kind{device}},
+		{"POST", "/push/test", `{"name":""}`, []access.Kind{device}},
 	}
 	for _, p := range paths {
 		for kind := range map[access.Kind]bool{"": true, device: true, script: true, node: true} {

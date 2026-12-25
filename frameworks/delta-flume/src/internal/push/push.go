@@ -4,10 +4,14 @@ package push
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -67,14 +71,12 @@ type Sent struct {
 	Device string
 	// Topic is what the message was about, for the server.
 	Topic string
-	// ID is the message's on the device. It is random, so it tells those who
-	// can read it nothing.
-	ID string
 	// About names the topic for a person, such as "lodash (tiro)".
 	About string
-	// Mark changes with what there is to know.
+	// Mark names what the user knows by it, in words that mean nothing. It is
+	// empty when nobody knows whether the message got there.
 	Mark string
-	// Open is true while the message says that something waits.
+	// Open messages say that something waits, or that it will again.
 	Open bool
 	At   time.Time
 }
@@ -124,16 +126,23 @@ func (p *Pusher) Add(ctx context.Context, name, address string) (Device, error) 
 	return d, p.Store.AddDevice(ctx, d)
 }
 
-// Test sends every device a message, and fails when one does not get it. What
-// waits for the user comes after it, even when the device had it before: the
-// user may have had to put the key right.
-func (p *Pusher) Test(ctx context.Context) error {
+// Test sends a message to the device with this name, or to every one when it is
+// empty, and fails when one does not get it. What waits for the user comes after
+// it, even when the device had it before: the user may have had to put the key
+// right.
+func (p *Pusher) Test(ctx context.Context, name string) error {
 	devices, err := p.Store.Devices(ctx)
 	if err != nil {
 		return err
 	}
 	if len(devices) == 0 {
 		return ErrNone
+	}
+	if name != "" {
+		devices = slices.DeleteFunc(devices, func(d Device) bool { return d.Name != name })
+		if len(devices) == 0 {
+			return fmt.Errorf("%w: %s", ErrUnknown, name)
+		}
 	}
 	var failed []error
 	for _, d := range devices {
@@ -237,10 +246,17 @@ func (p *Pusher) bring(ctx context.Context, d Device, now []news, last map[strin
 	var failed error
 	send := func(m Message, s Sent) (goOn bool) {
 		s.Device, s.At = d.Name, p.Now()
-		if m.ID = s.ID; m.ID == "" {
-			m.ID = rand.Text()
-			s.ID = m.ID
+		if s.Open && !last[s.Topic].Open {
+			// It is noted first, because a message can get there without anyone
+			// hearing of it, and then it has to be taken back later.
+			before := s
+			before.Mark = ""
+			if err := p.Store.SaveSent(ctx, before); err != nil {
+				failed = errors.Join(failed, err)
+				return false
+			}
 		}
+		m.ID = id(d.Key, s.Topic)
 		if err := p.Service.Send(ctx, d, m); err != nil {
 			failed = errors.Join(failed, err)
 			return errors.Is(err, ErrRefused)
@@ -256,22 +272,21 @@ func (p *Pusher) bring(ctx context.Context, d Device, now []news, last map[strin
 	}
 	goOn := true
 	for _, n := range now {
-		s := last[n.topic]
 		waits[n.topic] = n.waits
-		if !goOn || !n.waits || s.Mark == n.mark {
+		if !goOn || !n.waits || knows(last[n.topic].Mark, n.marks) {
 			continue
 		}
-		goOn = send(n.Message, Sent{Topic: n.topic, ID: s.ID, About: n.about, Mark: n.mark, Open: n.Loud})
+		goOn = send(n.Message, Sent{Topic: n.topic, About: n.about, Mark: strings.Join(n.marks, " "), Open: n.Loud})
 	}
 	for topic, s := range last {
 		if !goOn || !s.Open || waits[topic] {
 			continue
 		}
-		m := handled(s.About)
-		if _, known := waits[topic]; known {
-			m = checking(s.About)
+		if _, known := waits[topic]; !known {
+			goOn = send(handled(s.About), Sent{Topic: topic, About: s.About})
+		} else if s.Mark != again {
+			goOn = send(checking(s.About), Sent{Topic: topic, About: s.About, Mark: again, Open: true})
 		}
-		goOn = send(m, Sent{Topic: topic, ID: s.ID, About: s.About})
 	}
 	if ctx.Err() != nil {
 		return
@@ -283,6 +298,23 @@ func (p *Pusher) bring(ctx context.Context, d Device, now []news, last map[strin
 	} else if p.rest(d.Name, time.Time{}) {
 		p.Log.Info("a device gets its messages again", "device", d.Name)
 	}
+}
+
+// id is the same for every message about a topic on one device, so the newest one
+// takes the place of the others there. Without the device's key it tells nothing.
+func id(key, topic string) string {
+	hash := hmac.New(sha256.New, []byte(key))
+	hash.Write([]byte(topic))
+	return fmt.Sprintf("%x", hash.Sum(nil)[:16])
+}
+
+// again is the mark of the message that checking makes.
+const again = "again"
+
+// knows reports whether a message with this mark has told all of it.
+func knows(mark string, all []string) bool {
+	told := strings.Fields(mark)
+	return !slices.ContainsFunc(all, func(one string) bool { return !slices.Contains(told, one) })
 }
 
 // rest leaves a device alone until a time, or no longer when that is zero. It

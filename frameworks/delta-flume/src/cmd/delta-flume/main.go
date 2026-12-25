@@ -55,7 +55,7 @@ var commands = []command{
 	{whole, "push add", "let a phone or computer get a message when something waits", pushAdd},
 	{whole, "push list", "show the devices that get messages", pushList},
 	{whole, "push remove", "make a device get no more messages", pushRemove},
-	{whole, "push test", "send a message to all of them", pushTest},
+	{whole, "push test", "send a message to one or all of them", pushTest},
 }
 
 const (

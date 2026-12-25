@@ -23,6 +23,7 @@ type phone struct {
 	broken map[string]error // the devices that nothing gets to
 	refuse string           // the title of a message that is not taken
 	hangs  string           // the device that never answers
+	loses  bool             // the messages get there, and the answers get lost
 	shown  map[string]map[string]push.Message
 	rang   []string // the titles of the loud messages that "iphone" got
 	count  int
@@ -61,6 +62,9 @@ func (p *phone) Send(ctx context.Context, to push.Device, m push.Message) error 
 	if m.Loud && to.Name == "iphone" {
 		p.rang = append(p.rang, m.Title)
 	}
+	if p.loses {
+		return errors.New("no answer in time")
+	}
 	return nil
 }
 
@@ -83,7 +87,7 @@ func newWorld(t *testing.T, devices ...string) *world {
 	w.pusher = &push.Pusher{Store: db, Service: w.phone, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }}
 	for _, name := range devices {
 		w.add(name)
-		if err := w.pusher.Test(t.Context()); err != nil {
+		if err := w.pusher.Test(t.Context(), name); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -257,12 +261,31 @@ func TestAnotherVersionWhileOneWaits(t *testing.T) {
 	if len(w.rang) != 2 {
 		t.Errorf("it rang for %q", w.rang)
 	}
+	w.step("another one", func(u *unit.Unit) error { return u.Withdraw("https://2", at) })
+	w.step("merged over there", func(u *unit.Unit) error { return u.Accept("https://2", at) })
+	w.shows("iphone", "Handled: lodash (tiro)")
+}
+
+func TestTheBrokenOneOfTwoIsTurnedDown(t *testing.T) {
+	w := newWorld(t, "iphone")
+	at := w.now
+	w.step("two", start(at),
+		func(u *unit.Unit) error { return u.HandIn("pull_request", "https://1", true, at) },
+		func(u *unit.Unit) error { return u.HandIn("pull_request", "https://2", true, at) },
+		func(u *unit.Unit) error { return u.Done(at) },
+		func(u *unit.Unit) error { return u.Present("https://1", "a", "", at) },
+		func(u *unit.Unit) error { return u.Present("https://2", "a", "tests fail", at) })
+	before := len(w.rang)
+	w.step("turned down", func(u *unit.Unit) error { return u.TurnDown("https://2", at) })
+	if len(w.rang) != before {
+		t.Errorf("the other one is no news, and it rang for %q", w.rang)
+	}
 }
 
 func TestDevicesAreOnTheirOwn(t *testing.T) {
 	w := newWorld(t)
 	at := w.now
-	if err := w.pusher.Test(t.Context()); !errors.Is(err, push.ErrNone) {
+	if err := w.pusher.Test(t.Context(), ""); !errors.Is(err, push.ErrNone) {
 		t.Errorf("without a device: %v", err)
 	}
 	w.step("why?", start(at), func(u *unit.Unit) error { return u.Ask(at) })
@@ -270,7 +293,7 @@ func TestDevicesAreOnTheirOwn(t *testing.T) {
 	one := w.add("iphone")
 	w.look()
 	w.shows("iphone")
-	if err := w.pusher.Test(t.Context()); err != nil {
+	if err := w.pusher.Test(t.Context(), ""); err != nil {
 		t.Fatal(err)
 	}
 	w.look()
@@ -281,12 +304,13 @@ func TestDevicesAreOnTheirOwn(t *testing.T) {
 		t.Errorf("the keys are %q and %q", one, two)
 	}
 	w.broken["mac"] = errors.New("broken")
-	if err := w.pusher.Test(t.Context()); err == nil || !strings.Contains(err.Error(), "mac: broken") {
+	if err := w.pusher.Test(t.Context(), ""); err == nil || !strings.Contains(err.Error(), "mac: broken") {
 		t.Errorf("the test: %v", err)
 	}
 	w.broken["mac"] = nil
+	w.look()
 	before := len(w.rang)
-	if err := w.db.Tested(t.Context(), "mac"); err != nil {
+	if err := w.pusher.Test(t.Context(), "mac"); err != nil {
 		t.Fatal(err)
 	}
 	w.look()
@@ -304,10 +328,13 @@ func TestDevicesAreOnTheirOwn(t *testing.T) {
 	}
 	w.look()
 	w.shows("mac", "Handled: lodash (tiro)")
-	if len(w.rang) != before+1 { // the test has sent it again
+	if len(w.rang) != before {
 		t.Errorf("the iphone rang for %q", w.rang)
 	}
 
+	if err := w.pusher.Test(t.Context(), "watch"); !errors.Is(err, push.ErrUnknown) {
+		t.Errorf("an unknown device: %v", err)
+	}
 	if _, err := w.pusher.Add(t.Context(), "mac", "x"); !errors.Is(err, push.ErrTaken) {
 		t.Errorf("the same name: %v", err)
 	}
@@ -358,6 +385,28 @@ func TestWhatDoesNotGetThere(t *testing.T) {
 	w.shows("iphone", "Handled: lodash (tiro)", "Question: axios (tiro)")
 }
 
+func TestLostAnswers(t *testing.T) {
+	for name, meanwhile := range map[string]func(w *world) (want string){
+		"it is sent again": func(w *world) string { return "Question: lodash (tiro)" },
+		"it is answered first": func(w *world) string {
+			w.step("answered", func(u *unit.Unit) error { return u.Answer("so", w.now) })
+			return "Handled: lodash (tiro)"
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, "iphone")
+			w.loses = true
+			w.step("why?", start(w.now), func(u *unit.Unit) error { return u.Ask(w.now) })
+			w.loses = false
+			want := meanwhile(w)
+			// The server has started again since, and knows only what is saved.
+			w.pusher = &push.Pusher{Store: w.db, Service: w.phone, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }}
+			w.look()
+			w.shows("iphone", want)
+		})
+	}
+}
+
 // forgetful is a store that cannot save what was sent.
 type forgetful struct {
 	*store.DB
@@ -365,7 +414,7 @@ type forgetful struct {
 }
 
 func (f *forgetful) SaveSent(ctx context.Context, s push.Sent) error {
-	if f.broken {
+	if f.broken && s.Mark != "" {
 		return errors.New("the disk is full")
 	}
 	return f.DB.SaveSent(ctx, s)

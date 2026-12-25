@@ -38,6 +38,10 @@ func (s *Server) removePushDevice(_ http.ResponseWriter, r *http.Request, caller
 	return struct{}{}, nil
 }
 
-func (s *Server) testPush(_ http.ResponseWriter, r *http.Request, _ access.Token) (any, error) {
-	return struct{}{}, s.Push.Test(r.Context())
+func (s *Server) testPush(w http.ResponseWriter, r *http.Request, _ access.Token) (any, error) {
+	var in api.PushTested
+	if err := read(w, r, &in); err != nil {
+		return nil, err
+	}
+	return struct{}{}, s.Push.Test(r.Context(), in.Name)
 }

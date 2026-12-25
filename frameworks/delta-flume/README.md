@@ -176,8 +176,8 @@ flume retry --key maintenance/tiro/dependencies/lodash --note "the registry is b
 **Your phone and computer tell you** when something waits. The first push service is [Bark](https://bark.day.app), an app for iPhone, iPad and Mac whose server you run yourself:
 
 ```
-delta-flume push add --name iphone    # asks for the device's address in Bark
-delta-flume push test                 # after its key is set; messages start here
+delta-flume push add --name iphone     # asks for the device's address in Bark
+delta-flume push test --name iphone    # once its key is set; then all that waits comes
 ```
 
 | What happened | What you get |

@@ -28,7 +28,7 @@ const (
 	// Output: POST a HandedIn, from the node that has the run.
 	Output = "/units/output"
 	// PushDevices: GET their names; POST a NewPushDevice, get a Secret; DELETE
-	// PushDevices/<name>. PushTest: POST nothing to send each one a message.
+	// PushDevices/<name>. PushTest: POST a PushTested to send a message.
 	PushDevices = "/push/devices"
 	PushTest    = "/push/test"
 	// Me: GET the token the caller is using.
@@ -159,6 +159,11 @@ type NewPushDevice struct {
 	Name string `json:"name"`
 	// Address is where the push service takes messages for it.
 	Address string `json:"address"`
+}
+
+// PushTested names the device that gets a test. Without a name, all do.
+type PushTested struct {
+	Name string `json:"name"`
 }
 
 // Error is the body of every answer that is not a success.
