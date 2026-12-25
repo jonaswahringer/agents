@@ -2,6 +2,7 @@ package unit
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -22,7 +23,7 @@ var chart = []string{
 	"running > queued: fail",    // these three: a newer message waits
 	"running > queued: ask",
 	"running > queued: done",
-	"input_required > running: answer",
+	"input_required > queued: answer",
 	"input_required > queued: message",
 	"in_review > landed: accept",
 	"in_review > landed: turn down", // another output was accepted
@@ -75,9 +76,9 @@ func TestLifecycleMatchesTheChart(t *testing.T) {
 		"hand in a prototype": func(s *state) error { return s.unit.HandIn("prototype", "prototype", true, at) },
 		"hand in a report":    func(s *state) error { return s.unit.HandIn("report", "report", false, at) },
 		"ask":                 func(s *state) error { return s.unit.Ask(at) },
-		"answer":              func(s *state) error { return s.unit.Answer(at) },
+		"answer":              func(s *state) error { return s.unit.Answer("yes", at) },
 		"done":                func(s *state) error { return s.unit.Done(at) },
-		"retry":               func(s *state) error { return s.unit.Retry(at) },
+		"retry":               func(s *state) error { return s.unit.Retry("skip the slow test", at) },
 		// What follows the colon is not part of the arrow's name.
 		"accept: PR":           func(s *state) error { return s.unit.Accept("pr", at) },
 		"accept: prototype":    func(s *state) error { return s.unit.Accept("prototype", at) },
@@ -85,6 +86,10 @@ func TestLifecycleMatchesTheChart(t *testing.T) {
 		"turn down: prototype": func(s *state) error { return s.unit.TurnDown("prototype", at) },
 	}
 	id := func(s state) string {
+		s.unit.Run = 0 // counts up forever, and no step depends on it
+		if s.unit.Branch != "" {
+			s.unit.Branch = "a branch" // has the run in its name
+		}
 		text, err := json.Marshal(s.unit)
 		if err != nil {
 			t.Fatal(err)
@@ -151,6 +156,8 @@ func brokenRule(u Unit, sent, read int) string {
 		return "stopped before an agent got the newest message"
 	case u.Unread != (read != sent):
 		return "unread is wrong"
+	case u.Note != "" && u.Status != Queued && u.Status != Running:
+		return "a note is left over from an earlier run"
 	}
 	return ""
 }
@@ -225,5 +232,24 @@ func TestReceive(t *testing.T) {
 	other.Key.Subject = "vite"
 	if _, err := u.Receive(other, later); err == nil {
 		t.Error("a submission for another key must be refused")
+	}
+}
+
+// TestOldRun gives a unit to a second agent and lets the first one speak up.
+func TestOldRun(t *testing.T) {
+	u := New(submission("lodash 4.17.20 is vulnerable"), at)
+	if err := u.In(0); !errors.Is(err, ErrOldRun) {
+		t.Errorf("a unit that never ran: %v", err)
+	}
+	for _, step := range []error{u.Start("mac", 1, at), u.In(1), u.Fail(at), u.Retry("", at), u.Start("linux", 1, at), u.In(2)} {
+		if step != nil {
+			t.Fatal(step)
+		}
+	}
+	if err := u.In(1); !errors.Is(err, ErrOldRun) {
+		t.Errorf("the first agent: %v", err)
+	}
+	if err := errors.Join(u.Done(at), u.In(2)); !errors.Is(err, ErrOldRun) {
+		t.Errorf("an agent that is done: %v", err)
 	}
 }
