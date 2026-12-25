@@ -217,6 +217,20 @@ func TestAServiceThatIsAway(t *testing.T) {
 	if err := w.check(t.Context()); err == nil {
 		t.Error("nobody hears of it any more")
 	}
+	shown := func() string {
+		all, err := w.db.Units(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return all[0].Outputs[0].Problem
+	}
+	first := shown()
+	s.err = errors.New("another port")
+	w.now = w.now.Add(later)
+	w.check(t.Context())
+	if first == "" || shown() != first {
+		t.Errorf("a human is shown %q and then %q", first, shown())
+	}
 	s.err, s.is.State = nil, output.Good
 	w.now = w.now.Add(later)
 	is(unit.InReview, false)

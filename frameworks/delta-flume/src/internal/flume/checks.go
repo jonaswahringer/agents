@@ -113,7 +113,9 @@ func (f *Flume) checkOne(ctx context.Context, u unit.Unit, o unit.Output) error 
 			known.away = now
 		}
 		if inReview && now.Sub(known.away) >= patience {
-			err = errors.Join(err, f.present(ctx, u, o, o.Version, "Nobody knows how it is doing: "+err.Error()))
+			// The error itself can be worded differently each time, and a human
+			// should hear of it once. The log has it.
+			err = errors.Join(err, f.present(ctx, u, o, o.Version, "Nobody has been able to ask how it is doing for two hours. The server's log says why."))
 		}
 		return err
 	}
