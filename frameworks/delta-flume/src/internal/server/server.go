@@ -19,6 +19,7 @@ import (
 	"github.com/jonaswahringer/delta-flume/src/internal/delta"
 	"github.com/jonaswahringer/delta-flume/src/internal/flume"
 	"github.com/jonaswahringer/delta-flume/src/internal/inbox"
+	"github.com/jonaswahringer/delta-flume/src/internal/output"
 	"github.com/jonaswahringer/delta-flume/src/internal/project"
 	"github.com/jonaswahringer/delta-flume/src/internal/push"
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
@@ -62,6 +63,7 @@ func (s *Server) Handler() http.Handler {
 		"POST " + api.Done:                      s.only(node, s.done),
 		"POST " + api.Ask:                       s.only(node, s.ask),
 		"POST " + api.Output:                    s.only(node, s.output),
+		"GET " + api.Vessels:                    s.only(node, s.vessels),
 		"GET " + api.Projects:                   s.only(device, s.projects),
 		"POST " + api.Projects:                  s.only(device, s.addProject),
 		"GET " + api.Tokens:                     s.only(device, s.tokens),
@@ -160,10 +162,17 @@ func (s *Server) output(w http.ResponseWriter, r *http.Request, caller access.To
 	if err := read(w, r, &in); err != nil {
 		return nil, err
 	}
+	if in.Kind == output.Route {
+		return struct{}{}, s.Flume.HandIn(r.Context(), caller.Name, in)
+	}
 	if u, err := url.Parse(in.URL); err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" {
 		return nil, invalid(fmt.Errorf("%q is not the address of an output", in.URL))
 	}
 	return struct{}{}, s.Flume.HandIn(r.Context(), caller.Name, in)
+}
+
+func (s *Server) vessels(_ http.ResponseWriter, r *http.Request, _ access.Token) (any, error) {
+	return s.Flume.Vessels(r.Context())
 }
 
 func (s *Server) projects(_ http.ResponseWriter, r *http.Request, _ access.Token) (any, error) {
@@ -257,6 +266,7 @@ var codes = []struct {
 	{access.ErrTaken, http.StatusConflict},
 	{flume.ErrKind, http.StatusBadRequest},
 	{flume.ErrForeign, http.StatusBadRequest},
+	{flume.ErrRoute, http.StatusBadRequest},
 	{access.ErrName, http.StatusBadRequest},
 	{push.ErrAddress, http.StatusBadRequest},
 	{push.ErrUnknown, http.StatusNotFound},

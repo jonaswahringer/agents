@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -41,6 +42,13 @@ func (w *world) Instance(_ context.Context, key unit.Key) (vessel.Instance, erro
 	return i, nil
 }
 
+func (w *world) Instances(context.Context) (all []project.Instance, err error) {
+	for _, name := range slices.Sorted(maps.Keys(w.instances)) {
+		all = append(all, project.Instance{Project: "tiro", Name: name, Instance: w.instances[name]})
+	}
+	return all, errors.New("one more has a mistake")
+}
+
 func (w *world) List(context.Context) ([]project.Project, error) {
 	return []project.Project{{Name: "tiro", Repo: "origin"}}, nil
 }
@@ -65,7 +73,8 @@ func newWorld(t *testing.T) *world {
 func (w *world) restart() {
 	w.Flume = New(Config{
 		Store: w.db, Projects: w, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }, RaiseEvery: unit.RaiseEvery,
-		Types: fstest.MapFS{"maintenance@1.md": {Data: []byte("---\noutputs:\n  pull_request: needs_decision\n---\nthe rules\n")}},
+		Types: fstest.MapFS{"maintenance@1.md": {Data: []byte("---\noutputs:\n  pull_request: needs_decision\n---\nthe rules\n")},
+			"triage@1.md": {Data: []byte("---\noutputs:\n  route: needs_decision\n---\nsort ideas\n")}},
 	})
 }
 

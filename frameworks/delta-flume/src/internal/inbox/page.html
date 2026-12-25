@@ -43,6 +43,15 @@
     {{with .Typed}}<p class="quiet">You had written:</p><p class="text">{{.}}</p>{{end}}
   </section>{{end}}{{end}}
 
+  {{with .Desks}}<form method="post" action="/inbox/idea" class="idea">
+    <label>A new idea <textarea name="text" rows="2" required></textarea></label>
+    <div class="row">
+      {{if eq (len .) 1}}<input type="hidden" name="desk" value="{{index . 0}}">
+      {{else}}<select name="desk" aria-label="Who sorts it">{{range .}}<option>{{.}}</option>{{end}}</select>{{end}}
+      <button class="main">Find a vessel for it</button>
+    </div>
+  </form>{{end}}
+
   {{if not .Waiting}}<p class="empty">Nothing waits for you.</p>{{end}}
 
   {{range .Cards}}<article id="{{.Key}}">
@@ -58,8 +67,9 @@
     <details><summary>What it is about</summary><p class="text">{{.Message}}</p></details>{{end}}
 
     {{$unit := .}}{{range .Outputs}}<div class="output">
-      <a href="{{.URL}}" target="_blank" rel="noopener noreferrer">Open the {{kind .Kind}}</a>
-      {{with .Version}}<span class="quiet">version {{short .}}</span>{{end}}
+      {{if eq .Kind "route"}}<p>Hand this to <strong>{{.Route.Key}}</strong>, priority {{.Route.Priority}}:</p><p class="text">{{.Route.Message}}</p>
+      {{else}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">Open the {{kind .Kind}}</a>
+      {{with .Version}}<span class="quiet">version {{short .}}</span>{{end}}{{end}}
       {{if eq .Decision "accepted"}}<span class="quiet">accepted</span>{{end}}
       {{if eq .Decision "turned_down"}}<span class="quiet">turned down</span>{{end}}
       {{with .Problem}}<div class="problem"><p><strong>Its agent could not get this in order.</strong></p><pre tabindex="0">{{.}}</pre></div>{{end}}

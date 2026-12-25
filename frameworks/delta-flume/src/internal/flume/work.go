@@ -37,6 +37,9 @@ func (f *Flume) work(ctx context.Context, units []unit.Unit) ([]api.Work, error)
 			continue
 		}
 		all[i].Outputs, all[i].ReadsWeb = slices.Sorted(maps.Keys(rules.Outputs)), rules.ReadsWeb
+		if proposed(u, rules) {
+			all[i].Update += "\n\n" + became(u)
+		}
 		// Someone can break or remove these files while an agent works. That
 		// must not stop the agent, so the unit stays in the list.
 		instance, err := f.Projects.Instance(ctx, u.Key)
@@ -82,8 +85,11 @@ Each of the two ends your work, so run it last. A run that ends without either c
 		section("The rules of this vessel", rules.Text),
 		section("What this instance keeps", instance.Text),
 	}
-	if len(u.Outputs) > 0 {
-		parts = append(parts, section("What was handed in for this unit before", outputs(u)))
+	if before := outputs(u); before != "" {
+		parts = append(parts, section("What was handed in for this unit before", before))
+	}
+	if proposed(u, rules) {
+		parts = append(parts, section("What became of earlier proposals", became(u)))
 	}
 	return strings.Join(append(parts, section("The unit", message(u))), "\n\n")
 }
@@ -111,6 +117,15 @@ What runs in the project's CI, such as .github, you may change only when this in
 		output.Report: `Hand in a report as one HTML file that needs no other file:
 
     flume report --file "$TMPDIR/<name>.html"`,
+		output.Route: `Propose where work should go. First read what every vessel there is covers, and how it sets priorities:
+
+    flume vessels
+
+Then propose, once for each piece of work. The subject says in a word or two what it is about, and the message tells the vessel's agent all it needs to know, because it sees nothing else:
+
+    flume propose --key "<path of the instance>/<subject>" --priority <low, normal, high or critical> --message "<what to do, and why>"
+
+A human accepts each proposal or turns it down. When no vessel fits, propose nothing and ask. A second proposal with the same key replaces the first.`,
 	}
 	var parts []string
 	for _, kind := range slices.Sorted(maps.Keys(rules.Outputs)) {
@@ -136,7 +151,9 @@ func message(u unit.Unit) string {
 func outputs(u unit.Unit) string {
 	var lines []string
 	for _, o := range u.Outputs {
-		lines = append(lines, fmt.Sprintf("- %s: %s", o.Kind, o.URL))
+		if o.Kind != output.Route { // see became
+			lines = append(lines, fmt.Sprintf("- %s: %s", o.Kind, o.URL))
+		}
 	}
 	return strings.Join(lines, "\n")
 }

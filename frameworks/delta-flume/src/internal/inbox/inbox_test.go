@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -52,8 +53,28 @@ func (d *decisions) TryAgain(_ context.Context, s flume.Seen, note, by string) e
 	return d.add("retry", s, note, by)
 }
 
+// desks takes ideas, and has had "old" before.
+type desks struct {
+	names []string
+	took  []string
+}
+
+func (d *desks) Desks(context.Context) ([]string, error) { return d.names, nil }
+
+func (d *desks) Idea(_ context.Context, desk, text, by string) (key unit.Key, receipt api.Receipt, err error) {
+	d.took = append(d.took, desk+": "+text+" by "+by)
+	switch text {
+	case "":
+		return key, receipt, errors.New("the message is empty")
+	case "old":
+		return unit.Key{Subject: "old-1"}, api.Receipt{Result: api.Dropped, Status: unit.InReview}, nil
+	}
+	return key, receipt, nil
+}
+
 type world struct {
 	*testing.T
+	desks desks
 	*decisions
 	db      *store.DB
 	inbox   *Inbox
@@ -69,7 +90,7 @@ func newWorld(t *testing.T) *world {
 	}
 	t.Cleanup(func() { db.Close() })
 	w := &world{T: t, db: db, decisions: new(decisions), now: time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)}
-	w.inbox = &Inbox{Flume: w.decisions, Store: db, Address: "http://mini:7420", Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }}
+	w.inbox = &Inbox{Flume: w.decisions, Triage: &w.desks, Store: db, Address: "http://mini:7420", Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }}
 	return w
 }
 
@@ -313,5 +334,58 @@ func TestLinks(t *testing.T) {
 	i.Address = ""
 	if i.Unit(key) != "" || i.Report("x") != "" || i.Invite("iphone") != "" {
 		t.Error("it links to a place that nobody can reach")
+	}
+}
+
+func TestIdeas(t *testing.T) {
+	w := newWorld(t)
+	w.connect("iphone")
+	if _, page, _ := w.call("GET", Path, nil); strings.Contains(page, "A new idea") {
+		t.Error("nobody takes ideas, and the box is there")
+	}
+	w.desks.names = []string{"triage/tiro/ideas"}
+	if _, page, _ := w.call("GET", Path, nil); !strings.Contains(page, "A new idea") || !strings.Contains(page, `value="triage/tiro/ideas"`) || strings.Contains(page, "<select") {
+		t.Error("the box is not there")
+	}
+	w.desks.names = append(w.desks.names, "triage/other/ideas")
+	if _, page, _ := w.call("GET", Path, nil); !strings.Contains(page, "<option>triage/other/ideas</option>") {
+		t.Error("nothing to choose from")
+	}
+	for text, want := range map[string]struct {
+		code int
+		says string
+	}{
+		"make it faster": {http.StatusSeeOther, ""},
+		"old":            {http.StatusConflict, "before, and it is in review"},
+		"":               {http.StatusBadGateway, "the message is empty"},
+	} {
+		code, page, _ := w.call("POST", Path+"idea", url.Values{"desk": {"triage/tiro/ideas"}, "text": {text}})
+		if code != want.code || !strings.Contains(page, want.says) {
+			t.Errorf("%q: got %d, want %d and %q", text, code, want.code, want.says)
+		}
+	}
+	if len(w.desks.took) != 3 || !slices.Contains(w.desks.took, "triage/tiro/ideas: make it faster by iphone-browser") {
+		t.Errorf("took %q", w.desks.took)
+	}
+	w.cookies = nil
+	if code, _, _ := w.call("POST", Path+"idea", url.Values{"desk": {"triage/tiro/ideas"}, "text": {"x"}}); code == http.StatusSeeOther || len(w.desks.took) != 3 {
+		t.Errorf("a stranger's idea: %d", code)
+	}
+}
+
+func TestARoute(t *testing.T) {
+	w := newWorld(t)
+	w.connect("iphone")
+	w.units = []api.Unit{one("faster", unit.InReview, unit.Output{Kind: "route", URL: "route:x", Decision: unit.Waiting, Ready: true, Route: unit.Route{
+		Key: unit.Key{Vessel: "maintenance", Project: "tiro", Instance: "docs", Subject: "typo"}, Priority: unit.High, Message: "fix <b>it</b>",
+	}})}
+	_, page, _ := w.call("GET", Path, nil)
+	for _, want := range []string{"maintenance/tiro/docs/typo", "priority high", "fix &lt;b&gt;it&lt;/b&gt;", `value="route:x"`, "Accept"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("%q is not on the page", want)
+		}
+	}
+	if strings.Contains(page, "Open the") {
+		t.Error("there is nothing to open")
 	}
 }

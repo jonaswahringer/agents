@@ -85,7 +85,8 @@ func serve(ctx context.Context, c call) (err error) {
 	}
 	log.Info("serving", "address", at)
 	projects := project.New(home.clones(), db)
-	services := map[string]flume.Service{}
+	routes := new(delta.Routes)
+	services := map[string]flume.Service{output.Route: routes}
 	if gh, err := github.Find(); err == nil {
 		services[output.PullRequest] = gh
 	} else {
@@ -100,10 +101,11 @@ func serve(ctx context.Context, c call) (err error) {
 	if *reach == "" && !loopback(listener) {
 		*reach = at
 	}
-	box := &inbox.Inbox{Flume: flow, Store: db, Address: strings.TrimSuffix(*reach, "/"), Log: log, Now: time.Now}
+	intake := &delta.Intake{Store: db, Vessels: flow, Log: log, Now: time.Now}
+	routes.Intake = intake
+	box := &inbox.Inbox{Flume: flow, Triage: &delta.Triage{Intake: intake, Vessels: flow}, Store: db, Address: strings.TrimSuffix(*reach, "/"), Log: log, Now: time.Now}
 	pusher := &push.Pusher{Store: db, Service: bark.New(), Inbox: box, Log: log, Now: time.Now}
 	go pusher.Keep(ctx, 5*time.Second)
-	intake := &delta.Intake{Store: db, Vessels: flow, Log: log, Now: time.Now}
 	clock := &schedule.Clock{Projects: projects, Store: db, Intake: intake, Log: log, Now: time.Now}
 	go func() {
 		// While the server was off, someone can have paused an instance or

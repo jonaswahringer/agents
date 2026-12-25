@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/output"
+	"github.com/jonaswahringer/delta-flume/src/internal/unit"
 )
 
 // fake is a gh that writes down how it was called, and answers with a file
@@ -129,30 +130,30 @@ func TestStatus(t *testing.T) {
 func TestDeciding(t *testing.T) {
 	for method, how := range map[string]string{"SQUASH": "--squash", "MERGE": "--merge", "REBASE": "--rebase"} {
 		g, calls := fake(t, map[string]string{"repo-view": method, "pr-merge": "", "pr-view": "false"})
-		if err := g.Accept(t.Context(), pr1, "abc"); err != nil || !strings.Contains(calls(), "pr merge "+pr1+" "+how+" --match-head-commit abc") {
+		if err := g.Accept(t.Context(), unit.Output{URL: pr1, Version: "abc"}); err != nil || !strings.Contains(calls(), "pr merge "+pr1+" "+how+" --match-head-commit abc") {
 			t.Errorf("%s: %v, gh was called with:\n%s", method, err, calls())
 		}
 	}
 	g, calls := fake(t, map[string]string{"repo-view": "MERGE", "pr-merge": "", "pr-view": "true"})
-	if err := g.Accept(t.Context(), pr1, "abc"); err == nil || !strings.Contains(calls(), "pr merge "+pr1+" --disable-auto") {
+	if err := g.Accept(t.Context(), unit.Output{URL: pr1, Version: "abc"}); err == nil || !strings.Contains(calls(), "pr merge "+pr1+" --disable-auto") {
 		t.Errorf("GitHub would merge whatever comes: %v, gh was called with:\n%s", err, calls())
 	}
 	g, calls = fake(t, map[string]string{"repo-view": "MERGE", "pr-merge": ""})
-	if err := g.Accept(t.Context(), pr1, "abc"); err == nil || !strings.Contains(calls(), "pr merge "+pr1+" --disable-auto") {
+	if err := g.Accept(t.Context(), unit.Output{URL: pr1, Version: "abc"}); err == nil || !strings.Contains(calls(), "pr merge "+pr1+" --disable-auto") {
 		t.Errorf("nobody knows whether GitHub would merge whatever comes: %v, gh was called with:\n%s", err, calls())
 	}
 	g, calls = fake(t, map[string]string{"repo-view": "MERGE", "pr-view": "true"})
-	if err := g.Accept(t.Context(), pr1, "abc"); err == nil || !strings.Contains(calls(), "pr merge "+pr1+" --disable-auto") {
+	if err := g.Accept(t.Context(), unit.Output{URL: pr1, Version: "abc"}); err == nil || !strings.Contains(calls(), "pr merge "+pr1+" --disable-auto") {
 		t.Errorf("the answer to the merge got lost: %v, gh was called with:\n%s", err, calls())
 	}
 	g, calls = fake(t, map[string]string{"repo-view": "MERGE", "pr-close": ""})
-	if err := g.Accept(t.Context(), pr1, ""); err == nil || calls() != "" {
+	if err := g.Accept(t.Context(), unit.Output{URL: pr1}); err == nil || calls() != "" {
 		t.Errorf("without a version: %v, gh was called with:\n%s", err, calls())
 	}
-	if err := g.Accept(t.Context(), pr1, "abc"); err == nil || !strings.Contains(err.Error(), "no answer to pr merge") {
+	if err := g.Accept(t.Context(), unit.Output{URL: pr1, Version: "abc"}); err == nil || !strings.Contains(err.Error(), "no answer to pr merge") {
 		t.Errorf("GitHub refuses: %v", err)
 	}
-	if err := g.TurnDown(t.Context(), pr1); err != nil || !strings.Contains(calls(), "pr close "+pr1) {
+	if err := g.TurnDown(t.Context(), unit.Output{URL: pr1}); err != nil || !strings.Contains(calls(), "pr close "+pr1) {
 		t.Errorf("turning down: %v, gh was called with:\n%s", err, calls())
 	}
 }

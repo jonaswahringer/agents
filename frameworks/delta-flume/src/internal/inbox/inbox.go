@@ -34,6 +34,13 @@ type Flume interface {
 	TryAgain(ctx context.Context, seen flume.Seen, note, by string) error
 }
 
+// Triage takes new ideas. See delta.Triage.
+type Triage interface {
+	// Desks are the places that take one.
+	Desks(ctx context.Context) ([]string, error)
+	Idea(ctx context.Context, desk, text, by string) (unit.Key, api.Receipt, error)
+}
+
 // Store keeps the reports, and the browsers that were let in. See store.DB.
 type Store interface {
 	UnreadReports(ctx context.Context) ([]unit.Report, error)
@@ -45,8 +52,9 @@ type Store interface {
 
 // Inbox serves the page.
 type Inbox struct {
-	Flume Flume
-	Store Store
+	Flume  Flume
+	Triage Triage
+	Store  Store
 	// Address is where the user's devices reach the server, such as
 	// http://100.64.0.1:7420. It is empty when they cannot.
 	Address string
@@ -95,6 +103,7 @@ func (i *Inbox) Handler() http.Handler {
 	} {
 		mux.HandleFunc("POST "+Path+path, i.known(i.decide(do)))
 	}
+	mux.HandleFunc("POST "+Path+"idea", i.known(i.idea))
 	for _, name := range []string{"style.css", "page.js"} {
 		mux.HandleFunc("GET "+Path+name, func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, files, name) })
 	}
@@ -128,9 +137,8 @@ const maxForm = 1 << 20
 
 func (i *Inbox) decide(do decision) func(http.ResponseWriter, *http.Request, string) {
 	return func(w http.ResponseWriter, r *http.Request, by string) {
-		r.Body = http.MaxBytesReader(w, r.Body, maxForm)
+		text := typed(w, r)
 		seen := flume.Seen{URL: r.PostFormValue("url"), Version: r.PostFormValue("version")}
-		text := strings.TrimSpace(strings.ReplaceAll(r.PostFormValue("text"), "\r\n", "\n"))
 		var badRun error
 		seen.Run, badRun = strconv.Atoi(r.PostFormValue("run"))
 		if err := errors.Join(seen.Key.UnmarshalText([]byte(r.PostFormValue("key"))), badRun); err != nil {
@@ -147,6 +155,26 @@ func (i *Inbox) decide(do decision) func(http.ResponseWriter, *http.Request, str
 			i.Log.Warn("a decision failed", "key", seen.Key.String(), "by", by, "error", err)
 			i.show(w, r, http.StatusBadGateway, notice{Text: err.Error(), About: seen.Key.Subject, Typed: text})
 		}
+	}
+}
+
+// typed is what the user wrote into a form.
+func typed(w http.ResponseWriter, r *http.Request) string {
+	r.Body = http.MaxBytesReader(w, r.Body, maxForm)
+	return strings.TrimSpace(strings.ReplaceAll(r.PostFormValue("text"), "\r\n", "\n"))
+}
+
+func (i *Inbox) idea(w http.ResponseWriter, r *http.Request, by string) {
+	text := typed(w, r)
+	key, receipt, err := i.Triage.Idea(r.Context(), r.PostFormValue("desk"), text, by)
+	switch {
+	case err != nil:
+		i.Log.Warn("cannot take an idea", "by", by, "error", err)
+		i.show(w, r, http.StatusBadGateway, notice{Text: err.Error(), Typed: text})
+	case receipt.Result == api.Dropped:
+		i.show(w, r, http.StatusConflict, notice{Text: "You have had this idea before, and it is " + words(receipt.Status) + ".", About: key.Subject, Typed: text})
+	default:
+		http.Redirect(w, r, Path, http.StatusSeeOther)
 	}
 }
 
@@ -173,6 +201,9 @@ func (i *Inbox) show(w http.ResponseWriter, r *http.Request, code int, n notice)
 		return
 	}
 	page.Notice = n
+	if page.Desks, err = i.Triage.Desks(r.Context()); err != nil {
+		i.Log.Warn("cannot tell where new ideas go", "error", err) // the rest of the page still helps
+	}
 	i.render(w, code, "inbox", page)
 }
 
