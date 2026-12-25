@@ -146,14 +146,15 @@ func (u *Unit) Retry(note string, now time.Time) error {
 }
 
 // Present: a human can decide on this version of the output at url. problem
-// says what is wrong with it, if anything is.
-func (u *Unit) Present(url, version, problem string, now time.Time) error {
+// says what is wrong with it, if anything is, and unchecked that nothing has
+// tested it.
+func (u *Unit) Present(url, version, problem string, unchecked bool, now time.Time) error {
 	i, err := u.waiting(url)
 	if err != nil {
 		return err
 	}
 	o := u.Outputs[i]
-	o.Ready, o.Version, o.Problem = true, version, problem
+	o.Ready, o.Version, o.Problem, o.Unchecked = true, version, problem, unchecked
 	u.setOutput(i, o)
 	u.UpdatedAt = now
 	return nil
@@ -167,7 +168,7 @@ func (u *Unit) Withdraw(url string, now time.Time) error {
 		return err
 	}
 	o := u.Outputs[i]
-	o.Ready, o.Version, o.Problem = false, "", ""
+	o.Ready, o.Version, o.Problem, o.Unchecked = false, "", "", false
 	u.setOutput(i, o)
 	u.UpdatedAt = now
 	return nil
@@ -205,7 +206,7 @@ func (u *Unit) Revise(note string, now time.Time) error {
 // they are handed in again.
 func (u *Unit) rework(note string, now time.Time) {
 	for i, o := range u.Outputs {
-		o.Ready, o.Version, o.Problem = false, "", ""
+		o.Ready, o.Version, o.Problem, o.Unchecked = false, "", "", false
 		u.setOutput(i, o)
 	}
 	u.Note = note

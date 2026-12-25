@@ -93,6 +93,8 @@ func TestStatus(t *testing.T) {
 		"green":                {"OPEN", "MERGEABLE", good + "," + skip, "", output.Good, ""},
 		"one never ended":      {"OPEN", "MERGEABLE", `{"status":"COMPLETED","conclusion":"STALE"}`, "", output.Pending, ""},
 		"no checks":            {"OPEN", "MERGEABLE", "", "", output.Good, ""},
+		"only a skipped one":   {"OPEN", "MERGEABLE", skip, "", output.Good, ""},
+		"an old one is green":  {"OPEN", "MERGEABLE", `{"context":"old","state":"SUCCESS"}`, "", output.Good, ""},
 		"one runs":             {"OPEN", "MERGEABLE", good + "," + runs, "", output.Pending, ""},
 		"an old one runs":      {"OPEN", "MERGEABLE", queued, "", output.Pending, ""},
 		"not known yet":        {"OPEN", "UNKNOWN", good, "", output.Pending, ""},
@@ -114,7 +116,8 @@ func TestStatus(t *testing.T) {
 		}
 		g, calls := fake(t, answers)
 		s, err := g.Status(t.Context(), pr1)
-		if want := (output.Status{State: tc.want, Version: "abc", Problem: tc.problem}); err != nil || s != want {
+		unchecked := name == "no checks" || name == "only a skipped one"
+		if want := (output.Status{State: tc.want, Version: "abc", Problem: tc.problem, Unchecked: unchecked}); err != nil || s != want {
 			t.Errorf("%s: got %+v, %v; want %+v", name, s, err, want)
 		}
 		if strings.Contains(calls(), "run view") {

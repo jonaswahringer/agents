@@ -244,17 +244,24 @@ func TestThePage(t *testing.T) {
 	}
 	_, page, header := w.call("GET", "/inbox/", nil)
 	for _, want := range []string{
-		"<title>(4) Inbox</title>", "&lt;script&gt;alert(1)", "detail of urgent", "Accept anyway", "Drop it, and turn down what it handed in", ">Drop it</button>", "lint failed", "nothing heard from mac",
+		"<title>(4) Inbox</title>", "&lt;script&gt;alert(1)", "detail of urgent", ">Merge anyway<", ">Merge<", "Drop it, and turn down what it handed in", ">Drop it</button>", "lint failed", "nothing heard from mac",
 		`name="version" value="0123456789abcdef"`, "version 0123456<", `id="maintenance/tiro/dependencies/good"`, "Open the pull request",
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("%q is missing", want)
 		}
 	}
-	for _, never := range []string{"<script>alert", `action="https://evil"`, `href="javascript:`, `id="maintenance/tiro/dependencies/early"`} {
+	for _, never := range []string{"No checks ran", "<script>alert", `action="https://evil"`, `href="javascript:`, `id="maintenance/tiro/dependencies/early"`} {
 		if strings.Contains(page, never) {
 			t.Errorf("the page has %q", never)
 		}
+	}
+	untested := pr(true, "")
+	untested.Unchecked = true
+	before := state()
+	w.units = []api.Unit{one("good", unit.InReview, untested)}
+	if _, page, _ := w.call("GET", "/inbox/", nil); !strings.Contains(page, "No checks ran on it.") || state() == before {
+		t.Errorf("it does not say that nothing was tested:\n%s", page)
 	}
 	if strings.Index(page, "detail of urgent") > strings.Index(page, "about good") {
 		t.Error("the most urgent is not first")

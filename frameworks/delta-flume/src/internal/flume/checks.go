@@ -113,7 +113,7 @@ func (f *Flume) checkOne(ctx context.Context, u unit.Unit, o unit.Output) error 
 		if !inReview || o.Ready {
 			return nil
 		}
-		return f.present(ctx, u, o, "", "")
+		return f.present(ctx, u, o, "", "", false)
 	}
 	now, known := f.Now(), f.checks[o.URL]
 	if known == nil {
@@ -132,7 +132,7 @@ func (f *Flume) checkOne(ctx context.Context, u unit.Unit, o unit.Output) error 
 		if inReview && now.Sub(known.away) >= patience {
 			// The error itself can be worded differently each time, and a human
 			// should hear of it once. The log has it.
-			err = errors.Join(err, f.present(ctx, u, o, o.Version, "Nobody has been able to ask how it is doing for two hours. The server's log says why."))
+			err = errors.Join(err, f.present(ctx, u, o, o.Version, "Nobody has been able to ask how it is doing for two hours. The server's log says why.", false))
 		}
 		return err
 	}
@@ -155,9 +155,9 @@ func (f *Flume) checkOne(ctx context.Context, u unit.Unit, o unit.Output) error 
 			return "there is a new version of " + o.URL, u.Withdraw(o.URL, f.Now())
 		})
 	case s.State == output.Good && waited >= settle:
-		return f.present(ctx, u, o, s.Version, "")
+		return f.present(ctx, u, o, s.Version, "", s.Unchecked)
 	case s.State == output.Pending && waited >= patience && !o.Ready:
-		return f.present(ctx, u, o, s.Version, "Its checks have been running for more than two hours.")
+		return f.present(ctx, u, o, s.Version, "Its checks have been running for more than two hours.", false)
 	case s.State == output.Broken && waited >= settle:
 		return f.broken(ctx, u, o, s, known)
 	}
@@ -178,7 +178,7 @@ func (f *Flume) broken(ctx context.Context, u unit.Unit, o unit.Output, s output
 	}
 	if last {
 		known.problem = s.Problem
-		return f.present(ctx, u, o, s.Version, problem)
+		return f.present(ctx, u, o, s.Version, problem, false)
 	}
 	note := fmt.Sprintf("What you handed in at %s is not ready for a human yet. Repair it on the same branch and hand it in again.\n\n%s", o.URL, problem)
 	return f.onOutput(ctx, u, o, func(u *unit.Unit) (string, error) {
@@ -187,8 +187,8 @@ func (f *Flume) broken(ctx context.Context, u unit.Unit, o unit.Output, s output
 }
 
 // present lets a human decide on an output as it is now.
-func (f *Flume) present(ctx context.Context, u unit.Unit, o unit.Output, version, problem string) error {
-	if o.Ready && o.Version == version && o.Problem == problem {
+func (f *Flume) present(ctx context.Context, u unit.Unit, o unit.Output, version, problem string, unchecked bool) error {
+	if o.Ready && o.Version == version && o.Problem == problem && o.Unchecked == unchecked {
 		return nil
 	}
 	return f.onOutput(ctx, u, o, func(u *unit.Unit) (string, error) {
@@ -196,7 +196,7 @@ func (f *Flume) present(ctx context.Context, u unit.Unit, o unit.Output, version
 		if problem != "" {
 			detail = "needs a decision, and is not in order: " + problem
 		}
-		return detail, u.Present(o.URL, version, problem, f.Now())
+		return detail, u.Present(o.URL, version, problem, unchecked, f.Now())
 	})
 }
 

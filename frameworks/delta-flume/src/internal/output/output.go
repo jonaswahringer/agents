@@ -30,6 +30,8 @@ type Status struct {
 	Version string
 	// Problem says in a few words what is wrong with a Broken one.
 	Problem string
+	// Unchecked: a Good one that nothing has tested.
+	Unchecked bool
 }
 
 // State is where an output is on its way to a human's decision.

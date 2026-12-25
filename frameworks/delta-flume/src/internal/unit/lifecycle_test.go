@@ -85,7 +85,7 @@ func TestLifecycleMatchesTheChart(t *testing.T) {
 		"return":              func(s *state) error { return s.unit.Return("a check failed", at) },
 		"revise":              func(s *state) error { return s.unit.Revise("shorter, please", at) },
 		"drop":                func(s *state) error { return s.unit.Drop(at) },
-		"present":             func(s *state) error { return s.unit.Present("pr", "v1", "", at) },
+		"present":             func(s *state) error { return s.unit.Present("pr", "v1", "", false, at) },
 		"withdraw":            func(s *state) error { return s.unit.Withdraw("pr", at) },
 		// What follows the colon is not part of the arrow's name.
 		"accept: PR":           func(s *state) error { return s.unit.Accept("pr", at) },

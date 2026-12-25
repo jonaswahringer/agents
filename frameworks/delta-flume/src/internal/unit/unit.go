@@ -123,6 +123,8 @@ type Output struct {
 	// its agent could not get them through. Then Problem says what is wrong.
 	Ready   bool   `json:"ready,omitempty"`
 	Problem string `json:"problem,omitempty"`
+	// Unchecked: nothing has tested this version.
+	Unchecked bool `json:"unchecked,omitempty"`
 	// Version is exactly what the human would accept, such as a commit.
 	Version string `json:"version,omitempty"`
 }

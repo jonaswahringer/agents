@@ -63,9 +63,10 @@
       {{if eq .Decision "accepted"}}<span class="quiet">accepted</span>{{end}}
       {{if eq .Decision "turned_down"}}<span class="quiet">turned down</span>{{end}}
       {{with .Problem}}<div class="problem"><p><strong>Its agent could not get this in order.</strong></p><pre tabindex="0">{{.}}</pre></div>{{end}}
+      {{if .Unchecked}}<p><strong>No checks ran on it.</strong></p>{{end}}
       {{if and $unit.Review (eq .Decision "waiting")}}<form method="post" class="row">
         {{template "seen" $unit}}<input type="hidden" name="url" value="{{.URL}}"><input type="hidden" name="version" value="{{.Version}}">
-        <button class="main" formaction="/inbox/accept">{{if .Problem}}Accept anyway{{else}}Accept{{end}}</button>
+        <button class="main" formaction="/inbox/accept">{{if eq .Kind "pull_request"}}Merge{{else}}Accept{{end}}{{if .Problem}} anyway{{end}}</button>
         <button formaction="/inbox/turn-down">Turn down</button>
       </form>{{end}}
     </div>

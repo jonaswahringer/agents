@@ -109,7 +109,7 @@ func (g GitHub) Status(ctx context.Context, url string) (s output.Status, err er
 		s.State = output.Pending
 		return s, nil
 	}
-	s.State = output.Good
+	s.State, s.Unchecked = output.Good, !slices.ContainsFunc(pr.StatusCheckRollup, run.succeeded)
 	return s, nil
 }
 
@@ -182,6 +182,9 @@ type view struct {
 // run is a check run, which has a status and a conclusion, or the older commit
 // status, which has a state.
 type run struct{ Status, Conclusion, State string }
+
+// succeeded is false for a check that was skipped: it has not looked.
+func (r run) succeeded() bool { return r.Conclusion == "SUCCESS" || r.State == "SUCCESS" }
 
 func (g GitHub) view(ctx context.Context, url string) (v view, err error) {
 	text, err := g.run(ctx, "", "pr", "view", url, "--json", "state,headRefOid,mergeable,statusCheckRollup")
