@@ -246,9 +246,10 @@ func (p *Pusher) bring(ctx context.Context, d Device, now []news, last map[strin
 	var failed error
 	send := func(m Message, s Sent) (goOn bool) {
 		s.Device, s.At = d.Name, p.Now()
-		if s.Open && !last[s.Topic].Open {
-			// It is noted first, because a message can get there without anyone
-			// hearing of it, and then it has to be taken back later.
+		if s.Open {
+			// First it is noted that nobody knows what the device shows. A message
+			// can get there without anyone hearing of it, and then has to be
+			// replaced or taken back later.
 			before := s
 			before.Mark = ""
 			if err := p.Store.SaveSent(ctx, before); err != nil {

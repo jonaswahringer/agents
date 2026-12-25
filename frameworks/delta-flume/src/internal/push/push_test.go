@@ -407,6 +407,35 @@ func TestLostAnswers(t *testing.T) {
 	}
 }
 
+// TestLostAnswerToAnotherMessage: the device had one already, and what it shows
+// after the lost one is not what the server knows of.
+func TestLostAnswerToAnotherMessage(t *testing.T) {
+	w := newWorld(t, "iphone")
+	at := w.now
+	present := func(url, version string) func(*unit.Unit) error {
+		return func(u *unit.Unit) error { return u.Present(url, version, "", at) }
+	}
+	withdraw := func(u *unit.Unit) error { return u.Withdraw("https://2", at) }
+	lost := func(steps ...func(*unit.Unit) error) {
+		w.loses = true
+		w.step("the answer gets lost", steps...)
+		w.loses = false
+		w.pusher = &push.Pusher{Store: w.db, Service: w.phone, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }}
+	}
+	w.step("two", start(at),
+		func(u *unit.Unit) error { return u.HandIn("pull_request", "https://1", true, at) },
+		func(u *unit.Unit) error { return u.HandIn("pull_request", "https://2", true, at) },
+		func(u *unit.Unit) error { return u.Done(at) }, present("https://1", "a"), present("https://2", "a"))
+	w.step("a new version", withdraw)
+	lost(present("https://2", "b"))
+	w.step("a newer version", withdraw)
+	w.shows("iphone", "Checks run again: lodash (tiro)")
+	w.step("ready", present("https://2", "c"))
+	lost(withdraw)
+	w.step("merged over there", func(u *unit.Unit) error { return u.Accept("https://2", at) })
+	w.shows("iphone", "Review: lodash (tiro)")
+}
+
 // forgetful is a store that cannot save what was sent.
 type forgetful struct {
 	*store.DB
