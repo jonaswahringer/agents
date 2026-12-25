@@ -350,8 +350,8 @@ func TestTokens(t *testing.T) {
 func TestInvite(t *testing.T) {
 	_, callers := newServer(t)
 	code, answer := callers[access.Device].call("POST", "/invites", `{"name":""}`)
-	path := field(answer, "path")
-	if code != http.StatusOK || !strings.HasPrefix(path, "/inbox/connect/") {
+	path, full := strings.CutPrefix(field(answer, "link"), "http://mini:7420") // where the user's devices are
+	if code != http.StatusOK || !full || !strings.HasPrefix(path, "/inbox/connect/") {
 		t.Fatalf("got %d %v", code, answer)
 	}
 	if code, answer := callers[access.Device].call("POST", "/invites", `{"name":"My iPad"}`); code != http.StatusBadRequest {

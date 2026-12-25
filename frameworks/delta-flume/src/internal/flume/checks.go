@@ -22,7 +22,20 @@ type Service interface {
 	// it is no longer the version that the human saw. TurnDown closes it.
 	Accept(ctx context.Context, url, version string) error
 	TurnDown(ctx context.Context, url string) error
+	// Belongs says whether an output is one of a project's, by the address
+	// that the project is cloned from.
+	Belongs(ctx context.Context, origin, url string) (bool, error)
 }
+
+// Missing takes the place of a Service that this machine does not have. A human
+// hears of the outputs after a while, and that nobody could check them.
+type Missing struct{ Why error }
+
+func (m Missing) Status(context.Context, string) (s output.Status, err error) { return s, m.Why }
+func (m Missing) Explain(context.Context, string) (string, error)             { return "", m.Why }
+func (m Missing) Accept(context.Context, string, string) error                { return m.Why }
+func (m Missing) TurnDown(context.Context, string) error                      { return m.Why }
+func (m Missing) Belongs(context.Context, string, string) (bool, error)       { return true, nil }
 
 // checks is what is known about the outputs that wait, by address.
 type checks map[string]*check

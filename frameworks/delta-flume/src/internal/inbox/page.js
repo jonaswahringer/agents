@@ -1,18 +1,20 @@
-// The page works without this. It only keeps an open page up to date, and makes
-// a second tap on a button do nothing.
+// The page works without this. It says when an open page is old, and makes a
+// second tap on a button do nothing.
 
+const main = document.querySelector("main");
 const loaded = Date.now();
 
-// Nothing that the user is in the middle of may be lost.
-const busy = () =>
-  document.querySelector("article details[open], .notice, button:disabled") !== null ||
-  [...document.querySelectorAll("textarea")].some((field) => field.value !== "" || field === document.activeElement);
-
-const refresh = () => {
-  if (document.visibilityState === "visible" && Date.now() - loaded > 10_000 && !busy()) location.reload();
+// The page never changes by itself while there is something to decide: a button
+// must go on to mean what the user has looked at.
+const look = async () => {
+  if (document.visibilityState !== "visible" || Date.now() - loaded < 10_000) return;
+  const answer = await fetch("/inbox/now").catch(() => null); // tried again soon
+  if (!answer?.ok || (await answer.text()) === main.dataset.state) return;
+  if (document.querySelector("article, .notice")) document.querySelector(".fresh").hidden = false;
+  else location.reload();
 };
-document.addEventListener("visibilitychange", refresh);
-setInterval(refresh, 30_000);
+document.addEventListener("visibilitychange", look);
+setInterval(look, 30_000);
 
 document.addEventListener("submit", () => {
   // Later, because a disabled button is not sent along.

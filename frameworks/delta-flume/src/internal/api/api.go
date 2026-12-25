@@ -151,9 +151,11 @@ type NewInvite struct {
 	Name string `json:"name"`
 }
 
-// Invite is the path, on the server, that lets one browser in, once.
+// Invite lets one browser in, once.
 type Invite struct {
-	Path string `json:"path"`
+	// Link is where to open it. It is only a path when the server does not
+	// know at which address the user's devices reach it.
+	Link string `json:"link"`
 }
 
 // NewToken asks for a token.

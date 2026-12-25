@@ -19,19 +19,34 @@ type Seen struct {
 	URL, Version string
 }
 
+// ErrEmpty: the agent would start again without knowing why.
+var ErrEmpty = errors.New("write what the agent should know")
+
 // ErrChanged: the decision is about something that is no longer there.
 var ErrChanged = errors.New("this has changed since you saw it; look again")
 
 // Answer gives an agent the answer to its question.
 func (f *Flume) Answer(ctx context.Context, seen Seen, text, by string) error {
+	if text == "" {
+		return ErrEmpty
+	}
 	return f.decide(ctx, seen, func(u *unit.Unit) (string, error) { return "answered by " + by, u.Answer(text, f.Now()) })
 }
 
 // Revise asks for changes to what a unit has handed in.
 func (f *Flume) Revise(ctx context.Context, seen Seen, note, by string) error {
+	if note == "" {
+		return ErrEmpty
+	}
 	return f.decide(ctx, seen, func(u *unit.Unit) (string, error) {
 		return by + " wants changes: " + note, u.Revise(note, f.Now())
 	})
+}
+
+// TryAgain queues a unit that failed again. The note goes to its agent, and can
+// be empty.
+func (f *Flume) TryAgain(ctx context.Context, seen Seen, note, by string) error {
+	return f.decide(ctx, seen, func(u *unit.Unit) (string, error) { return "retried by " + by, u.Retry(note, f.Now()) })
 }
 
 // Accept accepts one output in the version that the human saw.

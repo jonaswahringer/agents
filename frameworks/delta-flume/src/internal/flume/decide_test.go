@@ -128,3 +128,50 @@ func TestAnswerAndDrop(t *testing.T) {
 		t.Errorf("got %v, %s, and over there %s", err, now().Status, s.is.State)
 	}
 }
+
+func TestTryAgain(t *testing.T) {
+	w, _, seen, now := presented(t)
+	if err := w.Revise(t.Context(), seen, "", "iphone"); !errors.Is(err, ErrEmpty) {
+		t.Errorf("no word on what to change: %v", err)
+	}
+	if err := w.Revise(t.Context(), seen, "shorter", "iphone"); err != nil {
+		t.Fatal(err)
+	}
+	w.sync("tower", api.Report{Capacity: 1}, "a")
+	if err := w.TryAgain(t.Context(), seen, "", "iphone"); !errors.Is(err, ErrChanged) {
+		t.Errorf("on a page that is old: %v", err)
+	}
+	seen.Run = 2
+	if err := w.TryAgain(t.Context(), seen, "", "iphone"); !errors.Is(err, ErrChanged) || now().Status != unit.Running {
+		t.Errorf("it is running: %v, %s", err, now().Status)
+	}
+	w.sync("tower", api.Report{Capacity: 1, Ended: []api.Ended{{Run: api.Run{Key: seenKey, Run: 2}, Reason: "no space"}}})
+	if err := w.TryAgain(t.Context(), seen, "", "iphone"); err != nil {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestWithoutTheService(t *testing.T) {
+	w, _, seen, now := presented(t)
+	why := errors.New("gh is not there")
+	w.Services[output.PullRequest] = Missing{why}
+	for name, do := range map[string]func() error{
+		"accept":    func() error { return w.Accept(t.Context(), seen, "iphone") },
+		"turn down": func() error { return w.TurnDown(t.Context(), seen, "iphone") },
+	} {
+		if err := do(); !errors.Is(err, why) || now().Status != unit.InReview {
+			t.Errorf("%s: got %v, and the unit is %s", name, err, now().Status)
+		}
+	}
+}
+
+func TestForeignOutputs(t *testing.T) {
+	w, s := newWorld(t), new(service)
+	w.Services = map[string]Service{output.PullRequest: s}
+	w.submit(seenKey, unit.Low)
+	w.sync("mac", api.Report{Capacity: 1}, "a")
+	o := api.HandedIn{Run: api.Run{Key: seenKey, Run: 1}, Kind: output.PullRequest, URL: "https://foreign/1"}
+	if err := w.HandIn(t.Context(), "mac", o); !errors.Is(err, ErrForeign) {
+		t.Errorf("got %v", err)
+	}
+}

@@ -28,6 +28,8 @@ article header { display: flex; justify-content: space-between; align-items: bas
 .tag { font-size: .875rem; font-weight: 600; }
 .notice { background: var(--alert-back); border-color: var(--alert); overflow-wrap: anywhere; }
 
+.fresh { position: sticky; top: .5rem; z-index: 1; padding: .75rem 1rem; margin: 0 0 1rem; border-radius: .75rem; background: var(--main); color: var(--on-main); }
+
 .output { border-top: 1px solid var(--line); padding: .75rem 0; margin-top: .75rem; }
 .output > a { font-weight: 600; }
 .problem { margin: .75rem 0; color: var(--alert); }
@@ -35,7 +37,7 @@ article header { display: flex; justify-content: space-between; align-items: bas
 
 label { display: block; margin-top: .75rem; }
 textarea { display: block; width: 100%; margin-top: .25rem; padding: .625rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--back); color: inherit; font: inherit; resize: vertical; }
-.row { display: flex; gap: .5rem; margin-top: .75rem; }
+.row { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
 button { min-height: 2.75rem; padding: 0 1.125rem; border: 1px solid var(--line); border-radius: .5rem; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
 button.main { background: var(--main); border-color: var(--main); color: var(--on-main); }
 button:disabled { opacity: .5; cursor: default; }

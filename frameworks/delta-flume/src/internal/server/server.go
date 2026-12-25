@@ -99,7 +99,11 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request, caller access.To
 	if err := access.CheckName(in.Name); err != nil {
 		return nil, err
 	}
-	return api.Invite{Path: s.Inbox.InvitePath(in.Name)}, nil
+	link := s.Inbox.Invite(in.Name)
+	if link == "" {
+		link = s.Inbox.InvitePath(in.Name)
+	}
+	return api.Invite{Link: link}, nil
 }
 
 func (s *Server) trigger(w http.ResponseWriter, r *http.Request, caller access.Token) (any, error) {
@@ -291,6 +295,7 @@ var codes = []struct {
 	{project.ErrTaken, http.StatusConflict},
 	{access.ErrTaken, http.StatusConflict},
 	{flume.ErrKind, http.StatusBadRequest},
+	{flume.ErrForeign, http.StatusBadRequest},
 	{access.ErrName, http.StatusBadRequest},
 	{push.ErrAddress, http.StatusBadRequest},
 	{push.ErrUnknown, http.StatusNotFound},

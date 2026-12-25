@@ -87,7 +87,8 @@ func serve(ctx context.Context, c call) (err error) {
 	if gh, err := github.Find(); err == nil {
 		services[output.PullRequest] = gh
 	} else {
-		log.Warn("nobody waits for the checks of a pull request, or notices that it was merged", "reason", err)
+		log.Warn("nobody can look after pull requests", "reason", err)
+		services[output.PullRequest] = flume.Missing{Why: err}
 	}
 	flow := flume.New(flume.Config{
 		Store: db, Projects: projects, Types: vessels.Files, Log: log, Now: time.Now, RaiseEvery: *raise,
