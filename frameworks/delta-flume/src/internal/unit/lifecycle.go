@@ -32,7 +32,7 @@ func (u *Unit) Receive(s Submission, now time.Time) (bool, error) {
 	switch u.Status {
 	case Queued, Running: // a unit that already waits keeps its place
 	case Landed, Closed:
-		u.Outputs, u.Branch = nil, ""
+		u.Outputs, u.Branch, u.RoutedTo = nil, "", "" // it starts from nothing
 		u.enqueue(now)
 	default:
 		u.enqueue(now)
@@ -41,11 +41,11 @@ func (u *Unit) Receive(s Submission, now time.Time) (bool, error) {
 }
 
 // Start: a node started the unit's agent.
-func (u *Unit) Start(node string, vesselVersion int, now time.Time) error {
+func (u *Unit) Start(node string, terms Terms, now time.Time) error {
 	if err := u.must("start", Queued); err != nil {
 		return err
 	}
-	u.RoutedTo, u.VesselVersion = node, vesselVersion
+	u.RoutedTo, u.Terms, u.Given = node, terms, u.Message
 	u.Run++
 	if u.Branch == "" {
 		u.Branch = u.Key.Branch(u.Run)
@@ -68,16 +68,14 @@ func (u *Unit) In(run int) error {
 	return nil
 }
 
-// Fail: its agent would not start, went silent, or went over its limit.
+// Fail: its agent would not start, went silent, or went over its limit. The
+// note stays for the next run, because nothing may have come of it yet.
 func (u *Unit) Fail(now time.Time) error {
-	if err := u.must("fail", Queued, Running); err != nil {
+	if err := u.must("fail", Running); err != nil {
 		return err
 	}
-	if u.Status == Queued {
-		u.Note = ""
-		u.set(Failed, now)
-		return nil
-	}
+	note := u.Note
+	defer func() { u.Note = note }()
 	u.endRun(Failed, now)
 	return nil
 }
@@ -133,12 +131,15 @@ func (u *Unit) Done(now time.Time) error {
 	return nil
 }
 
-// Retry: a human wants the same message tried again, and may add a note.
+// Retry: a human wants the same message tried again, and may add to the note.
 func (u *Unit) Retry(note string, now time.Time) error {
 	if err := u.must("retry", Failed); err != nil {
 		return err
 	}
-	u.Note = note
+	if u.Note != "" && note != "" {
+		note = "\n\n" + note
+	}
+	u.Note += note
 	u.enqueue(now)
 	return nil
 }

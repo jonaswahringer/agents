@@ -11,6 +11,8 @@ func TestCheck(t *testing.T) {
 	}
 	for want, spoil := range map[string]func(*Submission){
 		"key":          func(s *Submission) { s.Key.Project = "" },
+		"longer than":  func(s *Submission) { s.Key.Subject = strings.Repeat("x", 300) },
+		"printed":      func(s *Submission) { s.Key.Subject = "x\u009b2J\u202ey" },
 		"message":      func(s *Submission) { s.Message = " \n" },
 		"priority":     func(s *Submission) { s.Priority = 0 },
 		"trigger name": func(s *Submission) { s.TriggerName = "Weekly scan" },

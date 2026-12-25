@@ -69,23 +69,12 @@ func serve(ctx context.Context, c call) (err error) {
 	api := &server.Server{Store: db, Projects: projects, Log: log, Now: time.Now, Flume: flume.New(flume.Config{
 		Store: db, Projects: projects, Types: vessels.Files, Log: log, Now: time.Now, RaiseEvery: *raise,
 	})}
-	go refresh(ctx, projects, log)
+	go projects.KeepFresh(ctx, 2*time.Minute, func(err error) {
+		if ctx.Err() == nil {
+			log.Warn("cannot fetch", "error", err)
+		}
+	})
 	return server.Serve(ctx, listener, api.Handler())
-}
-
-// refresh keeps fetching the projects, so that a change to a vessel instance
-// counts soon after it is merged.
-func refresh(ctx context.Context, projects *project.Projects, log *slog.Logger) {
-	for {
-		if err := projects.Refresh(ctx); err != nil && ctx.Err() == nil {
-			log.Warn("cannot fetch every project", "error", err)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(2 * time.Minute):
-		}
-	}
 }
 
 // connectSelf connects the server's own machine, unless it uses another

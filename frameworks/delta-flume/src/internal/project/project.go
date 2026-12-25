@@ -60,7 +60,16 @@ type clone struct {
 
 	// files are the ones read since the last fetch, by name.
 	reading sync.Mutex
-	files   map[string][]byte
+	files   map[string]file
+
+	// refreshing is held by the one refresh that a clone has at a time.
+	refreshing sync.Mutex
+}
+
+// file is what reading one gave.
+type file struct {
+	text []byte
+	err  error
 }
 
 // New returns the projects in a store, with their clones in a folder.
@@ -195,27 +204,38 @@ func (c *clone) instance(ctx context.Context, key unit.Key) (i vessel.Instance, 
 	return i, nil
 }
 
-// Refresh fetches every project, so that what was merged since counts. A
-// project that cannot be fetched does not hold up the others.
-func (p *Projects) Refresh(ctx context.Context) error {
-	all, err := p.store.Projects(ctx)
-	if err != nil {
+// KeepFresh fetches every project again and again until ctx ends, so that
+// what was merged since counts. A slow project does not hold up the others.
+// It tells failed about every fetch that did not work.
+func (p *Projects) KeepFresh(ctx context.Context, every time.Duration, failed func(error)) {
+	for {
+		all, err := p.store.Projects(ctx)
+		if err != nil {
+			failed(err)
+		}
+		for _, one := range all {
+			if c := p.clone(one); c.refreshing.TryLock() {
+				go func() {
+					defer c.refreshing.Unlock()
+					if err := c.refresh(ctx); err != nil {
+						failed(fmt.Errorf("fetch project %s: %w", one.Name, err))
+					}
+				}()
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every):
+		}
+	}
+}
+
+func (c *clone) refresh(ctx context.Context) error {
+	if err := c.ready(ctx); err != nil {
 		return err
 	}
-	failed := make([]error, len(all))
-	var waits sync.WaitGroup
-	for i, one := range all {
-		waits.Go(func() {
-			c := p.clone(one)
-			if err := c.ready(ctx); err != nil {
-				failed[i] = fmt.Errorf("clone project %s: %w", one.Name, err)
-			} else if err := c.fetch(ctx); err != nil {
-				failed[i] = fmt.Errorf("fetch project %s: %w", one.Name, err)
-			}
-		})
-	}
-	waits.Wait()
-	return errors.Join(failed...)
+	return c.fetch(ctx)
 }
 
 // known is the clone of a project that has been added.
@@ -238,7 +258,7 @@ func (p *Projects) clone(one Project) *clone {
 	defer p.mu.Unlock()
 	c, ok := p.clones[one.Name]
 	if !ok || c.repo != one.Repo {
-		c = &clone{repo: one.Repo, folder: filepath.Join(p.folder, one.Name+".git"), files: map[string][]byte{}}
+		c = &clone{repo: one.Repo, folder: filepath.Join(p.folder, one.Name+".git"), files: map[string]file{}}
 		p.clones[one.Name] = c
 	}
 	return c
@@ -292,9 +312,17 @@ func (c *clone) ready(ctx context.Context) error {
 func (c *clone) read(ctx context.Context, name string) ([]byte, error) {
 	c.reading.Lock()
 	defer c.reading.Unlock()
-	if file, ok := c.files[name]; ok {
-		return file, nil
+	known, ok := c.files[name]
+	if !ok {
+		known.text, known.err = c.show(ctx, name)
+		if ctx.Err() == nil { // or it may only have failed because the caller left
+			c.files[name] = known
+		}
 	}
+	return known.text, known.err
+}
+
+func (c *clone) show(ctx context.Context, name string) ([]byte, error) {
 	found, err := git(ctx, c.folder, quick, "ls-tree", "--full-tree", "--name-only", defaultBranch, "--", name)
 	if err != nil {
 		return nil, err
@@ -302,12 +330,8 @@ func (c *clone) read(ctx context.Context, name string) ([]byte, error) {
 	if strings.TrimSpace(found) == "" {
 		return nil, os.ErrNotExist
 	}
-	file, err := git(ctx, c.folder, quick, "show", defaultBranch+":"+name)
-	if err != nil {
-		return nil, err
-	}
-	c.files[name] = []byte(file)
-	return c.files[name], nil
+	text, err := git(ctx, c.folder, quick, "show", defaultBranch+":"+name)
+	return []byte(text), err
 }
 
 // fetch gets what is new on origin. Callers that wait here together share one

@@ -137,7 +137,7 @@ flume queue
 flume retry --key maintenance/tiro/dependencies/lodash --note "the registry is back"
 ```
 
-**Which work starts first:** the highest priority, then what has waited longest. Every two weeks in the queue count as one step up, at most to high (`--raise-every` changes that). **Where it runs:** on any node that has room and what the instance `needs`. A unit goes back to the node it was on, unless that one has been silent for two minutes.
+**Which work starts first:** the highest priority, then what has waited longest. Every two weeks in the queue count as one step up, at most to high (`--raise-every` changes that). **Where it runs:** on any node that has room and what the instance `needs`. A unit goes back to the node it was on, unless that one takes no work or has been silent for two minutes. If a node disappears for good, `flume retry` gives its running work to another one.
 
 These are all the statuses a unit can have, and everything that changes one:
 
@@ -145,12 +145,11 @@ These are all the statuses a unit can have, and everything that changes one:
 stateDiagram-v2
   [*] --> queued: a first message arrives
   queued --> running: a node starts the agent
-  queued --> failed: the start keeps failing
   running --> in_review: the agent finishes, an output waits for a human
   running --> landed: the agent finishes, no output needs a decision
   running --> input_required: the agent asks a human
   running --> closed: the agent finishes, nothing came of it
-  running --> failed: the agent is silent or over its limit
+  running --> failed: the agent cannot start, is silent or over its limit
   running --> queued: the run ends, a newer message waits
   input_required --> queued: a human answers, or a new message arrives
   in_review --> landed: a human accepts, such as by merging
