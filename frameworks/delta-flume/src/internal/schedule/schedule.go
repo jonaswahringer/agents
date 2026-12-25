@@ -35,6 +35,8 @@ type Clock struct {
 		// or zero. SaveLooked remembers it.
 		Looked(ctx context.Context, key unit.Key, schedule string) (time.Time, error)
 		SaveLooked(ctx context.Context, key unit.Key, schedule string, at time.Time) error
+		// KeepLooked forgets the schedules of all other instances.
+		KeepLooked(ctx context.Context, keys []unit.Key) error
 	}
 	Intake interface {
 		Take(ctx context.Context, in unit.Submission) (api.Receipt, error)
@@ -66,10 +68,16 @@ func (c *Clock) Keep(ctx context.Context, every time.Duration) {
 func (c *Clock) look(ctx context.Context) error {
 	all, err := c.Projects.Instances(ctx)
 	failed := []error{err}
+	var keys []unit.Key
 	for _, i := range all {
+		keys = append(keys, i.Key(Subject))
 		if err := c.lookAt(ctx, i); err != nil {
 			failed = append(failed, fmt.Errorf("%s: %w", i.Key(Subject), err))
 		}
+	}
+	// Only when every file could be read is a missing one really gone.
+	if err == nil {
+		failed = append(failed, c.Store.KeepLooked(ctx, keys))
 	}
 	return errors.Join(failed...)
 }
@@ -77,9 +85,6 @@ func (c *Clock) look(ctx context.Context) error {
 func (c *Clock) lookAt(ctx context.Context, i project.Instance) error {
 	now, key := c.Now(), i.Key(Subject)
 	due := i.Schedule.Last(now)
-	if due.IsZero() {
-		return nil
-	}
 	looked, err := c.Store.Looked(ctx, key, i.Schedule.String())
 	if err != nil {
 		return err
@@ -87,7 +92,8 @@ func (c *Clock) lookAt(ctx context.Context, i project.Instance) error {
 	if !looked.IsZero() && !looked.Before(due) {
 		return nil
 	}
-	// A new schedule waits for its first time.
+	// A new schedule waits for its first time. None at all is remembered too,
+	// so the old one is new when it comes back.
 	if !looked.IsZero() && !i.Paused {
 		if err := c.start(ctx, key, due); err != nil {
 			return err
@@ -109,7 +115,7 @@ func (c *Clock) start(ctx context.Context, key unit.Key, due time.Time) error {
 	}
 	_, err = c.Intake.Take(ctx, unit.Submission{
 		Key: key, Priority: unit.Low, TriggerName: Trigger, TriggeredBy: "delta-flume",
-		Message: "This is the regular round of " + due.Format("Monday, 2 January 2006") + ". Look through everything that your vessel covers. When nothing needs doing, hand in nothing.",
+		Message: "This is the regular round of " + due.Format("Monday, 2 January 2006, 15:04") + ". Look through everything that your vessel covers. When nothing needs doing, hand in nothing.",
 	})
 	return err
 }

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -28,6 +29,22 @@ func (db *DB) SaveLooked(ctx context.Context, key unit.Key, schedule string, at 
 			INSERT INTO schedules (key, schedule, looked_at) VALUES (?, ?, ?)
 			ON CONFLICT (key) DO UPDATE SET schedule = excluded.schedule, looked_at = excluded.looked_at`,
 			key.String(), schedule, millis(at))
+		return err
+	})
+}
+
+// KeepLooked forgets the schedules of all units but these.
+func (db *DB) KeepLooked(ctx context.Context, keys []unit.Key) error {
+	names := make([]string, len(keys)) // never null
+	for i, key := range keys {
+		names[i] = key.String()
+	}
+	list, err := json.Marshal(names)
+	if err != nil {
+		return err
+	}
+	return db.inTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "DELETE FROM schedules WHERE key NOT IN (SELECT value FROM json_each(?))", string(list))
 		return err
 	})
 }

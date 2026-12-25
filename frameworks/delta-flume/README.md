@@ -173,7 +173,7 @@ The answer is `queued`, `updated` (a new message for a known key) or `dropped` (
 schedule: every sunday at 05:00      # or: every day at …, every month at …
 ```
 
-The agent then looks for work itself, and the next round updates the PR of the last one while it is open. The time is the server's local one. A new schedule waits for its first time, a round that was missed while the server was off starts late, and none starts while the last one is still queued, running or asking you something.
+The agent then looks for work itself, and the next round updates the PR of the last one while it is open. Until that round is over, you cannot accept the PR in your inbox. The time is the server's local one. A new schedule waits for its first time, a round that was missed while the server was off starts late, and none starts while the last one is still queued, running or asking you something.
 
 **Your inbox** is a web page on the server, at `/inbox/`. It shows what waits for you, and you decide right there, on a phone or a computer:
 
