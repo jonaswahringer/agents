@@ -126,9 +126,17 @@ func (w *world) step(detail string, steps ...func(*unit.Unit) error) {
 // look runs one round. Another one right after it must send nothing.
 func (w *world) look() {
 	w.Helper()
-	ctx, cancel := context.WithTimeout(w.Context(), 40*time.Millisecond)
-	defer cancel()
-	w.pusher.Keep(ctx, 10*time.Millisecond)
+	ctx := w.Context()
+	if w.hangs != "" {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Second)
+		defer cancel()
+	}
+	for range 2 {
+		if err := w.pusher.Round(ctx); err != nil && ctx.Err() == nil {
+			w.Error(err)
+		}
+	}
 }
 
 // shows checks the titles on a device, and that a round more changes nothing.
