@@ -16,6 +16,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jonaswahringer/delta-flume/src/internal/store"
+	"github.com/jonaswahringer/delta-flume/src/internal/unit"
 )
 
 // world is a server's machine and a repository with one vessel instance.
@@ -223,12 +226,12 @@ func TestLostTokens(t *testing.T) {
 
 func TestPushDevices(t *testing.T) {
 	w := newWorld(t)
-	defer w.start()()
-	var got []string
+	stop := w.start()
+	got := make(chan string, 10)
 	bark := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		var m map[string]string
 		json.NewDecoder(r.Body).Decode(&m)
-		got = append(got, m["device_key"])
+		got <- m["device_key"]
 	}))
 	defer bark.Close()
 	w.fails(w.home, "no device yet", "", "dfl push test")
@@ -238,8 +241,32 @@ func TestPushDevices(t *testing.T) {
 		t.Errorf("add: %q", out)
 	}
 	w.must(w.home, "", "dfl push test")
-	if len(got) != 1 || got[0] != "secret" {
-		t.Errorf("Bark got messages for %q", got)
+	if len(got) != 1 || <-got != "secret" {
+		t.Error("Bark did not get one message for the device")
+	}
+	stop()
+
+	// While the server is off, a unit begins to wait. It tells so by itself.
+	db, err := store.Open(t.Context(), home(w.home).database())
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := unit.Key{Vessel: "maintenance", Project: "tiro", Instance: "dependencies", Subject: "lodash"}
+	err = db.Change(t.Context(), key, func(*unit.Unit) (*unit.Unit, string, error) {
+		u := unit.New(unit.Submission{Key: key, Message: "x", Priority: unit.Low, TriggerName: "scan"}, time.Now())
+		return &u, "which one?", errors.Join(u.Start("mac", unit.Terms{VesselVersion: 1, Allowance: 60}, time.Now()), u.Ask(time.Now()))
+	})
+	if err := errors.Join(err, db.Close()); err != nil {
+		t.Fatal(err)
+	}
+	defer w.start()()
+	select {
+	case device := <-got:
+		if device != "secret" {
+			t.Errorf("the question went to %q", device)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("nothing tells that a unit waits")
 	}
 	if out := w.must(w.home, "", "dfl push list"); out != "iphone\n" {
 		t.Errorf("list: %q", out)

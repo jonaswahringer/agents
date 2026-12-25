@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/access"
@@ -34,6 +35,9 @@ type Device struct {
 	Address string
 	// Key encrypts the messages. Only the server and the device have it.
 	Key string
+	// Tested devices have got a test. The others get nothing yet, because the
+	// user first has to give them the key.
+	Tested bool
 }
 
 var (
@@ -45,21 +49,30 @@ var (
 	ErrAddress = errors.New("that is not an address of a device")
 	// ErrNone: there is no device to send anything to.
 	ErrNone = errors.New("there is no device yet; add one with: delta-flume push add")
+	// ErrRefused: the push service answers, and does not take this message.
+	ErrRefused = errors.New("the push service does not take the message")
 )
 
 // Service brings messages to devices. See bark.Bark.
 type Service interface {
 	// Check says whether a device's address can be one, and wraps ErrAddress.
 	Check(address string) error
+	// Send wraps ErrRefused when another message may still get through. No
+	// error has anything secret in it.
 	Send(ctx context.Context, to Device, m Message) error
 }
 
-// Sent is the newest message with its ID that the devices have got.
+// Sent is the newest message about something that one device has got.
 type Sent struct {
+	Device string
+	// Topic is what the message was about, for the server.
+	Topic string
+	// ID is the message's on the device. It is random, so it tells those who
+	// can read it nothing.
 	ID string
-	// About is what the message was about, such as "lodash (tiro)".
+	// About names the topic for a person, such as "lodash (tiro)".
 	About string
-	// Mark changes with the content.
+	// Mark changes with what there is to know.
 	Mark string
 	// Open is true while the message says that something waits.
 	Open bool
@@ -73,6 +86,9 @@ type Store interface {
 	AddDevice(ctx context.Context, d Device) error
 	RemoveDevice(ctx context.Context, name string) error
 	Devices(ctx context.Context) ([]Device, error)
+	// Tested marks a device as tested, and clears the marks of what is open
+	// there, so all of it is sent again.
+	Tested(ctx context.Context, device string) error
 	SaveSent(ctx context.Context, s Sent) error
 	AllSent(ctx context.Context) ([]Sent, error)
 }
@@ -83,12 +99,20 @@ type Pusher struct {
 	Service Service
 	Log     *slog.Logger
 	Now     func() time.Time
+
+	mu sync.Mutex
+	// resting are the devices that something did not get to, and until when
+	// they are left alone.
+	resting map[string]time.Time
+	// unsaved is what was sent and the store did not take.
+	unsaved []Sent
 }
 
 // keyLength is that of a key for AES-256, in characters that a person can copy.
 const keyLength = 32
 
-// Add lets a device get messages, and returns it with its new key.
+// Add takes in a device, and returns it with its new key. It gets messages from
+// its first test on.
 func (p *Pusher) Add(ctx context.Context, name, address string) (Device, error) {
 	if err := access.CheckName(name); err != nil {
 		return Device{}, err
@@ -100,7 +124,9 @@ func (p *Pusher) Add(ctx context.Context, name, address string) (Device, error) 
 	return d, p.Store.AddDevice(ctx, d)
 }
 
-// Test sends every device a message, and fails when one does not get it.
+// Test sends every device a message, and fails when one does not get it. What
+// waits for the user comes after it, even when the device had it before: the
+// user may have had to put the key right.
 func (p *Pusher) Test(ctx context.Context) error {
 	devices, err := p.Store.Devices(ctx)
 	if err != nil {
@@ -112,6 +138,10 @@ func (p *Pusher) Test(ctx context.Context) error {
 	var failed []error
 	for _, d := range devices {
 		err := p.Service.Send(ctx, d, Message{ID: "test", Title: "It works", Body: "delta-flume can reach " + d.Name + ".", Loud: true})
+		if err == nil {
+			p.rest(d.Name, time.Time{})
+			err = p.Store.Tested(ctx, d.Name)
+		}
 		if err != nil {
 			failed = append(failed, fmt.Errorf("%s: %w", d.Name, err))
 		}
@@ -119,35 +149,33 @@ func (p *Pusher) Test(ctx context.Context) error {
 	return errors.Join(failed...)
 }
 
-// Keep brings the devices up to date until ctx ends. It compares what they
-// should show with what was sent last, so nothing is lost while the server or
+// Keep brings the devices up to date until ctx ends. It compares what each one
+// should show with what it got last, so nothing is lost while the server or
 // the push service is away, and nothing comes twice.
 func (p *Pusher) Keep(ctx context.Context, every time.Duration) {
 	works := true
 	for {
 		err := p.round(ctx)
 		if works != (err == nil) && ctx.Err() == nil {
-			works = err == nil
-			if works {
-				p.Log.Info("messages get through again")
-			} else {
-				p.Log.Warn("cannot send a message; it is tried again", "error", err)
+			if works = err == nil; !works {
+				p.Log.Warn("cannot look for what the devices should show", "error", err)
 			}
-		}
-		pause := every
-		if err != nil {
-			pause = 10 * every
 		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(pause):
+		case <-time.After(every):
 		}
 	}
 }
 
-// recent is how long a finished unit is still news.
-const recent = 7 * 24 * time.Hour
+const (
+	// recent is how long a finished unit is still news.
+	recent = 7 * 24 * time.Hour
+	// pause is how long a device is left alone after something did not get
+	// there.
+	pause = time.Minute
+)
 
 func (p *Pusher) round(ctx context.Context) error {
 	devices, err := p.Store.Devices(ctx)
@@ -162,54 +190,120 @@ func (p *Pusher) round(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	all, err := p.Store.AllSent(ctx)
+	last, err := p.sent(ctx)
 	if err != nil {
 		return err
 	}
-	last := map[string]Sent{}
-	for _, s := range all {
-		last[s.ID] = s
-	}
-	wanted := map[string]bool{}
-	for _, u := range append(units, landed...) {
-		about, m := news(u)
-		if m == nil {
-			continue
-		}
-		wanted[m.ID] = true
-		if last[m.ID].Mark == mark(*m) {
-			continue
-		}
-		if err := p.send(ctx, devices, *m, Sent{ID: m.ID, About: about, Mark: mark(*m), Open: m.Loud, At: p.Now()}); err != nil {
-			return err
+	now := newsOf(append(units, landed...))
+	// A device that hangs must not hold up the others.
+	var all sync.WaitGroup
+	for _, d := range devices {
+		if d.Tested && !p.isResting(d.Name) {
+			all.Go(func() { p.bring(ctx, d, now, last[d.Name]) })
 		}
 	}
-	for _, s := range all {
-		if !s.Open || wanted[s.ID] {
-			continue
-		}
-		s.Mark, s.Open, s.At = "", false, p.Now()
-		if err := p.send(ctx, devices, handled(s), s); err != nil {
-			return err
-		}
-	}
+	all.Wait()
 	return nil
 }
 
-// send counts as done when one device got the message. Another one that is
-// broken or gone must not make the rest ring again and again.
-func (p *Pusher) send(ctx context.Context, devices []Device, m Message, s Sent) error {
-	var failed []error
-	for _, d := range devices {
-		if err := p.Service.Send(ctx, d, m); err != nil {
-			failed = append(failed, fmt.Errorf("%s: %w", d.Name, err))
+// sent is what every device has got, by its topic.
+func (p *Pusher) sent(ctx context.Context) (map[string]map[string]Sent, error) {
+	saved, err := p.Store.AllSent(ctx)
+	if err != nil {
+		return nil, err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var still []Sent
+	for _, s := range p.unsaved {
+		if p.Store.SaveSent(ctx, s) != nil {
+			still = append(still, s)
 		}
 	}
-	if len(failed) == len(devices) {
-		return errors.Join(failed...)
+	all := map[string]map[string]Sent{}
+	for _, s := range append(saved, p.unsaved...) {
+		if all[s.Device] == nil {
+			all[s.Device] = map[string]Sent{}
+		}
+		all[s.Device][s.Topic] = s
 	}
-	if len(failed) > 0 {
-		p.Log.Warn("not every device got a message", "message", m.Title, "error", errors.Join(failed...))
+	p.unsaved = still
+	return all, nil
+}
+
+// bring makes one device show what it should.
+func (p *Pusher) bring(ctx context.Context, d Device, now []news, last map[string]Sent) {
+	waits := map[string]bool{}
+	var failed error
+	send := func(m Message, s Sent) (goOn bool) {
+		s.Device, s.At = d.Name, p.Now()
+		if m.ID = s.ID; m.ID == "" {
+			m.ID = rand.Text()
+			s.ID = m.ID
+		}
+		if err := p.Service.Send(ctx, d, m); err != nil {
+			failed = errors.Join(failed, err)
+			return errors.Is(err, ErrRefused)
+		}
+		// The device has it, even when the server is being stopped.
+		if err := p.Store.SaveSent(context.WithoutCancel(ctx), s); err != nil {
+			p.Log.Warn("cannot save what was sent", "error", err)
+			p.mu.Lock()
+			p.unsaved = append(p.unsaved, s)
+			p.mu.Unlock()
+		}
+		return true
 	}
-	return p.Store.SaveSent(ctx, s)
+	goOn := true
+	for _, n := range now {
+		s := last[n.topic]
+		waits[n.topic] = n.waits
+		if !goOn || !n.waits || s.Mark == n.mark {
+			continue
+		}
+		goOn = send(n.Message, Sent{Topic: n.topic, ID: s.ID, About: n.about, Mark: n.mark, Open: n.Loud})
+	}
+	for topic, s := range last {
+		if !goOn || !s.Open || waits[topic] {
+			continue
+		}
+		m := handled(s.About)
+		if _, known := waits[topic]; known {
+			m = checking(s.About)
+		}
+		goOn = send(m, Sent{Topic: topic, ID: s.ID, About: s.About})
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	if failed != nil {
+		if p.rest(d.Name, p.Now().Add(pause)) {
+			p.Log.Warn("a device does not get every message; they are tried again", "device", d.Name, "error", failed)
+		}
+	} else if p.rest(d.Name, time.Time{}) {
+		p.Log.Info("a device gets its messages again", "device", d.Name)
+	}
+}
+
+// rest leaves a device alone until a time, or no longer when that is zero. It
+// reports whether that is a change.
+func (p *Pusher) rest(device string, until time.Time) (changed bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	_, was := p.resting[device]
+	if until.IsZero() {
+		delete(p.resting, device)
+		return was
+	}
+	if p.resting == nil {
+		p.resting = map[string]time.Time{}
+	}
+	p.resting[device] = until
+	return !was
+}
+
+func (p *Pusher) isResting(device string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.Now().Before(p.resting[device])
 }

@@ -80,16 +80,20 @@ CREATE INDEX units_by_status ON units (status, updated_at);
 CREATE TABLE devices ( -- that get a push
   name    TEXT PRIMARY KEY,
   address TEXT NOT NULL,
-  key     TEXT NOT NULL
+  key     TEXT NOT NULL,
+  tested  INTEGER NOT NULL
 ) STRICT;
 
-CREATE TABLE pushes (
-  id    TEXT PRIMARY KEY,
-  about TEXT NOT NULL,
-  mark  TEXT NOT NULL,
-  open  INTEGER NOT NULL,
-  at    INTEGER NOT NULL
-) STRICT;
+CREATE TABLE pushes ( -- the newest one about each topic on each device
+  device TEXT NOT NULL,
+  topic  TEXT NOT NULL,
+  id     TEXT NOT NULL,
+  about  TEXT NOT NULL,
+  mark   TEXT NOT NULL,
+  open   INTEGER NOT NULL,
+  at     INTEGER NOT NULL,
+  PRIMARY KEY (device, topic)
+) STRICT, WITHOUT ROWID;
 `}
 
 // Entry is one line of the log: a step a unit took.

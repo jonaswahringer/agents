@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,10 +19,14 @@ import (
 // phone is a push service whose devices show the newest message for each ID,
 // as real ones do.
 type phone struct {
-	broken map[string]bool // the devices that nothing gets to
+	sync.Mutex
+	broken map[string]error // the devices that nothing gets to
+	refuse string           // the title of a message that is not taken
+	hangs  string           // the device that never answers
 	shown  map[string]map[string]push.Message
 	rang   []string // the titles of the loud messages that "iphone" got
 	count  int
+	tries  int
 }
 
 func (p *phone) Check(address string) error {
@@ -31,9 +36,22 @@ func (p *phone) Check(address string) error {
 	return nil
 }
 
-func (p *phone) Send(_ context.Context, to push.Device, m push.Message) error {
-	if p.broken[to.Name] {
-		return errors.New("broken")
+func (p *phone) Send(ctx context.Context, to push.Device, m push.Message) error {
+	if to.Name == p.hangs {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	p.Lock()
+	defer p.Unlock()
+	p.tries++
+	if err := p.broken[to.Name]; err != nil {
+		return err
+	}
+	if m.Title == p.refuse {
+		return push.ErrRefused
+	}
+	if m.ID == "test" {
+		return nil
 	}
 	if p.shown[to.Name] == nil {
 		p.shown[to.Name] = map[string]push.Message{}
@@ -61,14 +79,24 @@ func newWorld(t *testing.T, devices ...string) *world {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	w := &world{T: t, db: db, now: time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC), phone: &phone{broken: map[string]bool{}, shown: map[string]map[string]push.Message{}}}
+	w := &world{T: t, db: db, now: time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC), phone: &phone{broken: map[string]error{}, shown: map[string]map[string]push.Message{}}}
 	w.pusher = &push.Pusher{Store: db, Service: w.phone, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }}
 	for _, name := range devices {
-		if _, err := w.pusher.Add(t.Context(), name, "x"); err != nil {
+		w.add(name)
+		if err := w.pusher.Test(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 	}
 	return w
+}
+
+func (w *world) add(name string) (key string) {
+	w.Helper()
+	d, err := w.pusher.Add(w.Context(), name, "x")
+	if err != nil {
+		w.Fatal(err)
+	}
+	return d.Key
 }
 
 var lodash = unit.Key{Vessel: "maintenance", Project: "tiro", Instance: "dependencies", Subject: "lodash"}
@@ -206,40 +234,152 @@ func TestReportsAndNothingToDo(t *testing.T) {
 	}
 }
 
-func TestTrouble(t *testing.T) {
+func TestAnotherVersionWhileOneWaits(t *testing.T) {
+	w := newWorld(t, "iphone")
+	at := w.now
+	pr := func(url string) func(*unit.Unit) error {
+		return func(u *unit.Unit) error { return u.HandIn("pull_request", url, true, at) }
+	}
+	present := func(url, version string) func(*unit.Unit) error {
+		return func(u *unit.Unit) error { return u.Present(url, version, "", at) }
+	}
+	w.step("two", start(at), pr("https://1"), pr("https://2"), func(u *unit.Unit) error { return u.Done(at) }, present("https://1", "a"), present("https://2", "a"))
+	w.shows("iphone", "Review: lodash (tiro)")
+	w.step("one is merged", func(u *unit.Unit) error { return u.Accept("https://1", at) })
+	w.shows("iphone", "Review: lodash (tiro)")
+	if len(w.rang) != 1 {
+		t.Errorf("the rest is no news, and it rang for %q", w.rang)
+	}
+	w.step("a new version", func(u *unit.Unit) error { return u.Withdraw("https://2", at) })
+	w.shows("iphone", "Checks run again: lodash (tiro)")
+	w.step("ready", present("https://2", "b"))
+	w.shows("iphone", "Review: lodash (tiro)")
+	if len(w.rang) != 2 {
+		t.Errorf("it rang for %q", w.rang)
+	}
+}
+
+func TestDevicesAreOnTheirOwn(t *testing.T) {
 	w := newWorld(t)
 	at := w.now
 	if err := w.pusher.Test(t.Context()); !errors.Is(err, push.ErrNone) {
 		t.Errorf("without a device: %v", err)
 	}
 	w.step("why?", start(at), func(u *unit.Unit) error { return u.Ask(at) })
-	// What waited already gets to the first device.
-	if _, err := w.pusher.Add(t.Context(), "iphone", "x"); err != nil {
+	// A device whose key is not set yet could not read anything.
+	one := w.add("iphone")
+	w.look()
+	w.shows("iphone")
+	if err := w.pusher.Test(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	w.broken["iphone"] = true
-	w.look()
-	w.broken["iphone"] = false
 	w.look()
 	w.shows("iphone", "Question: lodash (tiro)")
 
-	// One device that is gone does not make the other one ring again.
-	if _, err := w.pusher.Add(t.Context(), "old", "x"); err != nil {
-		t.Fatal(err)
+	// A second device gets what waits, and the first one hears nothing.
+	if two := w.add("mac"); two == one || len(two) != 32 {
+		t.Errorf("the keys are %q and %q", one, two)
 	}
-	w.broken["old"] = true
-	w.step("answered", func(u *unit.Unit) error { return u.Answer("so", at) })
-	w.shows("iphone", "Handled: lodash (tiro)")
-	if err := w.pusher.Test(t.Context()); err == nil || !strings.Contains(err.Error(), "old: broken") {
+	w.broken["mac"] = errors.New("broken")
+	if err := w.pusher.Test(t.Context()); err == nil || !strings.Contains(err.Error(), "mac: broken") {
 		t.Errorf("the test: %v", err)
 	}
-	if _, err := w.pusher.Add(t.Context(), "old", "x"); !errors.Is(err, push.ErrTaken) {
+	w.broken["mac"] = nil
+	before := len(w.rang)
+	if err := w.db.Tested(t.Context(), "mac"); err != nil {
+		t.Fatal(err)
+	}
+	w.look()
+	w.shows("mac", "Question: lodash (tiro)")
+	if w.one("mac").ID == w.one("iphone").ID {
+		t.Error("the ID tells that both got the same")
+	}
+
+	// One that hangs does not hold up the other one.
+	w.hangs = "mac"
+	w.step("answered", func(u *unit.Unit) error { return u.Answer("so", at) })
+	w.hangs = ""
+	if m := w.one("iphone"); m.Title != "Handled: lodash (tiro)" {
+		t.Errorf("the iphone shows %q", m.Title)
+	}
+	w.look()
+	w.shows("mac", "Handled: lodash (tiro)")
+	if len(w.rang) != before+1 { // the test has sent it again
+		t.Errorf("the iphone rang for %q", w.rang)
+	}
+
+	if _, err := w.pusher.Add(t.Context(), "mac", "x"); !errors.Is(err, push.ErrTaken) {
 		t.Errorf("the same name: %v", err)
 	}
-	if err := w.db.RemoveDevice(t.Context(), "old"); err != nil {
+	if err := w.db.RemoveDevice(t.Context(), "mac"); err != nil {
 		t.Error(err)
 	}
-	if err := w.db.RemoveDevice(t.Context(), "old"); !errors.Is(err, push.ErrUnknown) {
+	if err := w.db.RemoveDevice(t.Context(), "mac"); !errors.Is(err, push.ErrUnknown) {
 		t.Errorf("a second time: %v", err)
+	}
+	sent, err := w.db.AllSent(t.Context())
+	if err != nil || len(sent) != 1 || sent[0].Device != "iphone" {
+		t.Errorf("a removed device is remembered: %+v, %v", sent, err)
+	}
+}
+
+func TestWhatDoesNotGetThere(t *testing.T) {
+	w := newWorld(t, "iphone")
+	at := w.now
+	w.broken["iphone"] = errors.New("away")
+	before := w.tries
+	w.step("why?", start(at), func(u *unit.Unit) error { return u.Ask(at) })
+	w.look()
+	if n := w.tries - before; n != 1 {
+		t.Errorf("tried %d times within a minute", n)
+	}
+	w.broken["iphone"] = nil
+	w.now = w.now.Add(time.Minute)
+	w.look()
+	w.shows("iphone", "Question: lodash (tiro)")
+
+	// A message that the service does not take keeps no other one back.
+	w.refuse = "Handled: lodash (tiro)"
+	w.step("answered", func(u *unit.Unit) error { return u.Answer("so", at) })
+	w.now = w.now.Add(time.Minute)
+	other := unit.Key{Vessel: "maintenance", Project: "tiro", Instance: "dependencies", Subject: "axios"}
+	err := w.db.Change(t.Context(), other, func(*unit.Unit) (*unit.Unit, string, error) {
+		u := unit.New(unit.Submission{Key: other, Message: "x", Priority: unit.Low, TriggerName: "scan"}, at)
+		return &u, "which one?", errors.Join(start(at)(&u), u.Ask(at))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.look()
+	w.shows("iphone", "Question: axios (tiro)", "Question: lodash (tiro)")
+	w.refuse = ""
+	w.now = w.now.Add(time.Minute)
+	w.look()
+	w.shows("iphone", "Handled: lodash (tiro)", "Question: axios (tiro)")
+}
+
+// forgetful is a store that cannot save what was sent.
+type forgetful struct {
+	*store.DB
+	broken bool
+}
+
+func (f *forgetful) SaveSent(ctx context.Context, s push.Sent) error {
+	if f.broken {
+		return errors.New("the disk is full")
+	}
+	return f.DB.SaveSent(ctx, s)
+}
+
+func TestSavingFails(t *testing.T) {
+	w := newWorld(t, "iphone")
+	disk := &forgetful{w.db, true}
+	w.pusher.Store = disk
+	w.step("why?", start(w.now), func(u *unit.Unit) error { return u.Ask(w.now) })
+	w.shows("iphone", "Question: lodash (tiro)")
+	disk.broken = false
+	w.look()
+	if sent, err := w.db.AllSent(t.Context()); err != nil || len(sent) != 1 || len(w.rang) != 1 {
+		t.Errorf("saved %+v, %v; it rang for %q", sent, err, w.rang)
 	}
 }

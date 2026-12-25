@@ -13,13 +13,15 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
+	"github.com/jonaswahringer/delta-flume/src/internal/network"
 	"github.com/jonaswahringer/delta-flume/src/internal/push"
 )
 
@@ -40,23 +42,32 @@ func New() *Bark {
 
 // where is a device's address, taken apart.
 type where struct {
+	// server is where it takes messages, without the login.
 	server, user, password, device string
 }
 
 // errAddress leaves the address out, because it is a secret.
 var errAddress = fmt.Errorf("%w; copy it from the Bark app, such as https://<server>/<device key>, with <user>:<password>@ in front of the server if it wants a login", push.ErrAddress)
 
+var errOpen = fmt.Errorf("%w; over the internet it has to be https, because the address is a secret", push.ErrAddress)
+
 func parse(address string) (w where, err error) {
 	u, err := url.Parse(strings.TrimSpace(address))
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 		return w, errAddress
 	}
-	// The app shows examples that go on after the key.
-	w.device, _, _ = strings.Cut(strings.TrimPrefix(u.Path, "/"), "/")
+	if u.Scheme == "http" && !network.PrivateHost(u.Hostname()) {
+		return w, errOpen
+	}
+	// A server can be under a path of its own.
+	path := strings.TrimSuffix(u.Path, "/")
+	key := strings.LastIndex(path, "/") + 1
+	w.device = path[key:]
 	if w.device == "" {
 		return w, errAddress
 	}
-	w.server, w.user = u.Scheme+"://"+u.Host, u.User.Username()
+	base := url.URL{Scheme: u.Scheme, Host: u.Host, Path: path[:key]}
+	w.server, w.user = strings.TrimSuffix(base.String(), "/"), u.User.Username()
 	w.password, _ = u.User.Password()
 	return w, nil
 }
@@ -73,19 +84,7 @@ func (b *Bark) Send(ctx context.Context, to push.Device, m push.Message) error {
 	if err != nil {
 		return err
 	}
-	text := map[string]string{"id": m.ID, "title": m.Title, "body": m.Body, "group": "delta-flume", "level": "active"}
-	if m.URL != "" {
-		text["url"] = m.URL
-	}
-	if !m.Loud {
-		text["level"] = "passive" // no sound, and the screen stays dark
-	}
-	secret, iv, err := encrypt(to.Key, text)
-	if err != nil {
-		return err
-	}
-	// The ID is needed outside, too: Apple replaces the older message by it.
-	body, err := json.Marshal(map[string]string{"device_key": w.device, "id": m.ID, "ciphertext": secret, "iv": iv})
+	body, err := pack(w.device, to.Key, m)
 	if err != nil {
 		return err
 	}
@@ -97,17 +96,53 @@ func (b *Bark) Send(ctx context.Context, to push.Device, m push.Message) error {
 	if w.user != "" {
 		r.SetBasicAuth(w.user, w.password)
 	}
+	// What the server or the network say can have the address in it, or the
+	// device's key. So none of it is passed on.
 	answer, err := b.http.Do(r)
-	if err != nil {
-		return err
+	switch timeout := net.Error(nil); {
+	case errors.As(err, &timeout) && timeout.Timeout():
+		return errors.New("the Bark server does not answer in time")
+	case err != nil:
+		return errors.New("cannot reach the Bark server")
 	}
-	defer answer.Body.Close()
-	if answer.StatusCode == http.StatusOK {
-		return nil
+	answer.Body.Close()
+	if answer.StatusCode != http.StatusOK {
+		return fmt.Errorf("%w: the Bark server answered %d %s", push.ErrRefused, answer.StatusCode, http.StatusText(answer.StatusCode))
 	}
-	var why struct{ Message string }
-	json.NewDecoder(io.LimitReader(answer.Body, 1<<16)).Decode(&why)
-	return fmt.Errorf("the Bark server answered %s %s", answer.Status, why.Message)
+	return nil
+}
+
+// most is how long a message can be on its way. Apple takes 4096 bytes, and
+// Bark's server puts something of its own around it.
+const most = 3800
+
+// pack is a message as it leaves this machine. When it is too long, the end of
+// its text is left out.
+func pack(device, key string, m push.Message) ([]byte, error) {
+	text := map[string]string{"id": m.ID, "title": m.Title, "body": m.Body, "group": "delta-flume", "level": "active"}
+	if len(m.URL) < most/3 {
+		text["url"] = m.URL
+	}
+	if !m.Loud {
+		text["level"] = "passive" // no sound, and the screen stays dark
+	}
+	for {
+		secret, iv, err := encrypt(key, text)
+		if err != nil {
+			return nil, err
+		}
+		// The ID is needed outside, too: Apple replaces the older message by it.
+		packed, err := json.Marshal(map[string]string{"device_key": device, "id": m.ID, "ciphertext": secret, "iv": iv})
+		if err != nil || len(packed) <= most || text["body"] == "" {
+			return packed, err
+		}
+		body := strings.TrimSuffix(text["body"], "…")
+		if len(body) < 100 {
+			text["body"] = ""
+			continue
+		}
+		text["body"] = strings.ToValidUTF8(body[:len(body)*3/4], "") + "…"
+	}
 }
 
 // encrypt does what the app undoes: AES-256 in GCM mode, with the characters of

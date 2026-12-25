@@ -177,7 +177,7 @@ flume retry --key maintenance/tiro/dependencies/lodash --note "the registry is b
 
 ```
 delta-flume push add --name iphone    # asks for the device's address in Bark
-delta-flume push test
+delta-flume push test                 # after its key is set; messages start here
 ```
 
 | What happened | What you get |
@@ -186,6 +186,7 @@ delta-flume push test
 | a new report | a push without one |
 | there was nothing to do | nothing |
 | you have decided, answered or retried, on any device | the push turns into "Handled" on all of them, without a sound |
+| a PR that waited for you got a new version | the push turns into "Checks run again", without a sound |
 
 Every push goes to all of your devices. It is encrypted with a key that only your server and the device have, so neither Bark's server nor Apple can read it.
 
