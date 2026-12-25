@@ -157,7 +157,7 @@ func TestNodesTakeTheirTurns(t *testing.T) {
 	if one.Run.Run != 1 || one.Repo != "origin" || one.Branch != key("dependencies", "b").Branch(1) || one.Allowance != 60 {
 		t.Errorf("got %+v", one)
 	}
-	for _, part := range []string{"the rules", "keep packages new", "update it", one.Branch, one.Key.String()} {
+	for _, part := range []string{"the rules", "keep packages new", "update it", "about 60 minutes", one.Branch, one.Key.String()} {
 		if !strings.Contains(one.Task, part) {
 			t.Errorf("the task does not have %q:\n%s", part, one.Task)
 		}
