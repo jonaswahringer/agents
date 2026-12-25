@@ -206,7 +206,7 @@ delta-flume push test --name iphone    # once its key is set; then all that wait
 | you have decided, answered, retried or read it, on any device | the push turns into "Handled" on all of them, without a sound |
 | a PR that waited for you got a new version | the push turns into "Checks run again", without a sound |
 
-Every push goes to all of your devices, and a tap opens the inbox. It is encrypted with a key that only your server and the device have, so neither Bark's server nor Apple can read it. If your devices reach the server at another address than `--listen`, such as an `https` one, name it with `delta-flume serve --url`.
+Every push goes to all of your devices, and a tap opens the inbox. It is encrypted with a key that only your server and the device have, so neither Bark's server nor Apple can read it. If your devices reach the server at another address than `--listen`, such as an `https` one, name it with `delta-flume serve --url`. Tailscale encrypts what goes between your machines. On any other network, use `https` for the server and for Bark, or others there can read your login along.
 
 **Which work starts first:** the highest priority, then what has waited longest. Every two weeks in the queue count as one step up, at most to high (`--raise-every` changes that). **Where it runs:** on any node that has room and what the instance `needs`. A unit goes back to the node it was on, unless that one takes no work or has been silent for two minutes. If a node disappears for good, `flume retry` gives its running work to another one.
 
