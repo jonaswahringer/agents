@@ -22,6 +22,26 @@ func job(t *testing.T) node.Job {
 	}
 }
 
+func TestFindRefusesAnOldVersion(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	if _, err := Find(t.Context()); err == nil {
+		t.Error("it found a program that is not there")
+	}
+	for says, ok := range map[string]bool{
+		"2.1.355 (Claude Code)": true, "2.1.1000 (Claude Code)": true, "3.0.0": true,
+		"2.1.354 (Claude Code)": false, "2.0.999": false, "1.9.400": false, "hello": false, "": false,
+	} {
+		script := "#!/bin/sh\necho '" + says + "'\n"
+		if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Find(t.Context()); (err == nil) != ok {
+			t.Errorf("%q: got %v, want it taken: %v", says, err, ok)
+		}
+	}
+}
+
 func TestCommandGoesOnWithASession(t *testing.T) {
 	j := job(t)
 	start := func(want, flag string) (session string) {
