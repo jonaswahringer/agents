@@ -209,12 +209,12 @@ func TestAUnitsMessages(t *testing.T) {
 	done := func(u *unit.Unit) error { return u.Done(at) }
 	w.step("done", start(at), pr, report, done)
 	w.shows("iphone", "Handled: lodash (tiro)") // its checks still run
-	w.step("ready", func(u *unit.Unit) error { return u.Present("https://pr", "v1", "", at) })
+	w.step("ready", func(u *unit.Unit) error { return u.Present("https://pr", "v1", "", false, at) })
 	w.shows("iphone", "Review: lodash (tiro)")
 	if m := w.one("mac"); m.URL != "https://pr" || m.Body != "4.17.21 is out" {
 		t.Errorf("the review: %+v", m)
 	}
-	w.step("a check failed", func(u *unit.Unit) error { return u.Present("https://pr", "v1", "tests fail", at) })
+	w.step("a check failed", func(u *unit.Unit) error { return u.Present("https://pr", "v1", "tests fail", false, at) })
 	if m := w.one("mac"); m.Body != "Not in order: tests fail" {
 		t.Errorf("a problem: %+v", m)
 	}
@@ -296,7 +296,7 @@ func TestAnotherVersionWhileOneWaits(t *testing.T) {
 		return func(u *unit.Unit) error { return u.HandIn("pull_request", url, true, at) }
 	}
 	present := func(url, version string) func(*unit.Unit) error {
-		return func(u *unit.Unit) error { return u.Present(url, version, "", at) }
+		return func(u *unit.Unit) error { return u.Present(url, version, "", false, at) }
 	}
 	w.step("two", start(at), pr("https://1"), pr("https://2"), func(u *unit.Unit) error { return u.Done(at) }, present("https://1", "a"), present("https://2", "a"))
 	w.shows("iphone", "Review: lodash (tiro)")
@@ -324,8 +324,8 @@ func TestTheBrokenOneOfTwoIsTurnedDown(t *testing.T) {
 		func(u *unit.Unit) error { return u.HandIn("pull_request", "https://1", true, at) },
 		func(u *unit.Unit) error { return u.HandIn("pull_request", "https://2", true, at) },
 		func(u *unit.Unit) error { return u.Done(at) },
-		func(u *unit.Unit) error { return u.Present("https://1", "a", "", at) },
-		func(u *unit.Unit) error { return u.Present("https://2", "a", "tests fail", at) })
+		func(u *unit.Unit) error { return u.Present("https://1", "a", "", false, at) },
+		func(u *unit.Unit) error { return u.Present("https://2", "a", "tests fail", false, at) })
 	before := len(w.rang)
 	w.step("turned down", func(u *unit.Unit) error { return u.TurnDown("https://2", at) })
 	if len(w.rang) != before {
@@ -464,7 +464,7 @@ func TestLostAnswerToAnotherMessage(t *testing.T) {
 	w := newWorld(t, "iphone")
 	at := w.now
 	present := func(url, version string) func(*unit.Unit) error {
-		return func(u *unit.Unit) error { return u.Present(url, version, "", at) }
+		return func(u *unit.Unit) error { return u.Present(url, version, "", false, at) }
 	}
 	withdraw := func(u *unit.Unit) error { return u.Withdraw("https://2", at) }
 	lost := func(steps ...func(*unit.Unit) error) {

@@ -117,10 +117,17 @@ func TestAGreenPullRequest(t *testing.T) {
 
 func TestNoChecks(t *testing.T) {
 	w, s, is := reviewed(t)
-	s.is = output.Status{State: output.Good, Version: "v1"}
+	s.is = output.Status{State: output.Good, Version: "v1", Unchecked: true}
 	is(unit.InReview, false) // they may only not be there yet
 	w.now = w.now.Add(settle)
-	is(unit.InReview, true)
+	if u := is(unit.InReview, true); !u.Outputs[0].Unchecked {
+		t.Error("a human does not hear that nothing has tested it")
+	}
+	w.now = w.now.Add(later)
+	s.is.Unchecked = false
+	if u := is(unit.InReview, true); u.Outputs[0].Unchecked {
+		t.Error("a check has passed since, and it still says that none ran")
+	}
 }
 
 func TestANewVersion(t *testing.T) {
