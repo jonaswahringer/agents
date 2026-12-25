@@ -167,6 +167,45 @@ func TestFind(t *testing.T) {
 
 // TestFetchesAreShared counts the fetches of one project while another
 // project's origin does not answer.
+func TestInstances(t *testing.T) {
+	origin, empty := t.TempDir(), t.TempDir()
+	for _, repo := range []string{origin, empty} {
+		run(t, repo, "init", "-q", "-b", "trunk")
+		run(t, repo, "commit", "-q", "--allow-empty", "-m", "first")
+	}
+	folder := filepath.Join(origin, ".delta-flume/vessels")
+	merge(t, origin, "maintenance/dependencies")
+	merge(t, origin, "maintenance/docs")
+	for name, text := range map[string]string{
+		"README.md":                example,
+		"maintenance/notes.txt":    "x",
+		"maintenance/old/docs.md":  example,
+		"maintenance/broken.md":    "# no front matter",
+		"maintenance/Not A Key.md": example,
+	} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(folder, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(folder, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(t, origin, "add", ".")
+	run(t, origin, "commit", "-qm", "more")
+	projects, _ := with(t, map[string]string{"tiro": origin, "empty": empty})
+	all, err := projects.Instances(t.Context())
+	if !errors.Is(err, ErrInstance) || !strings.Contains(err.Error(), "broken.md") {
+		t.Errorf("the broken one: %v", err)
+	}
+	var keys []string
+	for _, i := range all {
+		keys = append(keys, i.Key("round").String())
+	}
+	if want := []string{"maintenance/tiro/dependencies/round", "maintenance/tiro/docs/round"}; !slices.Equal(keys, want) {
+		t.Errorf("got %q, want %q", keys, want)
+	}
+}
+
 func TestFetchesAreShared(t *testing.T) {
 	origin := t.TempDir()
 	run(t, origin, "init", "-q", "-b", "main")

@@ -101,6 +101,13 @@ func (c *Clone) Read(ctx context.Context, name string) ([]byte, error) {
 	return known.text, known.err
 }
 
+// List returns the paths of the files below a folder of the default branch, as
+// last fetched.
+func (c *Clone) List(ctx context.Context, folder string) ([]string, error) {
+	out, err := Git(ctx, c.Folder, Quick, "ls-tree", "--full-tree", "--name-only", "-r", "-z", DefaultBranch, "--", folder+"/")
+	return strings.FieldsFunc(out, func(r rune) bool { return r == 0 }), err
+}
+
 func (c *Clone) show(ctx context.Context, name string) ([]byte, error) {
 	found, err := Git(ctx, c.Folder, Quick, "ls-tree", "--full-tree", "--name-only", DefaultBranch, "--", name)
 	if err != nil {

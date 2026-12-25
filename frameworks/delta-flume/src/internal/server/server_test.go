@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/access"
+	"github.com/jonaswahringer/delta-flume/src/internal/delta"
 	"github.com/jonaswahringer/delta-flume/src/internal/flume"
 	"github.com/jonaswahringer/delta-flume/src/internal/inbox"
 	"github.com/jonaswahringer/delta-flume/src/internal/project"
@@ -88,6 +89,7 @@ func newServer(t *testing.T) (*store.DB, map[access.Kind]caller) {
 	s := &Server{Store: db, Projects: projects{}, Log: log, Now: clock, Flume: flume.New(flume.Config{
 		Store: db, Projects: projects{}, Types: vessels.Files, Log: log, Now: clock,
 	})}
+	s.Intake = &delta.Intake{Store: db, Vessels: s.Flume, Log: log, Now: clock}
 	s.Inbox = &inbox.Inbox{Flume: s.Flume, Store: db, Address: "http://mini:7420", Log: log, Now: clock}
 	s.Push = &push.Pusher{Store: db, Service: pushes{}, Inbox: s.Inbox, Log: log, Now: clock}
 	if _, err := s.Push.Add(t.Context(), "iphone", "https://bark.example/secret"); err != nil {
