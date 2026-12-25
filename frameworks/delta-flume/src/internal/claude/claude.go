@@ -127,7 +127,7 @@ var registries = []string{
 }
 
 // settingsFor is the wall around the agent. Claude Code's own tools stay in the
-// checkout, and its shell runs in a sandbox of the operating system. If that
+// checkout and the unit's temporary folder, and its shell runs in a sandbox of the operating system. If that
 // sandbox is missing, Claude Code does not start.
 func settingsFor(job node.Job, webCheck string) any {
 	type object = map[string]any
@@ -137,9 +137,11 @@ func settingsFor(job node.Job, webCheck string) any {
 		"permissions": object{
 			// What is not allowed below would need a person's yes. Nobody is
 			// there, so it is refused, unless the hook below says yes.
-			"defaultMode":                          "default",
-			"allow":                                toolsFor(job),
-			"deny":                                 []string{"Edit(/.git/**)", "Edit(/.claude/**)"},
+			"defaultMode": "default",
+			"allow":       toolsFor(job),
+			"deny":        []string{"Edit(/.git/**)", "Edit(/.claude/**)"},
+			// Where it writes a report before it hands it in.
+			"additionalDirectories":                []string{job.Temp},
 			"blockReadsOutsideWorkingDirectories":  true,
 			"blockWritesOutsideWorkingDirectories": true,
 		},

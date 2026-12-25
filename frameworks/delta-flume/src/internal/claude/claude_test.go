@@ -109,6 +109,8 @@ func TestTheWall(t *testing.T) {
 			DefaultMode string
 			Reads       bool `json:"blockReadsOutsideWorkingDirectories"`
 			Writes      bool `json:"blockWritesOutsideWorkingDirectories"`
+
+			AdditionalDirectories []string
 		}
 		Sandbox struct {
 			Enabled, FailIfUnavailable bool
@@ -128,6 +130,9 @@ func TestTheWall(t *testing.T) {
 	}
 	if asked := got.Hooks.PermissionRequest; len(asked) != 1 || asked[0].Matcher != "^Bash$" {
 		t.Errorf("it says yes to more than shell commands, which the sandbox holds back: %v", asked)
+	}
+	if also := got.Permissions.AdditionalDirectories; j.Temp == "" || !slices.Equal(also, []string{j.Temp}) {
+		t.Errorf("besides the checkout, Claude Code's own tools get into %q, want only %q", also, j.Temp)
 	}
 	home, _ := filepath.EvalSymlinks(os.Getenv("HOME"))
 	own, _ := filepath.EvalSymlinks(j.Folder)
