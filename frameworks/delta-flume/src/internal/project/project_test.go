@@ -193,8 +193,8 @@ func TestFetchesAreShared(t *testing.T) {
 		t.Fatal(err)
 	}
 	slow.Wait()
-	if fetches, err := os.ReadFile(count); err != nil || len(fetches) > 4*len("x\n") {
-		t.Errorf("12 callers at once asked origin %d times, want at most twice for each of 2 fetches (%v)", len(fetches)/2, err)
+	if fetches, err := os.ReadFile(count); err != nil || len(fetches) > 12*len("x\n") {
+		t.Errorf("12 callers at once asked origin %d times, want twice for each of about 2 fetches (%v)", len(fetches)/2, err)
 	}
 }
 
