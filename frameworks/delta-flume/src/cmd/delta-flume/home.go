@@ -28,8 +28,14 @@ func (h home) lock() string     { return filepath.Join(string(h), "server", "loc
 func (h home) database() string { return filepath.Join(string(h), "server", "delta-flume.db") }
 func (h home) clones() string   { return filepath.Join(string(h), "server", "clones") }
 
-// connectionFile says which server this machine's commands use.
+// The node's files.
+func (h home) nodeLock() string   { return filepath.Join(string(h), "node", "lock") }
+func (h home) nodeFolder() string { return filepath.Join(string(h), "node") }
+
+// The connection files say which server to use: one for the commands on this
+// machine, and one for its node. They have a token each.
 func (h home) connectionFile() string { return filepath.Join(string(h), "connection.json") }
+func (h home) nodeConnection() string { return filepath.Join(string(h), "node.json") }
 
 // connection is a server and the token to use there.
 type connection struct {
@@ -40,8 +46,8 @@ type connection struct {
 // errNotConnected: there is no connection yet.
 var errNotConnected = errors.New("this machine is not connected to a server; run: delta-flume connect")
 
-func (h home) readConnection() (c connection, err error) {
-	text, err := os.ReadFile(h.connectionFile())
+func readConnection(path string) (c connection, err error) {
+	text, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return c, errNotConnected
 	}
@@ -49,22 +55,22 @@ func (h home) readConnection() (c connection, err error) {
 		return c, err
 	}
 	if err := json.Unmarshal(text, &c); err != nil {
-		return c, fmt.Errorf("read %s: %w", h.connectionFile(), err)
+		return c, fmt.Errorf("read %s: %w", path, err)
 	}
 	return c, nil
 }
 
 // writeConnection saves a connection so that only its owner can read it. The
 // file is replaced in one step, so it is never half written.
-func (h home) writeConnection(c connection) error {
+func writeConnection(path string, c connection) error {
 	text, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(string(h), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	file, err := os.CreateTemp(string(h), "connection-*") // has mode 0600
+	file, err := os.CreateTemp(filepath.Dir(path), "connection-*") // has mode 0600
 	if err != nil {
 		return err
 	}
@@ -73,7 +79,7 @@ func (h home) writeConnection(c connection) error {
 	if err := errors.Join(err, file.Close()); err != nil {
 		return err
 	}
-	return os.Rename(file.Name(), h.connectionFile())
+	return os.Rename(file.Name(), path)
 }
 
 // dial returns a client for the server this machine is connected to. A script
@@ -88,7 +94,7 @@ func dial() (*client.Client, error) {
 		if err != nil {
 			return nil, err
 		}
-		if c, err = home.readConnection(); err != nil {
+		if c, err = readConnection(home.connectionFile()); err != nil {
 			return nil, err
 		}
 	}

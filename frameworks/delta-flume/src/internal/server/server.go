@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/access"
@@ -56,6 +57,8 @@ func (s *Server) Handler() http.Handler {
 		"GET " + api.Units:                 s.only(device, s.units),
 		"POST " + api.Retry:                s.only(device, s.retry),
 		"POST " + api.Sync:                 s.only(node, s.sync),
+		"POST " + api.Done:                 s.only(node, s.done),
+		"POST " + api.Ask:                  s.only(node, s.ask),
 		"GET " + api.Projects:              s.only(device, s.projects),
 		"POST " + api.Projects:             s.only(device, s.addProject),
 		"GET " + api.Tokens:                s.only(device, s.tokens),
@@ -142,6 +145,25 @@ func (s *Server) sync(w http.ResponseWriter, r *http.Request, caller access.Toke
 	}
 	// What the node reports has happened, whether or not it hears the answer.
 	return s.Flume.Sync(context.WithoutCancel(r.Context()), caller.Name, in)
+}
+
+func (s *Server) done(w http.ResponseWriter, r *http.Request, caller access.Token) (any, error) {
+	var in api.Run
+	if err := read(w, r, &in); err != nil {
+		return nil, err
+	}
+	return struct{}{}, s.Flume.Done(r.Context(), caller.Name, in)
+}
+
+func (s *Server) ask(w http.ResponseWriter, r *http.Request, caller access.Token) (any, error) {
+	var in api.Asked
+	if err := read(w, r, &in); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(in.Question) == "" {
+		return nil, invalid(errors.New("the question is empty"))
+	}
+	return struct{}{}, s.Flume.Ask(r.Context(), caller.Name, in)
 }
 
 func (s *Server) projects(_ http.ResponseWriter, r *http.Request, _ access.Token) (any, error) {
@@ -232,6 +254,7 @@ var codes = []struct {
 	{access.ErrUnknown, http.StatusNotFound},
 	{project.ErrTaken, http.StatusConflict},
 	{access.ErrTaken, http.StatusConflict},
+	{unit.ErrOldRun, http.StatusConflict},
 	{unit.ErrStatus, http.StatusConflict},
 	{access.ErrLast, http.StatusConflict},
 }

@@ -145,7 +145,7 @@ func TestNodesTakeTheirTurns(t *testing.T) {
 	w.sync("tower", api.Report{Capacity: 5, Has: linux}, "b")
 
 	one := work[0]
-	if one.Run != 1 || one.Repo != "origin" || one.Branch != key("dependencies", "b").Branch(1) || one.Allowance != 60 {
+	if one.Run.Run != 1 || one.Repo != "origin" || one.Branch != key("dependencies", "b").Branch(1) || one.Allowance != 60 {
 		t.Errorf("got %+v", one)
 	}
 	for _, part := range []string{"the rules", "keep packages new", "update it", one.Branch, one.Key.String()} {
@@ -164,7 +164,7 @@ func TestEndedRuns(t *testing.T) {
 	w.submit(k, unit.Low)
 	w.sync("tower", api.Report{Capacity: 1}, "a")
 	ended := func(run int, reason string) api.Report {
-		return api.Report{Capacity: 1, Ended: []api.Ended{{Key: k, Run: run, Reason: reason}, {Key: key("app", "never"), Run: 1}}}
+		return api.Report{Capacity: 1, Ended: []api.Ended{{Run: api.Run{Key: k, Run: run}, Reason: reason}, {Run: api.Run{Key: key("app", "never"), Run: 1}}}}
 	}
 	w.sync("mini", ended(1, "not its unit"))
 	w.sync("tower", ended(0, "an old run"), "a")
@@ -187,7 +187,7 @@ func TestEndedRuns(t *testing.T) {
 	// It goes back to its node, and not to one that asks first.
 	w.sync("mini", api.Report{Capacity: 1})
 	again := w.sync("tower", api.Report{Capacity: 1}, "a")
-	if again[0].Run != 2 || again[0].Branch != k.Branch(1) || !strings.Contains(again[0].Update, "mind the gap") {
+	if again[0].Run.Run != 2 || again[0].Branch != k.Branch(1) || !strings.Contains(again[0].Update, "mind the gap") {
 		t.Errorf("got %+v", again)
 	}
 }
@@ -198,7 +198,16 @@ func TestANodeThatGoesAway(t *testing.T) {
 	w.submit(asked, unit.Low)
 	w.submit(works, unit.Low)
 	w.sync("tower", api.Report{Capacity: 2}, "a", "b")
-	w.step(asked, func(u *unit.Unit) error { return u.Ask(w.now) })
+	first := api.Run{Key: asked, Run: 1}
+	if err := w.Ask(t.Context(), "mini", api.Asked{Run: first, Question: "not its unit"}); !errors.Is(err, unit.ErrOldRun) {
+		t.Errorf("another node's question: %v", err)
+	}
+	if err := w.Ask(t.Context(), "tower", api.Asked{Run: first, Question: "MIT or GPL?"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Done(t.Context(), "tower", first); !errors.Is(err, unit.ErrOldRun) {
+		t.Errorf("done after a question: %v", err)
+	}
 	w.step(asked, func(u *unit.Unit) error { return u.Answer("yes", w.now) })
 
 	// A restarted server gives the node time to report.
@@ -221,7 +230,7 @@ func TestANodeThatGoesAway(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.sync("mini", api.Report{Capacity: 2}, "a", "b")
-	w.sync("tower", api.Report{Capacity: 2, Ended: []api.Ended{{Key: works, Run: 1, Reason: "back again"}}})
+	w.sync("tower", api.Report{Capacity: 2, Ended: []api.Ended{{Run: api.Run{Key: works, Run: 1}, Reason: "back again"}}})
 	w.sync("mini", api.Report{Capacity: 2}, "a", "b")
 }
 
@@ -265,8 +274,10 @@ func TestARunKeepsWhatItWasGiven(t *testing.T) {
 		}
 	}
 	w.instances["dependencies"] = i
-	w.step(k, func(u *unit.Unit) error { return u.Done(w.now) })
-	if got := w.sync("tower", api.Report{Capacity: 1}, "a")[0]; got.Run != 2 || got.Allowance != 1 || !strings.Contains(got.Update, "a newer message") {
+	if err := w.Done(t.Context(), "tower", api.Run{Key: k, Run: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.sync("tower", api.Report{Capacity: 1}, "a")[0]; got.Run.Run != 2 || got.Allowance != 1 || !strings.Contains(got.Update, "a newer message") {
 		t.Errorf("the next run: %+v", got)
 	}
 }

@@ -130,19 +130,34 @@ func (f *Flume) Sync(ctx context.Context, name string, report api.Report) ([]api
 // ended records that a run stopped early. A unit that has moved on since is
 // left as it is.
 func (f *Flume) ended(ctx context.Context, node string, e api.Ended) error {
-	err := f.change(ctx, e.Key, func(u *unit.Unit) (string, error) {
-		if err := u.In(e.Run); err != nil {
-			return "", err
-		}
-		if u.RoutedTo != node {
-			return "", fmt.Errorf("%s: %w", e.Key, unit.ErrOldRun)
-		}
-		return e.Reason, u.Fail(f.Now())
-	})
+	err := f.inRun(ctx, node, e.Run, func(u *unit.Unit) (string, error) { return e.Reason, u.Fail(f.Now()) })
 	if errors.Is(err, unit.ErrOldRun) || errors.Is(err, ErrUnknown) {
 		return nil
 	}
 	return err
+}
+
+// Done takes in that a run's agent is finished.
+func (f *Flume) Done(ctx context.Context, node string, run api.Run) error {
+	return f.inRun(ctx, node, run, func(u *unit.Unit) (string, error) { return "the agent is done", u.Done(f.Now()) })
+}
+
+// Ask takes in a question that ends a run.
+func (f *Flume) Ask(ctx context.Context, node string, asked api.Asked) error {
+	return f.inRun(ctx, node, asked.Run, func(u *unit.Unit) (string, error) { return asked.Question, u.Ask(f.Now()) })
+}
+
+// inRun changes a unit for the run it is in, and refuses any other run.
+func (f *Flume) inRun(ctx context.Context, node string, run api.Run, step func(*unit.Unit) (detail string, err error)) error {
+	return f.change(ctx, run.Key, func(u *unit.Unit) (string, error) {
+		if err := u.In(run.Run); err != nil {
+			return "", err
+		}
+		if u.RoutedTo != node {
+			return "", fmt.Errorf("%s: %w", run.Key, unit.ErrOldRun)
+		}
+		return step(u)
+	})
 }
 
 // start gives a queued unit to a node. It returns nil when the unit left the
