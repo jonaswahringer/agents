@@ -21,6 +21,10 @@ import (
 // carry off what they say in the next address. Claude Code asks this program
 // before each page, and it lets only public ones through. A page that sends
 // the agent on to another host is asked about again.
+//
+// A name can lead somewhere else once it was checked. That gains nothing,
+// because Claude Code reads every page over https, also when its address says
+// http: a machine of yours has no certificate for a stranger's name.
 
 // WebCheck is the command that Claude Code runs before it reads a page.
 const WebCheck = "check-web"
