@@ -1,0 +1,118 @@
+<!-- docchat: added by the server to the page it serves, never saved with the report. Needs report-blocks. -->
+<style data-blocks-unsaved>
+.dc { font: 1rem/1.45 var(--font); color: var(--fg); }
+.dc [hidden] { display: none !important; }
+.dc button { font: inherit; font-size: .9rem; font-weight: 500; line-height: 1; min-height: 38px; padding: .55rem .9rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--fg); cursor: pointer; }
+.dc button.dc-main { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.dc :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.dc-open { position: fixed; right: 16px; bottom: 16px; z-index: 12; }
+.gloss-back { bottom: 68px !important; }
+.dc-panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 12; box-sizing: border-box; width: 24rem; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--bg); }
+.dc-panel header { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.dc-log { flex: 1; overflow-y: auto; padding: 16px; overflow-wrap: anywhere; }
+.dc-log > * { margin: 0 0 14px; white-space: pre-wrap; }
+.dc-you { margin-left: 2rem; padding: .55rem .8rem; border-radius: var(--radius); background: var(--accent-soft); }
+.dc-note { color: var(--muted); font-size: .9rem; }
+.dc-edit { padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); white-space: normal; }
+.dc-edit p { margin: 0 0 8px; font-size: .9rem; }
+.dc-edit pre { margin: 0 0 8px; padding: 0 0 0 10px; border: 0; border-left: 3px solid var(--line); border-radius: 0; background: none; color: var(--muted); font: inherit; font-size: .9rem; white-space: pre-wrap; max-height: 14rem; overflow-y: auto; }
+.dc-edit pre + pre { border-color: var(--accent-2); color: var(--fg); }
+.dc-edit button + button { margin-left: 6px; }
+.dc-ask { padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+.dc-ask textarea { display: block; box-sizing: border-box; width: 100%; margin: 0 0 8px; padding: .55rem .7rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); color: var(--fg); font: inherit; resize: none; }
+@media (min-width: 64rem) { .dc-is-open body { padding-right: 25.5rem; } }
+@media (max-width: 40rem) { .dc-panel { top: auto; width: 100%; height: 62dvh; border-left: 0; border-top: 1px solid var(--line); } .dc button { min-height: 44px; } .dc-is-open body { padding-bottom: 64dvh; } }
+@media print { .dc { display: none; } .dc-is-open body { padding-right: 0; } }
+</style>
+<script data-blocks-unsaved>
+(() => {
+  'use strict';
+  /* Everything the agent says is put on the page as text. An edit goes through ReportBlocks, only on Accept. */
+  const h = (tag, props, ...kids) => { const el = Object.assign(document.createElement(tag), props); el.append(...kids); return el; };
+  const button = (text, act, main) => h('button', { type: 'button', textContent: text, onclick: act, className: main ? 'dc-main' : '' });
+
+  function start() {
+    const blocks = window.ReportBlocks, turns = [];
+    let asking = null;
+    const log = h('div', { className: 'dc-log', tabIndex: 0 });
+    log.setAttribute('role', 'log');
+    log.setAttribute('aria-label', 'Conversation');
+    const area = h('textarea', { rows: 2, placeholder: 'Ask, or say what to change', maxLength: 4000 });
+    area.setAttribute('aria-label', 'Your question');
+    const send = button('Ask', ask, true), stop = button('Stop', () => asking?.abort());
+    stop.hidden = true;
+    const panel = h('section', { className: 'dc-panel', hidden: true },
+      h('header', {}, h('strong', { textContent: 'About this report' }), button('Close', () => toggle(false))), log, h('div', { className: 'dc-ask' }, area, send, stop));
+    panel.setAttribute('aria-label', 'Ask about this report');
+    const open = button('Ask', () => toggle(true), true);
+    open.classList.add('dc-open');
+    const ui = h('div', { className: 'dc' }, open, panel);
+    ui.setAttribute('data-gloss-skip', '');
+    document.body.append(ui);
+    add('p', 'dc-note', 'Answers come from this report as you see it. Hidden parts are left out. Changes happen only when you accept them.');
+
+    function add(tag, className, ...kids) { const el = h(tag, { className }, ...kids); log.append(el); el.scrollIntoView({ block: 'nearest' }); return el; }
+    function toggle(on) {
+      panel.hidden = !on;
+      open.hidden = on;
+      document.documentElement.classList.toggle('dc-is-open', on);
+      (on ? area : open).focus({ preventScroll: true });
+    }
+
+    async function ask() {
+      const question = area.value.trim();
+      if (!question || asking) return;
+      const seen = blocks.list().filter(b => !b.hidden);
+      asking = new AbortController();
+      area.value = '';
+      send.hidden = true;
+      stop.hidden = false;
+      add('div', 'dc-you', question);
+      const waiting = add('p', 'dc-note', 'Thinking…');
+      try {
+        const response = await fetch('/ask', {
+          method: 'POST', headers: { 'content-type': 'application/json' }, signal: asking.signal,
+          body: JSON.stringify({ question, document: seen.map(({ id, kind, text, words, canHide }) => ({ id, kind, text, words, canHide })), conversation: turns }),
+        });
+        const reply = await response.json();
+        if (!response.ok) throw Error(reply.error);
+        add('div', 'dc-answer', reply.answer);
+        for (const edit of reply.edits) offer(edit, seen.find(b => b.id === edit.block));
+        if (reply.left) add('p', 'dc-note', `${reply.left} suggestion${reply.left === 1 ? ' does' : 's do'} not fit this report and ${reply.left === 1 ? 'was' : 'were'} left out.`);
+        turns.push({ question, answer: reply.answer });
+      } catch (error) {
+        add('p', 'dc-note', error.name === 'AbortError' ? 'Stopped.' : error instanceof TypeError ? 'Docchat is not running any more.' : error.message);
+        area.value ||= question;
+      }
+      waiting.remove();
+      asking = null;
+      send.hidden = false;
+      stop.hidden = true;
+      if (!panel.hidden) area.focus({ preventScroll: true });
+    }
+
+    function offer({ action, text }, block) {
+      const now = () => blocks.list().find(b => b.id === block.id);
+      const title = h('p', {}, h('strong', { textContent: action === 'hide' ? (block.kind === 'heading' ? 'Hide this section' : 'Hide this block') : 'Change this' }));
+      const state = h('p', { className: 'dc-note', hidden: true });
+      const settle = (words, undo) => { state.textContent = words; state.hidden = false; choices.replaceChildren(...(undo ? [button('Undo', undo)] : [])); };
+      const attempt = act => () => { try { act(); } catch (error) { state.textContent = error.message; state.hidden = false; } };
+      const choices = h('div', {}, button('Accept', attempt(() => {
+        const b = now();
+        if (!b || b.hidden || b.text !== block.text) return settle('The block has changed since. Ask again.');
+        if (action === 'hide') blocks.hide(block.id); else blocks.setText(block.id, text);
+        settle('Accepted.', attempt(() => { if (action === 'hide') blocks.restore(block.id); else blocks.setText(block.id, block.text); settle('Undone.'); }));
+      }), true), button('Reject', () => settle('Rejected.')), button('Show', () => blocks.show(block.id)));
+      add('div', 'dc-edit', title, h('pre', { textContent: block.text ?? block.words }), ...(action === 'change' ? [h('pre', { textContent: text })] : []), state, choices);
+    }
+
+    panel.addEventListener('keydown', e => {
+      e.stopPropagation();
+      if (e.key === 'Escape') { e.preventDefault(); toggle(false); }
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target === area) { e.preventDefault(); void ask(); }
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
+})();
+</script>

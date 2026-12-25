@@ -43,6 +43,8 @@ For comparisons or UI mock options:
 
 Let the reader change the report: once the file is complete, run `scripts/add-fragment.sh <file>` from this skill. The reader can then hide, restore and edit blocks, save them into the file, or copy the edits back to you. Read [report-blocks.md](report-blocks.md) before the first time, and whenever edits come back. Leave it out of UI mocks and of pages with their own controls.
 
+When the reader wants to talk about a report instead, tell them about docchat: `node <agents repo>/tools/docchat/docchat.mjs <file>` opens the report with an agent next to it that answers from the report and suggests edits, which the reader accepts or rejects. It starts a server and uses their Claude login, so start it only when they ask. See [tools/docchat/README.md](../../../tools/docchat/README.md).
+
 When the document defines terms a reader would otherwise look up elsewhere, add a glossary and read [glossary-links.md](glossary-links.md) first. Every use of a glossary term then links to its definition, the jump highlights the defined words the way a find bar does, and a button returns the reader to where they were.
 
 When a configured publishing or upload tool is available:
