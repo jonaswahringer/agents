@@ -1,11 +1,11 @@
 """Markdown report of the backlog."""
 
 
-def render(snapshot):
-    lines = ["# Furnace work", "", "Recorded on this machine. PR readiness is a recorded assessment; recheck current CI and branch state before merging.", ""]
+def render(snapshot, source):
+    lines = ["# Furnace work", "", source + " PR readiness is a recorded assessment; recheck current CI and branch state before merging.", ""]
     for current in snapshot:
         result = current["result"]
-        lines += ["## " + current["title"], "", "Status: " + current["status"] + " | ID: " + current["id"],
+        lines += ["## " + current["title"], "", "Status: " + current["status"] + (" (not sent yet)" if current.get("waiting_to_send") else "") + " | ID: " + current["id"],
                   "Repository: " + (current["repo"] or "not assigned"), "Done when: " + (current["done_when"] or "not defined")]
         for label, field in (("Result", "summary"), ("Changes", "changes"), ("PR", "pr"), ("Checks", "checks"),
                              ("Missing", "missing"), ("Merge assessment", "merge"), ("Next action", "next_action"),

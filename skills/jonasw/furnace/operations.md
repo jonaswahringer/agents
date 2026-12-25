@@ -15,6 +15,9 @@ furnace claim ITEM_ID --owner 'exact T3 thread or session reference'
 furnace report
 ```
 
+`furnace host` says who keeps the backlog. If it names a host, the same commands work
+on that machine's backlog; see [Several machines](#several-machines).
+
 Use `--state-dir /absolute/private/path` before the command to override the
 machine-local state directory. Claims are atomic, do not expire, and allow one
 active item per repository. A suggestion is not permission to execute it.
@@ -49,6 +52,37 @@ handoff, `done` for met done-when, and `blocked` for an unresolved problem.
 T3 Code handles scheduling and continuation. Record `session_id`, `session_kind`
 and `resume_expires` when known; a new claim drops the previous run's session
 fields. A resumed session must use the same owned run and reread current state.
+
+## Several machines
+
+One machine, the host, keeps the backlog. Others reach it over SSH with the same
+commands. Setup, import and going back are changes to the user's machines; run them
+only when the user asks.
+
+```sh
+furnace checkouts add ~/code   # on the host: where checkouts are looked up
+furnace host set mini          # on the other machine: use the backlog on mini
+furnace import                 # there: what would move from its own backlog
+furnace import --apply         # move it, after a backup on both machines
+furnace sync                   # send ideas saved offline
+furnace host clear             # back to the machine's own backlog
+```
+
+When the host can't be reached:
+
+- `add` still works. The idea has `waiting_to_send` and is sent once, with the next
+  command that reaches the host. Tell the user that it is not on the host yet.
+- `list`, `show` and `report` use the last copy; items have `offline_copy` with its age.
+  Don't start or repeat work because of a status in it.
+- `claim`, `checkpoint`, `edit` and `import` fail and are never saved for later. Don't
+  start work without a claim. Keep a checkpoint file and save it when the host is back.
+- "May have been saved" or "may have recorded this claim" means the answer got lost.
+  Run `furnace show ID` before repeating the command.
+
+Repositories: paths in items are the host's. A local `--repo` is matched by Git remote.
+`repo_note` says why none was found; the idea is then saved without a repo and is not
+`ready`. Never guess a path. A claim from another machine doesn't bring the checkout
+along, so do the work where the item's path exists.
 
 ## Legacy continuation recovery
 

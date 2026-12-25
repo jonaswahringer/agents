@@ -15,7 +15,8 @@ Resolve the repository containing this skill by following its installed symlink.
 The tracker is `tools/furnace/furnace.py` in that repository. Run it with Python 3.9+
 and quote every path. Use the state root supplied by the current workflow or user;
 otherwise use `$XDG_STATE_HOME/agents/furnace`, or `~/.local/state/agents/furnace`.
-Records stay outside source repositories and survive skill updates.
+Records stay outside source repositories and survive skill updates. One machine may
+keep the backlog for several; `furnace host` says whether this one uses another's.
 
 Read [operations.md](operations.md) for tracker commands. Use T3 Code's native
 scheduling, usage and continuation features for execution.

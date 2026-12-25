@@ -3,12 +3,13 @@ import argparse
 import json
 import os
 from pathlib import Path
+import sys
 
-from . import report
-from .store import STATUSES, Store, default_state
+from . import checkouts, keeper, report, server
+from .private import default_state
+from .store import EDIT_STATUSES, EDITABLE, STATUSES, Store
 
 DESCRIPTION = "Private idea backlog, task claims, checkpoints, and review reports. Stdlib only."
-EDITABLE = ("title", "repo", "brief", "done_when", "priority", "status")
 
 
 def build_parser():
@@ -20,7 +21,7 @@ def build_parser():
         p.add_argument("title" if action == "add" else "id")
         if action == "edit":
             p.add_argument("--title")
-            p.add_argument("--status", choices=("idea", "ready", "review", "done", "blocked", "dropped"))
+            p.add_argument("--status", choices=EDIT_STATUSES)
         else:
             p.add_argument("--ready", action="store_true")
         p.add_argument("--repo")
@@ -43,13 +44,33 @@ def build_parser():
     p.add_argument("id")
     p.add_argument("--run", required=True)
     p.add_argument("--reviewed", action="store_true")
+    p = sub.add_parser("host", help="use the backlog of another machine over SSH")
+    choice = p.add_subparsers(dest="choice")
+    q = choice.add_parser("set", help="use the backlog on this host")
+    q.add_argument("name", help="SSH name, for example from ~/.ssh/config")
+    q.add_argument("--command", help="where furnace is on the host, if not ~/.local/bin/furnace")
+    choice.add_parser("clear", help="go back to this machine's own backlog")
+    p = sub.add_parser("sync", help="send ideas saved offline")
+    p.add_argument("--discard", metavar="ID", help="delete one unsent idea instead")
+    p = sub.add_parser("import", help="move this machine's own backlog to the host; shows the plan first")
+    p.add_argument("--apply", action="store_true", help="do it, after a backup on both machines")
+    p = sub.add_parser("checkouts", help="on the host: folders where other machines' repositories are looked up")
+    choice = p.add_subparsers(dest="choice")
+    for name in ("add", "remove"):
+        choice.add_parser(name).add_argument("path")
+    sub.add_parser("serve", help="on the host: answer another machine (started through SSH)")
     return parser
 
 
+def say(text):
+    print("furnace: " + text, file=sys.stderr)
+
+
 def run(args, backlog):
-    """Return what the command prints: text, or a value printed as JSON."""
+    """A command on the backlog, wherever it is kept."""
     if args.action == "add":
-        return backlog.add(args.title, args.repo, args.brief, args.done_when, args.priority, args.ready)
+        return backlog.add(args.title, args.repo, brief=args.brief, done_when=args.done_when, priority=args.priority,
+                           ready=args.ready)
     if args.action == "edit":
         return backlog.edit(args.id, {name: getattr(args, name) for name in EDITABLE})
     if args.action == "claim":
@@ -61,14 +82,47 @@ def run(args, backlog):
     if args.action == "list":
         return backlog.items()
     if args.action == "report":
-        return report.render(backlog.snapshot())
+        snapshot = backlog.snapshot()
+        return report.render(snapshot, backlog.source)
     return backlog.show(args.id)
+
+
+def run_host(args):
+    if args.choice == "set":
+        return keeper.set_host(args.state_dir, args.name, args.command, say)
+    return keeper.clear_host(args.state_dir, say) if args.choice == "clear" else keeper.show_host(args.state_dir)
+
+
+def run_for_client(args):
+    """Commands that only make sense while another machine keeps the backlog."""
+    with keeper.open_client(args.state_dir, say) as backlog:
+        if args.action == "import":
+            return backlog.import_own(args.apply)
+        return backlog.discard(args.discard) if args.discard else backlog.sync()
+
+
+def run_on_host(args):
+    """Commands that only make sense where the backlog is kept."""
+    keeper.require_own_backlog(args.state_dir)
+    with Store(args.state_dir) as store:
+        if args.action == "serve":
+            return server.serve(store, sys.stdin.buffer, sys.stdout.buffer)
+        if args.choice == "add":
+            return checkouts.register(store, args.path)
+        return checkouts.unregister(store, args.path) if args.choice == "remove" else checkouts.known(store)
+
+
+SPECIAL = {"host": run_host, "sync": run_for_client, "import": run_for_client, "checkouts": run_on_host, "serve": run_on_host}
 
 
 def main(argv=None):
     os.umask(0o077)
     args = build_parser().parse_args(argv)
-    with Store(args.state_dir) as backlog:
-        result = run(args, backlog)
-    print(result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, indent=2))
+    if args.action in SPECIAL:
+        result = SPECIAL[args.action](args)
+    else:
+        with keeper.open_backlog(args.state_dir, say) as backlog:
+            result = run(args, backlog)
+    if result is not None:
+        print(result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, indent=2))
     return 0
