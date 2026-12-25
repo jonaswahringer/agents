@@ -20,7 +20,7 @@ const (
 	Units = "/units"
 	// Retry: POST a Retried to queue a failed unit again.
 	Retry = "/units/retry"
-	// Sync: POST a Report from a node, get the Work it should be doing.
+	// Sync: POST a Report from a node, get a Plan.
 	Sync = "/nodes/sync"
 	// Done and Ask: POST a Run or an Asked, from the node that has the run.
 	Done = "/units/done"
@@ -100,8 +100,17 @@ type Asked struct {
 	Question string `json:"question"`
 }
 
-// Work is one unit that a node should be running. The answer to a Report has
-// all of them: the node starts what is new, and stops what is not in it.
+// Plan is the answer to a Report.
+type Plan struct {
+	// Work is all that the node should be running. It starts what is new, and
+	// stops what is not in it.
+	Work []Work `json:"work"`
+	// Unfinished are the branches of every unit that can still go on. A node
+	// must not remove what it has of them.
+	Unfinished []string `json:"unfinished"`
+}
+
+// Work is one unit that a node should be running.
 type Work struct {
 	Run
 	// Repo is where to clone the project from, and Branch where to work.

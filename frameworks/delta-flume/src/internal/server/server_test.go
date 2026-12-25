@@ -260,7 +260,11 @@ func TestAUnitFromTriggerToNode(t *testing.T) {
 	}
 	list("/units", "queued")
 	code, answer := node.call("POST", "/nodes/sync", `{"capacity":2,"has":["linux"],"ended":[]}`)
-	work, _ := answer.([]any)
+	plan, _ := answer.(map[string]any)
+	work, _ := plan["work"].([]any)
+	if left, _ := plan["unfinished"].([]any); len(left) != 1 {
+		t.Errorf("the branches that must stay: got %v", plan["unfinished"])
+	}
 	if code != http.StatusOK || len(work) != 1 || !strings.Contains(field(work[0], "task"), "4.17.21") {
 		t.Fatalf("got %d %v", code, answer)
 	}

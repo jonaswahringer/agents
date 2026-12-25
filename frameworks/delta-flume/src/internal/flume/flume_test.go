@@ -93,19 +93,19 @@ func (w *world) step(k unit.Key, do func(u *unit.Unit) error) {
 // sync reports as a node and checks which subjects it should work on.
 func (w *world) sync(node string, report api.Report, want ...string) []api.Work {
 	w.Helper()
-	work, err := w.Sync(w.Context(), node, report)
+	plan, err := w.Sync(w.Context(), node, report)
 	if err != nil {
 		w.Fatal(err)
 	}
 	var got []string
-	for _, one := range work {
+	for _, one := range plan.Work {
 		got = append(got, one.Key.Subject)
 	}
 	slices.Sort(got)
 	if !slices.Equal(got, want) {
 		w.Errorf("%s should work on %v, got %v", node, want, got)
 	}
-	return work
+	return plan.Work
 }
 
 func (w *world) waiting(k unit.Key, want string) {

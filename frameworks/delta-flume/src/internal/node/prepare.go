@@ -95,8 +95,8 @@ func (n *Node) env(a *agent, place place) []string {
 		"TMPDIR=" + place.tmp(),
 		"DELTA_FLUME_AGENT=http://" + n.address,
 		"DELTA_FLUME_PASS=" + a.pass,
-		// The agent cannot read the user's own git settings.
-		"GIT_CONFIG_GLOBAL=" + os.DevNull,
+		// The agent cannot read git's settings on this machine.
+		"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
 	}
 	for _, name := range []string{"HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL"} {
 		if value, ok := os.LookupEnv(name); ok {
@@ -129,7 +129,8 @@ func tools(home, path string) (folders []string) {
 		}
 	}
 	for _, name := range []string{
-		".bun", ".nvm", ".volta", ".local/share/mise", ".local/share/fnm", ".local/share/pnpm", ".local/share/uv",
+		".bun", ".nvm", ".volta", ".local/share/mise", ".local/share/fnm", ".local/share/pnpm",
+		".local/share/uv/python", ".local/share/uv/tools",
 		".pyenv", ".rbenv", ".rustup", ".cargo/bin", "go/bin", "go/pkg/mod/golang.org",
 	} {
 		dir := filepath.Join(home, name)

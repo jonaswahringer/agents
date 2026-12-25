@@ -65,7 +65,7 @@ func runNode(ctx context.Context, c call) error {
 	}
 	defer held.Close()
 	return node.Run(ctx, node.Config{
-		Server: server, Runner: runner, Folder: home.nodeFolder(), Capacity: *capacity, Has: machineHas(*has),
+		Server: server, Runner: runner, Folder: home.nodeFolder(), Private: []string{string(home)}, Capacity: *capacity, Has: machineHas(*has),
 		Log: slog.New(slog.NewTextHandler(c.stderr, nil)), Every: 5 * time.Second,
 	})
 }

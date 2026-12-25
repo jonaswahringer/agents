@@ -48,13 +48,17 @@ type server struct {
 	away  int // how many more calls fail
 }
 
-func (s *server) Sync(_ context.Context, r api.Report) ([]api.Work, error) {
+func (s *server) Sync(_ context.Context, r api.Report) (api.Plan, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.away > 0 {
+		s.away--
+		return api.Plan{}, errors.New("no server answers")
+	}
 	for _, e := range r.Ended {
 		s.end(e.Run, "ended: "+e.Reason)
 	}
-	return slices.Clone(s.work), nil
+	return api.Plan{Work: slices.Clone(s.work)}, nil
 }
 
 func (s *server) Done(_ context.Context, run api.Run) error { return s.said(run, "done") }
@@ -200,13 +204,15 @@ func (w *world) file(path string) string {
 func TestHowRunsEnd(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
-	w.away = 1 // the node tries again
+	w.away = 5 // the node tells it later
 	w.list(w.one("a", 1, `flume done`, ""), w.one("b", 1, `flume ask "MIT or GPL?"; sleep 100`, ""))
 	w.hears("done", "asked: MIT or GPL?")
 	w.list(w.one("c", 1, `echo "problem: no login"; exit 1`, ""), w.one("d", 1, `exit 0`, ""))
 	w.hears("ended: the agent stopped: no login", "ended: the agent stopped without saying that it was finished")
 	w.list(w.one("e", 1, `exit 3`, ""))
 	w.hears("ended: the agent stopped: exit status 3")
+	w.list(w.one("f", 1, `echo "problem: $(head -c 2000000 /dev/zero | tr '\0' x)"`, ""))
+	w.hears("ended: " + short("the agent stopped: "+strings.Repeat("x", 600)))
 }
 
 func TestTheCheckout(t *testing.T) {
@@ -266,7 +272,8 @@ func TestStopping(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	mark := filepath.Join(t.TempDir(), "mark")
-	busy := `trap "" TERM; (while :; do echo x >> '` + mark + `'; sleep 0.05; done) & echo first > '` + mark + `.on'; wait`
+	// With -m, what it starts leaves its group, as with Claude Code.
+	busy := `trap "" TERM; set -m; (while :; do echo x >> '` + mark + `'; sleep 0.05; done) & echo first > '` + mark + `.on'; wait`
 	quiet := func(when string) {
 		t.Helper()
 		size := func() int64 { info, _ := os.Stat(mark); return info.Size() }
@@ -319,14 +326,11 @@ func TestAfterACrash(t *testing.T) {
 		t.Fatal(err)
 	}
 	left := exec.Command("sleep", "100")
-	left.ExtraFiles, left.SysProcAttr = []*os.File{held}, &syscall.SysProcAttr{Setpgid: true}
+	left.Dir, left.ExtraFiles, left.SysProcAttr = folder, []*os.File{held}, &syscall.SysProcAttr{Setsid: true}
 	if err := left.Start(); err != nil {
 		t.Fatal(err)
 	}
 	held.Close()
-	if err := os.WriteFile(p.pid(), fmt.Append(nil, left.Process.Pid), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	w.list(work)
 	w.start()
 	w.hears("done")
@@ -362,7 +366,7 @@ func TestOldPasses(t *testing.T) {
 func TestSweep(t *testing.T) {
 	t.Parallel()
 	runs := t.TempDir()
-	for _, name := range []string{"old", "new", "used"} {
+	for _, name := range []string{"old", "new", "used", "unfinished"} {
 		p := place{filepath.Join(runs, name)}
 		if err := os.MkdirAll(filepath.Join(p.cache(), "mod"), 0o700); err != nil {
 			t.Fatal(err)
@@ -385,7 +389,7 @@ func TestSweep(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer held.Close()
-	if err := sweep(runs, time.Now().Add(-time.Minute)); err != nil {
+	if err := sweep(t.Context(), runs, map[string]bool{filepath.Join(runs, "unfinished"): true}, time.Now().Add(-time.Minute)); err != nil {
 		t.Error(err)
 	}
 	left, _ := os.ReadDir(runs)
@@ -394,7 +398,7 @@ func TestSweep(t *testing.T) {
 		names = append(names, one.Name())
 		os.Chmod(filepath.Join(runs, one.Name(), "cache", "mod"), 0o700) // so the test can clean up
 	}
-	if !slices.Equal(names, []string{"new", "used"}) {
+	if !slices.Equal(names, []string{"new", "unfinished", "used"}) {
 		t.Errorf("left are %v", names)
 	}
 }

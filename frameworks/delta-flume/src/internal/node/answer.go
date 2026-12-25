@@ -4,14 +4,12 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
-	"errors"
 	"net"
 	"net/http"
 	"time"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/access"
 	"github.com/jonaswahringer/delta-flume/src/internal/api"
-	"github.com/jonaswahringer/delta-flume/src/internal/client"
 )
 
 // answer serves the agents' flume commands on loopback. Every request must
@@ -19,14 +17,14 @@ import (
 func (n *Node) answer(listener net.Listener) (stop func()) {
 	mux := http.NewServeMux()
 	mux.Handle("POST "+api.AgentDone, n.from(func(r *http.Request, a *agent) error {
-		return n.tell(r.Context(), func(ctx context.Context) error { return n.Server.Done(ctx, a.Run) })
+		return n.end(r, a, func(ctx context.Context) error { return n.Server.Done(ctx, a.Run) })
 	}))
 	mux.Handle("POST "+api.AgentAsk, n.from(func(r *http.Request, a *agent) error {
 		var in api.Question
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			return err
 		}
-		return n.tell(r.Context(), func(ctx context.Context) error {
+		return n.end(r, a, func(ctx context.Context) error {
 			return n.Server.Ask(ctx, api.Asked{Run: a.Run, Question: in.Question})
 		})
 	}))
@@ -44,8 +42,6 @@ func (n *Node) from(do func(*http.Request, *agent) error) http.Handler {
 			code, body = http.StatusUnauthorized, api.Error{Error: "this run is over"}
 		} else if err := do(r, a); err != nil {
 			code, body = http.StatusConflict, api.Error{Error: err.Error()}
-		} else {
-			a.said.Store(true)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(code)
@@ -62,18 +58,11 @@ func (n *Node) agentWith(pass string) *agent {
 	return nil
 }
 
-// tell brings something an agent said to the server. The server may be away
-// for a moment, such as for an update, and an agent says it only once.
-func (n *Node) tell(ctx context.Context, say func(context.Context) error) error {
-	for wait := time.Second; ; wait *= 2 {
-		err := say(ctx)
-		if refused := (*client.Refused)(nil); err == nil || errors.As(err, &refused) || wait > 16*time.Second {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(wait):
-		}
-	}
+// end takes in how an agent ends its run. The agent must not wait for the
+// server longer than its own request can take.
+func (n *Node) end(r *http.Request, a *agent, last func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 20*time.Second)
+	defer cancel()
+	defer n.wakeUp()
+	return a.says(ctx, last)
 }

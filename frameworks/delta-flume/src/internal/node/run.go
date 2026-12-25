@@ -9,12 +9,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/lock"
+	"github.com/jonaswahringer/delta-flume/src/internal/procs"
 )
 
 // run works on one run until its agent is gone, and says why it ended. The
@@ -26,6 +26,11 @@ func (n *Node) run(ctx context.Context, a *agent) (reason string) {
 		return "it could not start: " + err.Error()
 	}
 	defer held.Close()
+	defer func() {
+		if err := procs.Clear(place.folder); err != nil {
+			n.Log.Warn("cannot stop everything that the agent left", "key", a.Key.String(), "error", err)
+		}
+	}()
 	for try := 1; ; try++ {
 		if err = n.prepare(ctx, a, place); err == nil {
 			break
@@ -42,7 +47,7 @@ func (n *Node) run(ctx context.Context, a *agent) (reason string) {
 	}
 	output, err := n.work(ctx, a, place, held)
 	switch problem := n.Runner.Problem(output); {
-	case a.said.Load():
+	case a.hasSaid():
 		return "the agent said how it ended"
 	case ctx.Err() != nil:
 		return errStopped.Error()
@@ -78,26 +83,21 @@ func (n *Node) work(ctx context.Context, a *agent, place place, held *os.File) (
 	read, write := n.folders(a, place)
 	cmd, err := n.Runner.Command(Job{
 		Folder: place.folder, Repo: place.repo(), Task: a.Task, Update: a.Update,
-		Env: n.env(a, place), Temp: place.tmp(), MayRead: read, MayWrite: write, Address: n.address,
+		Env: n.env(a, place), Temp: place.tmp(), MayRead: read, MayWrite: write, Private: n.Private, Address: n.address,
 	})
 	if err != nil {
 		return nil, err
 	}
 	cmd.Stdout, cmd.Stderr = log, log
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.ExtraFiles = []*os.File{held} // so the lock lasts as long as the agent
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // it has no terminal, even when the node has one
+	cmd.ExtraFiles = []*os.File{held}                    // so the lock lasts as long as the agent
 	if err := cmd.Start(); err != nil {
 		return nil, err
-	}
-	err = os.WriteFile(place.pid(), []byte(strconv.Itoa(cmd.Process.Pid)), 0o600)
-	if err != nil {
-		kill(cmd.Process.Pid)
 	}
 	ended := make(chan error, 1)
 	go func() { ended <- cmd.Wait() }()
 	select {
-	case failed := <-ended:
-		err = errors.Join(err, failed)
+	case err = <-ended:
 	case <-ctx.Done():
 		syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
 		select {
@@ -106,15 +106,12 @@ func (n *Node) work(ctx context.Context, a *agent, place place, held *os.File) (
 		}
 		err = errStopped
 	}
-	kill(cmd.Process.Pid) // whatever the agent has left running
+	syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	output, readErr := io.ReadAll(io.NewSectionReader(log, from, maxOutput))
 	return output, errors.Join(err, readErr)
 }
 
 const maxOutput = 256 << 20
-
-// kill ends every process of an agent's group.
-func kill(group int) { syscall.Kill(-group, syscall.SIGKILL) }
 
 // place is a unit's folder on this machine. It stays from one run to the next,
 // so an agent finds its work again.
@@ -132,18 +129,21 @@ func (n *Node) place(branch string) place {
 }
 
 func (p place) lock() string  { return filepath.Join(p.folder, "lock") }
-func (p place) pid() string   { return filepath.Join(p.folder, "pid") }
 func (p place) log() string   { return filepath.Join(p.folder, "log") }
 func (p place) repo() string  { return filepath.Join(p.folder, "repo") }
 func (p place) tmp() string   { return filepath.Join(p.folder, "tmp") }
 func (p place) cache() string { return filepath.Join(p.folder, "cache") }
 
-// claim takes the folder. An agent that a crashed node has left there is
-// stopped first.
+// claim takes the folder, and ends what is still running there: an agent that
+// a crashed node has left, or something that such an agent has started.
 func (p place) claim(ctx context.Context) (*os.File, error) {
 	for try := 0; ; try++ {
 		held, err := lock.Take(p.lock())
 		if err == nil {
+			if err := procs.Clear(p.folder); err != nil {
+				held.Close()
+				return nil, err
+			}
 			return held, nil
 		}
 		if !errors.Is(err, lock.ErrHeld) {
@@ -152,11 +152,8 @@ func (p place) claim(ctx context.Context) (*os.File, error) {
 		if try == 50 {
 			return nil, errors.New("an earlier agent is still in its folder")
 		}
-		// The lock is held, so the number is still that agent's.
-		if text, err := os.ReadFile(p.pid()); err == nil {
-			if pid, err := strconv.Atoi(string(text)); err == nil && pid > 1 {
-				kill(pid)
-			}
+		if err := procs.Clear(p.folder); err != nil {
+			return nil, err
 		}
 		select {
 		case <-ctx.Done():
@@ -164,41 +161,6 @@ func (p place) claim(ctx context.Context) (*os.File, error) {
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
-}
-
-// keep is how long a folder stays after its last run.
-const keep = 30 * 24 * time.Hour
-
-// sweep removes the folders that no run has used since a time.
-func sweep(runs string, since time.Time) error {
-	all, err := os.ReadDir(runs)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	var failed []error
-	for _, one := range all {
-		p := place{filepath.Join(runs, one.Name())}
-		info, err := os.Stat(p.log())
-		if err != nil || info.ModTime().After(since) {
-			continue
-		}
-		held, err := lock.Take(p.lock())
-		if err != nil {
-			continue // in use
-		}
-		// Go's module cache is read-only, and so cannot be removed as it is.
-		filepath.WalkDir(p.cache(), func(path string, d os.DirEntry, err error) error {
-			if err == nil && d.IsDir() {
-				os.Chmod(path, 0o700)
-			}
-			return nil
-		})
-		failed = append(failed, os.RemoveAll(p.folder), held.Close())
-	}
-	return errors.Join(failed...)
 }
 
 // install puts this program into the node's folder under the name flume, for
@@ -237,18 +199,25 @@ func installForMac(bin string) error {
 	if runtime.GOOS != "darwin" {
 		return nil
 	}
-	if err := os.WriteFile(filepath.Join(bin, "mktemp"), []byte(mktemp), 0o700); err != nil {
+	if err := replace(filepath.Join(bin, "mktemp"), mktemp); err != nil {
 		return err
 	}
 	real, err := exec.Command("xcrun", "--find", "git").Output()
 	if err != nil {
 		return nil // without Apple's tools, git comes from somewhere else
 	}
-	link := filepath.Join(bin, "git")
-	if err := os.Remove(link); err != nil && !errors.Is(err, os.ErrNotExist) {
+	// It is not a link, because git looks for its other programs next to the
+	// path that it was called by.
+	git := fmt.Sprintf("#!/bin/sh\nexec '%s' \"$@\"\n", strings.TrimSpace(string(real)))
+	return replace(filepath.Join(bin, "git"), git)
+}
+
+// replace writes a program. It does not write through a link that is there.
+func replace(path, text string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return os.Symlink(strings.TrimSpace(string(real)), link)
+	return os.WriteFile(path, []byte(text), 0o700)
 }
 
 const mktemp = `#!/bin/sh
