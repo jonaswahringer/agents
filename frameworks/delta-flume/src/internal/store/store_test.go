@@ -23,11 +23,15 @@ func key(subject string) unit.Key {
 	return unit.Key{Vessel: "maintenance", Project: "tiro", Instance: "dependencies", Subject: subject}
 }
 
+// newUnit is a unit as the store returns it once it was added with the detail
+// "a first message".
 func newUnit(subject, message string) unit.Unit {
-	return unit.New(unit.Submission{
+	u := unit.New(unit.Submission{
 		Key: key(subject), Message: message, Priority: unit.High,
 		TriggerName: "scan", TriggeredBy: "server", TriggeredAt: at,
 	}, at)
+	u.Detail = "a first message"
+	return u
 }
 
 func open(t *testing.T, path string) *DB {
@@ -100,23 +104,25 @@ func TestUnitAndLogSurviveARestart(t *testing.T) {
 		if err := step(&want); err != nil {
 			t.Fatal(err)
 		}
+		want.Detail = detail
 		move(t, db, vite.Key, detail, step)
 		if got := units(t, db); !reflect.DeepEqual(got, []unit.Unit{want}) {
 			t.Errorf("after %q:\ngot  %+v\nwant %+v", detail, got, want)
 		}
 	}
 	both("on minj", func(u *unit.Unit) error { return u.Start("minj", 1, at.Add(time.Minute)) })
+	both("PR #7", func(u *unit.Unit) error {
+		return u.HandIn("pull_request", "https://example.com/pull/7", true, at.Add(2*time.Minute))
+	})
+	both("which one?", func(u *unit.Unit) error { return u.Ask(at.Add(3 * time.Minute)) })
+	both("answered", func(u *unit.Unit) error { return u.Answer("the first", at.Add(4*time.Minute)) })
 	both("a newer message", func(u *unit.Unit) error {
 		_, err := u.Receive(unit.Submission{
 			Key: vite.Key, Message: "vite 7.2 has one too", Priority: unit.Critical,
-			TriggerName: "submit", TriggeredBy: "a human", TriggeredAt: at.Add(2 * time.Minute),
-		}, at.Add(2*time.Minute))
+			TriggerName: "submit", TriggeredBy: "a human", TriggeredAt: at.Add(5 * time.Minute),
+		}, at.Add(5*time.Minute))
 		return err
 	})
-	both("PR #7", func(u *unit.Unit) error {
-		return u.HandIn("pull_request", "https://example.com/pull/7", true, at.Add(3*time.Minute))
-	})
-	both("done", func(u *unit.Unit) error { return u.Done(at.Add(4 * time.Minute)) })
 	// A field nobody filled in here would hide that it is not stored.
 	for i, v := 0, reflect.ValueOf(want); i < v.NumField(); i++ {
 		if v.Field(i).IsZero() {
@@ -131,7 +137,7 @@ func TestUnitAndLogSurviveARestart(t *testing.T) {
 	if after := units(t, db); !reflect.DeepEqual(after, []unit.Unit{want}) {
 		t.Errorf("after a restart:\ngot  %+v\nwant %+v", after, want)
 	}
-	steps := []string{"queued: a first message", "running: on minj", "running: a newer message", "running: PR #7", "queued: done"}
+	steps := []string{"queued: a first message", "running: on minj", "running: PR #7", "input_required: which one?", "queued: answered", "queued: a newer message"}
 	if got := lines(t, db, vite.Key, 10); !slices.Equal(got, steps) {
 		t.Errorf("log after a restart:\ngot  %q\nwant %q", got, steps)
 	}
@@ -164,6 +170,7 @@ func TestTextIsNeverRunAsSQL(t *testing.T) {
 		// A key takes no such text, so everything else gets it.
 		u := newUnit("lodash", sql)
 		u.Status, u.RoutedTo, u.TriggerName, u.TriggeredBy = unit.Status(sql), sql, sql, sql
+		u.Branch, u.Note, u.Detail = sql, sql, sql
 		u.Outputs = []unit.Output{{Kind: sql, URL: sql, Decision: unit.Decision(sql)}}
 		move := func(old *unit.Unit) (*unit.Unit, string, error) { return &u, sql, nil }
 		if err := db.Change(t.Context(), u.Key, move); err != nil {
@@ -286,7 +293,7 @@ func TestLogPicksTheNewestLines(t *testing.T) {
 	add(t, db, newUnit("vite", "one"), "vite 1")
 	add(t, db, newUnit("lodash", "one"), "lodash 1")
 	move(t, db, key("vite"), "vite 2", func(u *unit.Unit) error { return u.Fail(at) })
-	move(t, db, key("vite"), "vite 3", func(u *unit.Unit) error { return u.Retry(at) })
+	move(t, db, key("vite"), "vite 3", func(u *unit.Unit) error { return u.Retry("", at) })
 	for _, tc := range []struct {
 		key   unit.Key
 		limit int

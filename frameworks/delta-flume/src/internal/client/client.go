@@ -56,6 +56,25 @@ func (c *Client) Trigger(ctx context.Context, in api.Trigger) (receipt api.Recei
 	return receipt, c.call(ctx, quick, http.MethodPost, api.Triggers, in, &receipt)
 }
 
+// Units are the units that are not finished, or all of them.
+func (c *Client) Units(ctx context.Context, all bool) (units []api.Unit, err error) {
+	path := api.Units
+	if all {
+		path += "?all=1"
+	}
+	return units, c.call(ctx, quick, http.MethodGet, path, nil, &units)
+}
+
+// Retry queues a failed unit again.
+func (c *Client) Retry(ctx context.Context, in api.Retried) error {
+	return c.call(ctx, quick, http.MethodPost, api.Retry, in, nil)
+}
+
+// Sync reports on this node and returns what it should be doing.
+func (c *Client) Sync(ctx context.Context, report api.Report) (work []api.Work, err error) {
+	return work, c.call(ctx, quick, http.MethodPost, api.Sync, report, &work)
+}
+
 // AddProject lets the server work in a project.
 func (c *Client) AddProject(ctx context.Context, p project.Project) error {
 	return c.call(ctx, slow, http.MethodPost, api.Projects, p, nil)

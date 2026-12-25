@@ -1,6 +1,7 @@
 package unit
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -31,7 +32,7 @@ func (u *Unit) Receive(s Submission, now time.Time) (bool, error) {
 	switch u.Status {
 	case Queued, Running: // a unit that already waits keeps its place
 	case Landed, Closed:
-		u.Outputs = nil
+		u.Outputs, u.Branch = nil, ""
 		u.enqueue(now)
 	default:
 		u.enqueue(now)
@@ -45,8 +46,25 @@ func (u *Unit) Start(node string, vesselVersion int, now time.Time) error {
 		return err
 	}
 	u.RoutedTo, u.VesselVersion = node, vesselVersion
+	u.Run++
+	if u.Branch == "" {
+		u.Branch = u.Key.Branch(u.Run)
+	}
 	u.Unread, u.StartedAt = false, now
 	u.set(Running, now)
+	return nil
+}
+
+// ErrOldRun: an agent that no longer has the unit wants to change it.
+var ErrOldRun = errors.New("this unit has moved on, and this agent no longer works on it")
+
+// In returns nil when the unit is in this run. Everything that comes from an
+// agent or its node is checked with it, because a unit can be given to
+// another agent while the first one is still going.
+func (u *Unit) In(run int) error {
+	if u.Status != Running || u.Run != run {
+		return fmt.Errorf("%s: %w", u.Key, ErrOldRun)
+	}
 	return nil
 }
 
@@ -56,6 +74,7 @@ func (u *Unit) Fail(now time.Time) error {
 		return err
 	}
 	if u.Status == Queued {
+		u.Note = ""
 		u.set(Failed, now)
 		return nil
 	}
@@ -95,13 +114,13 @@ func (u *Unit) Ask(now time.Time) error {
 	return nil
 }
 
-// Answer: a human answered, and the same agent goes on.
-func (u *Unit) Answer(now time.Time) error {
+// Answer: a human answered, and the same agent goes on when it is its turn.
+func (u *Unit) Answer(text string, now time.Time) error {
 	if err := u.must("answer", InputRequired); err != nil {
 		return err
 	}
-	u.StartedAt = now
-	u.set(Running, now)
+	u.Note = text
+	u.enqueue(now)
 	return nil
 }
 
@@ -114,11 +133,12 @@ func (u *Unit) Done(now time.Time) error {
 	return nil
 }
 
-// Retry: a human wants the same message tried again.
-func (u *Unit) Retry(now time.Time) error {
+// Retry: a human wants the same message tried again, and may add a note.
+func (u *Unit) Retry(note string, now time.Time) error {
 	if err := u.must("retry", Failed); err != nil {
 		return err
 	}
+	u.Note = note
 	u.enqueue(now)
 	return nil
 }
@@ -165,6 +185,7 @@ func (u *Unit) outcome() Status {
 // endRun ends the agent's run. A message that arrived meanwhile queues the
 // unit again, however the run ended.
 func (u *Unit) endRun(next Status, now time.Time) {
+	u.Note = ""
 	if u.Unread {
 		u.enqueue(now)
 		return
@@ -191,9 +212,12 @@ func (u *Unit) setOutput(i int, o Output) {
 	u.Outputs[i] = o
 }
 
+// ErrStatus: a unit in this status cannot take the step.
+var ErrStatus = errors.New("not possible in this status")
+
 func (u *Unit) must(do string, from ...Status) error {
 	if !slices.Contains(from, u.Status) {
-		return fmt.Errorf("%s: cannot %s a unit that is %s", u.Key, do, u.Status)
+		return fmt.Errorf("%s: %w: cannot %s a unit that is %s", u.Key, ErrStatus, do, u.Status)
 	}
 	return nil
 }

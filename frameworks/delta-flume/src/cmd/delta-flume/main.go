@@ -38,6 +38,8 @@ type call struct {
 // commands are in the order the help shows them.
 var commands = []command{
 	{"delta", "trigger", "hand in one piece of work", trigger},
+	{"flume", "queue", "show the work and what it waits for", queue},
+	{"flume", "retry", "try failed work again", retry},
 	{whole, "serve", "run the server", serve},
 	{whole, "connect", "let this machine use a server", connect},
 	{whole, "project add", "let the server work in a project", projectAdd},

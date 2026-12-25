@@ -68,3 +68,34 @@ func (k *Key) UnmarshalText(text []byte) error {
 	*k = parsed
 	return nil
 }
+
+// Branch is where an agent works on the unit, for example
+// vessel/maintenance/dependencies/lodash-3. The number is the run the work
+// began in: once it is merged or turned down, new work gets a new branch.
+func (k Key) Branch(run int) string {
+	parts := strings.Split(k.Subject, "/")
+	for i, part := range parts {
+		parts[i] = refPart(part)
+	}
+	return fmt.Sprintf("vessel/%s/%s/%s-%d", refPart(k.Vessel), refPart(k.Instance), strings.Join(parts, "/"), run)
+}
+
+// refPart makes one part of a key safe in the name of a branch. Git allows no
+// part that starts with a dot or ends in .lock, no two dots in a row, and few
+// special characters.
+func refPart(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r < 0x80 && (r == '.' || r == '_' || r == '-' || r == '+' || r >= '0' && r <= '9' || r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z') {
+			return r
+		}
+		return '-'
+	}, s)
+	s = strings.ReplaceAll(s, "..", ".-")
+	if strings.HasPrefix(s, ".") {
+		s = "-" + s[1:]
+	}
+	if strings.HasSuffix(s, ".") || strings.HasSuffix(s, ".lock") {
+		s += "-"
+	}
+	return s
+}

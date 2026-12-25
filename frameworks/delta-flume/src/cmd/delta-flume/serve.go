@@ -12,15 +12,20 @@ import (
 	"time"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/access"
+	"github.com/jonaswahringer/delta-flume/src/internal/flume"
 	"github.com/jonaswahringer/delta-flume/src/internal/project"
 	"github.com/jonaswahringer/delta-flume/src/internal/server"
 	"github.com/jonaswahringer/delta-flume/src/internal/store"
+	"github.com/jonaswahringer/delta-flume/src/internal/unit"
+	"github.com/jonaswahringer/delta-flume/vessels"
 )
 
 const serveUsage = `delta-flume serve runs the server until you stop it.
 
   --listen  an address in your private network (default 127.0.0.1:7420, which
             only this machine can reach)
+  --raise-every  how long work waits in the queue for each step up in
+            priority, such as 168h (default 336h, two weeks; 0 is never)
 
 Its files are in ~/.delta-flume/server, or in $DELTA_FLUME_HOME/server. A
 start connects this machine to it, if it has no connection.json yet. If you
@@ -30,6 +35,7 @@ lost all tokens, move that file away and start again.
 func serve(ctx context.Context, c call) (err error) {
 	flags := c.flags(serveUsage)
 	address := flags.String("listen", "127.0.0.1:7420", "")
+	raise := flags.Duration("raise-every", unit.RaiseEvery, "")
 	if done, err := c.parse(flags); done {
 		return err
 	}
@@ -59,8 +65,27 @@ func serve(ctx context.Context, c call) (err error) {
 		return err
 	}
 	log.Info("serving", "address", at)
-	api := &server.Server{Store: db, Projects: project.New(home.clones(), db), Log: log, Now: time.Now}
+	projects := project.New(home.clones(), db)
+	api := &server.Server{Store: db, Projects: projects, Log: log, Now: time.Now, Flume: flume.New(flume.Config{
+		Store: db, Projects: projects, Types: vessels.Files, Log: log, Now: time.Now, RaiseEvery: *raise,
+	})}
+	go refresh(ctx, projects, log)
 	return server.Serve(ctx, listener, api.Handler())
+}
+
+// refresh keeps fetching the projects, so that a change to a vessel instance
+// counts soon after it is merged.
+func refresh(ctx context.Context, projects *project.Projects, log *slog.Logger) {
+	for {
+		if err := projects.Refresh(ctx); err != nil && ctx.Err() == nil {
+			log.Warn("cannot fetch every project", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(2 * time.Minute):
+		}
+	}
 }
 
 // connectSelf connects the server's own machine, unless it uses another
