@@ -33,6 +33,7 @@ type Job struct {
 	// Private are folders that the agent must not read, except for what is in
 	// MayRead and MayWrite.
 	Private []string
-	// Address is where flume answers the agent, such as 127.0.0.1:50000.
-	Address string
+	// Reach are the addresses on this machine that the agent has to reach,
+	// such as 127.0.0.1:50000.
+	Reach []string
 }

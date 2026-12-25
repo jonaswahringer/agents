@@ -82,10 +82,10 @@ func (r Runner) Command(job node.Job) (*exec.Cmd, error) {
 var tools = []string{"Bash", "Read", "Edit", "Write", "Glob", "Grep", "Task", "TodoWrite"}
 
 // registries are where packages come from. They are the only places outside
-// this machine that a command of the agent can reach.
+// this machine that a command of the agent can reach. Go's is missing, because
+// the node passes that one on.
 var registries = []string{
 	"registry.npmjs.org", "registry.yarnpkg.com",
-	"proxy.golang.org", "sum.golang.org",
 	"pypi.org", "files.pythonhosted.org",
 	"index.crates.io", "static.crates.io",
 	"rubygems.org", "index.rubygems.org",
@@ -110,7 +110,7 @@ func settingsFor(job node.Job) any {
 			"failIfUnavailable":        true,
 			"allowUnsandboxedCommands": false,
 			"autoAllowBashIfSandboxed": true,
-			"network":                  object{"allowedDomains": append([]string{job.Address}, registries...)},
+			"network":                  object{"allowedDomains": slices.Concat(job.Reach, registries)},
 			"filesystem": object{
 				"denyRead":   private(job.Private),
 				"allowRead":  slices.Concat([]string{job.Repo}, job.MayRead, job.MayWrite, certificates()),
