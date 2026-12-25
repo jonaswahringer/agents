@@ -90,6 +90,11 @@ func (c *Client) HandIn(ctx context.Context, o api.HandedIn) error {
 	return c.call(ctx, quick, http.MethodPost, api.Output, o, nil)
 }
 
+// Vessels are all vessel types that are in use, with their instances.
+func (c *Client) Vessels(ctx context.Context) (all []api.Vessel, err error) {
+	return all, c.call(ctx, quick, http.MethodGet, api.Vessels, nil, &all)
+}
+
 // AddProject lets the server work in a project.
 func (c *Client) AddProject(ctx context.Context, p project.Project) error {
 	return c.call(ctx, slow, http.MethodPost, api.Projects, p, nil)

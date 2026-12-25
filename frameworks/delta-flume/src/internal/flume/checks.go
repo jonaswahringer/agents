@@ -11,30 +11,35 @@ import (
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
 )
 
-// Service knows how an output is doing where it is, such as a pull request on
-// GitHub.
+// Service carries out what a human decides about the outputs of one kind.
 type Service interface {
+	// Accept puts an output into use, such as by merging it, and refuses when
+	// it is no longer the version that the human saw. TurnDown closes it.
+	Accept(ctx context.Context, o unit.Output) error
+	TurnDown(ctx context.Context, o unit.Output) error
+}
+
+// Watched is a Service that knows how an output is doing where it is, such as a
+// pull request on GitHub.
+type Watched interface {
+	Service
 	Status(ctx context.Context, url string) (output.Status, error)
 	// Explain says all it can about what is wrong with a broken output, for
 	// its agent. It takes many requests, so it is asked only when needed.
 	Explain(ctx context.Context, url string) (string, error)
-	// Accept puts an output into use, such as by merging it, and refuses when
-	// it is no longer the version that the human saw. TurnDown closes it.
-	Accept(ctx context.Context, url, version string) error
-	TurnDown(ctx context.Context, url string) error
 	// Belongs says whether an output is one of a project's, by the address
 	// that the project is cloned from.
 	Belongs(ctx context.Context, origin, url string) (bool, error)
 }
 
-// Missing takes the place of a Service that this machine does not have. A human
+// Missing takes the place of a Watched service that this machine does not have. A human
 // hears of the outputs after a while, and that nobody could check them.
 type Missing struct{ Why error }
 
 func (m Missing) Status(context.Context, string) (s output.Status, err error) { return s, m.Why }
 func (m Missing) Explain(context.Context, string) (string, error)             { return "", m.Why }
-func (m Missing) Accept(context.Context, string, string) error                { return m.Why }
-func (m Missing) TurnDown(context.Context, string) error                      { return m.Why }
+func (m Missing) Accept(context.Context, unit.Output) error                   { return m.Why }
+func (m Missing) TurnDown(context.Context, unit.Output) error                 { return m.Why }
 func (m Missing) Belongs(context.Context, string, string) (bool, error)       { return true, nil }
 
 // checks is what is known about the outputs that wait, by address.
@@ -108,8 +113,8 @@ func (f *Flume) check(ctx context.Context) error {
 
 func (f *Flume) checkOne(ctx context.Context, u unit.Unit, o unit.Output) error {
 	inReview := u.Status == unit.InReview
-	service := f.Services[o.Kind]
-	if service == nil {
+	service, ok := f.Services[o.Kind].(Watched)
+	if !ok {
 		if !inReview || o.Ready {
 			return nil
 		}
@@ -159,19 +164,19 @@ func (f *Flume) checkOne(ctx context.Context, u unit.Unit, o unit.Output) error 
 	case s.State == output.Pending && waited >= patience && !o.Ready:
 		return f.present(ctx, u, o, s.Version, "Its checks have been running for more than two hours.", false)
 	case s.State == output.Broken && waited >= settle:
-		return f.broken(ctx, u, o, s, known)
+		return f.broken(ctx, u, o, s, known, service)
 	}
 	return nil
 }
 
 // broken gives an output back to its agent, or to a human when the agent has
 // had its chances.
-func (f *Flume) broken(ctx context.Context, u unit.Unit, o unit.Output, s output.Status, known *check) error {
+func (f *Flume) broken(ctx context.Context, u unit.Unit, o unit.Output, s output.Status, known *check, service Watched) error {
 	last := u.Returned >= unit.MaxReturns
 	if last && o.Ready && known.problem == s.Problem {
 		return nil // the human knows
 	}
-	problem, err := f.Services[o.Kind].Explain(ctx, o.URL)
+	problem, err := service.Explain(ctx, o.URL)
 	if err != nil {
 		f.Log.Warn("cannot say everything about a broken output", "url", o.URL, "error", err)
 		problem = s.Problem

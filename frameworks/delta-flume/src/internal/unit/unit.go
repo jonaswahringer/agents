@@ -17,6 +17,9 @@ type Submission struct {
 	TriggerName string    `json:"trigger_name"`
 	TriggeredBy string    `json:"triggered_by"`
 	TriggeredAt time.Time `json:"triggered_at"`
+	// Stands: a human has let exactly this work through, so it stays part
+	// of the unit until that is over. An agent can fail before it has read it.
+	Stands bool `json:"stands,omitempty"`
 }
 
 // Status is where a unit is in its lifecycle.
@@ -116,8 +119,12 @@ type Terms struct {
 // Output is one thing a unit produced, such as a pull request or a report.
 type Output struct {
 	// Kind is a name such as "pull_request". The unit treats every kind alike.
-	Kind     string   `json:"kind"`
-	URL      string   `json:"url"`
+	Kind string `json:"kind"`
+	// URL is where the output is, and tells the outputs of a unit apart. A
+	// route is nowhere yet, so its URL is only a name.
+	URL string `json:"url"`
+	// Route is for an output that is one.
+	Route    Route    `json:"route,omitzero"`
 	Decision Decision `json:"decision"`
 	// Ready is true once a human can decide on it: its checks are through, or
 	// its agent could not get them through. Then Problem says what is wrong.
@@ -127,6 +134,13 @@ type Output struct {
 	Unchecked bool `json:"unchecked,omitempty"`
 	// Version is exactly what the human would accept, such as a commit.
 	Version string `json:"version,omitempty"`
+}
+
+// Route is a proposal to hand in work for another vessel.
+type Route struct {
+	Key      Key      `json:"key"`
+	Message  string   `json:"message"`
+	Priority Priority `json:"priority"`
 }
 
 // Decision is what a human made of an output.

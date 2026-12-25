@@ -1,5 +1,5 @@
-// The page works without this. It says when an open page is old, and makes a
-// second tap on a button do nothing.
+// The page works without this. It says when an open page is old, keeps what is
+// typed, and makes a second tap on a button do nothing.
 
 const main = document.querySelector("main");
 const loaded = Date.now();
@@ -14,7 +14,24 @@ const look = async () => {
 document.addEventListener("visibilitychange", look);
 setInterval(look, 30_000);
 
-document.addEventListener("submit", () => {
+// What is typed into one form stays when another one is sent, or the page loads
+// again. The browser forgets it with the tab.
+let sent;
+const boxes = [...document.querySelectorAll("textarea")];
+const place = ({ form }) => [form.getAttribute("action"), form.elements.key?.value, form.elements.run?.value].join(" ");
+for (const box of boxes) {
+  const typed = sessionStorage.getItem(place(box));
+  if (!typed) continue;
+  sessionStorage.removeItem(place(box));
+  box.value = typed;
+  box.closest("details")?.setAttribute("open", "");
+}
+window.addEventListener("pagehide", () => {
+  for (const box of boxes) if (box.form !== sent && box.value) sessionStorage.setItem(place(box), box.value);
+});
+
+document.addEventListener("submit", (event) => {
+  sent = event.target;
   // Later, because a disabled button is not sent along.
   setTimeout(() => document.querySelectorAll("button").forEach((button) => (button.disabled = true)));
 });

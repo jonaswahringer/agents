@@ -56,9 +56,11 @@ func (f *Flume) Accept(ctx context.Context, seen Seen, by string) error {
 		return err
 	}
 	if s := f.Services[o.Kind]; s != nil {
-		if err := s.Accept(ctx, o.URL, o.Version); err != nil {
+		if err := s.Accept(ctx, o); err != nil {
 			return err
 		}
+	}
+	if s, ok := f.Services[o.Kind].(Watched); ok {
 		// The service may only have put it in line.
 		if now, err := s.Status(ctx, o.URL); err != nil {
 			return err
@@ -78,7 +80,7 @@ func (f *Flume) TurnDown(ctx context.Context, seen Seen, by string) error {
 		return err
 	}
 	if s := f.Services[o.Kind]; s != nil {
-		if err := s.TurnDown(ctx, o.URL); err != nil {
+		if err := s.TurnDown(ctx, o); err != nil {
 			return err
 		}
 	}
@@ -99,7 +101,7 @@ func (f *Flume) Drop(ctx context.Context, seen Seen, by string) error {
 	}
 	for _, o := range u.With(unit.Waiting) {
 		if s := f.Services[o.Kind]; s != nil {
-			if err := s.TurnDown(ctx, o.URL); err != nil {
+			if err := s.TurnDown(ctx, o); err != nil {
 				return err
 			}
 		}
