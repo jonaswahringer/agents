@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/jonaswahringer/delta-flume/src/internal/relay"
 	"github.com/jonaswahringer/delta-flume/src/internal/repo"
 )
 
@@ -97,6 +98,9 @@ func (n *Node) env(a *agent, place place) []string {
 		"DELTA_FLUME_PASS=" + a.pass,
 		// The agent cannot read git's settings on this machine.
 		"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
+		// These two cannot download anything by themselves. See relay.
+		"GOPROXY=http://" + n.packages + relay.Go,
+		"PIP_INDEX_URL=http://" + n.packages + relay.PyPI + "simple/", "PIP_TRUSTED_HOST=" + loopback,
 	}
 	for _, name := range []string{"HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL"} {
 		if value, ok := os.LookupEnv(name); ok {
@@ -106,8 +110,10 @@ func (n *Node) env(a *agent, place place) []string {
 	// Package managers keep their files in the home folder, which the agent
 	// cannot use. Units do not share these, so none can spoil another's.
 	for name, folder := range map[string]string{
-		"XDG_CACHE_HOME": "xdg", "XDG_CONFIG_HOME": "config", "npm_config_cache": "npm", "BUN_INSTALL_CACHE_DIR": "bun",
-		"GOCACHE": "go-build", "GOMODCACHE": "go-mod", "PIP_CACHE_DIR": "pip", "UV_CACHE_DIR": "uv",
+		"XDG_CACHE_HOME": "xdg", "XDG_CONFIG_HOME": "config",
+		"npm_config_cache": "npm", "npm_config_store_dir": "pnpm", "YARN_CACHE_FOLDER": "yarn", "BUN_INSTALL_CACHE_DIR": "bun",
+		"GOCACHE": "go-build", "GOPATH": "go", "PIP_CACHE_DIR": "pip", "UV_CACHE_DIR": "uv",
+		"CARGO_HOME": "cargo", "GEM_HOME": "gem", "BUNDLE_USER_HOME": "bundle",
 	} {
 		env = append(env, name+"="+filepath.Join(place.cache(), folder))
 	}

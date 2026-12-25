@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -44,10 +45,12 @@ type Config struct {
 // Node runs agents.
 type Node struct {
 	Config
-	address string // where flume answers the agents
-	bin     string // the folder that has the program under the name flume
-	author  []string
-	clones  clones
+	// address is where flume answers the agents, and packages the same place
+	// for package managers.
+	address, packages string
+	bin               string // the folder that has the program under the name flume
+	author            []string
+	clones            clones
 	// wake makes the node report early.
 	wake chan struct{}
 
@@ -128,6 +131,10 @@ func (a *agent) isOver() bool {
 	}
 }
 
+// loopback is another way to write 127.0.0.1. Package managers never use a
+// proxy for that one, and the sandbox lets nothing out except through its own.
+const loopback = "127.1"
+
 // Run runs a node until ctx ends, and then stops its agents. The server still
 // has their units as running, so the next start goes on with them.
 func Run(ctx context.Context, c Config) error {
@@ -135,7 +142,8 @@ func Run(ctx context.Context, c Config) error {
 	if err != nil {
 		return err
 	}
-	n := &Node{Config: c, address: listener.Addr().String(), clones: newClones(c.Folder), wake: make(chan struct{}, 1)}
+	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
+	n := &Node{Config: c, address: "127.0.0.1:" + port, packages: loopback + ":" + port, clones: newClones(c.Folder), wake: make(chan struct{}, 1)}
 	stopAnswering := n.answer(listener)
 	defer stopAnswering()
 	if n.bin, err = install(c.Folder); err != nil {

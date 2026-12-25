@@ -10,12 +10,18 @@ import (
 
 	"github.com/jonaswahringer/delta-flume/src/internal/access"
 	"github.com/jonaswahringer/delta-flume/src/internal/api"
+	"github.com/jonaswahringer/delta-flume/src/internal/relay"
 )
 
 // answer serves the agents' flume commands on loopback. Every request must
 // carry the pass of a run that is going on, and can only be about that run.
+// It also passes package downloads on, which need no pass.
 func (n *Node) answer(listener net.Listener) (stop func()) {
 	mux := http.NewServeMux()
+	packages := relay.New()
+	for _, path := range packages.Paths() {
+		mux.Handle("GET "+path, packages)
+	}
 	mux.Handle("POST "+api.AgentDone, n.from(func(r *http.Request, a *agent) error {
 		return n.end(r, a, func(ctx context.Context) error { return n.Server.Done(ctx, a.Run) })
 	}))

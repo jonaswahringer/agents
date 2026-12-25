@@ -18,7 +18,7 @@ func job(t *testing.T) node.Job {
 	folder := t.TempDir()
 	return node.Job{
 		Folder: folder, Repo: folder + "/repo", Temp: folder + "/tmp", Task: "the task", Update: "the update",
-		Env: []string{"HOME=x"}, MayWrite: []string{folder + "/tmp"}, MayRead: []string{"/tools"}, Private: []string{folder}, Address: "127.0.0.1:50000",
+		Env: []string{"HOME=x"}, MayWrite: []string{folder + "/tmp"}, MayRead: []string{"/tools"}, Private: []string{folder}, Reach: []string{"127.0.0.1:50000"},
 	}
 }
 
@@ -102,7 +102,7 @@ func TestTheWall(t *testing.T) {
 	if !slices.Equal(s.Filesystem.AllowWrite, j.MayWrite) || slices.Contains(s.Filesystem.AllowRead, j.Folder) {
 		t.Errorf("open: %+v", s.Filesystem)
 	}
-	if s.Network.AllowedDomains[0] != j.Address || slices.Contains(s.Network.AllowedDomains, "github.com") {
+	if s.Network.AllowedDomains[0] != j.Reach[0] || slices.Contains(s.Network.AllowedDomains, "github.com") {
 		t.Errorf("reachable: %v", s.Network.AllowedDomains)
 	}
 }
