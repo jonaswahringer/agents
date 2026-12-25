@@ -25,7 +25,9 @@ type checks map[string]*check
 
 type check struct {
 	version string
-	// since is when this version was first seen, and next when to look again.
+	run     int
+	// since is when this version was first seen in this run of its unit, and
+	// next when to look again.
 	since, next time.Time
 	// away is since when the service has not answered.
 	away time.Time
@@ -34,8 +36,9 @@ type check struct {
 }
 
 const (
-	// settle is how long a new version is left alone, because its checks do
-	// not all start at once.
+	// settle is how long a version is left alone after its agent is done with
+	// it. Its checks do not all start at once, and for a moment the service can
+	// still show the version before.
 	settle = 2 * time.Minute
 	// patience is how long its checks may run, or the service may be away.
 	patience = 2 * time.Hour
@@ -115,8 +118,8 @@ func (f *Flume) checkOne(ctx context.Context, u unit.Unit, o unit.Output) error 
 		return err
 	}
 	known.away = time.Time{}
-	if known.version != s.Version {
-		known.version, known.since, known.problem = s.Version, now, ""
+	if known.version != s.Version || known.run != u.Run {
+		known.version, known.run, known.since, known.problem = s.Version, u.Run, now, ""
 	}
 	waited := now.Sub(known.since)
 
@@ -136,7 +139,7 @@ func (f *Flume) checkOne(ctx context.Context, u unit.Unit, o unit.Output) error 
 		return f.present(ctx, u, o, s.Version, "")
 	case s.State == output.Pending && waited >= patience && !o.Ready:
 		return f.present(ctx, u, o, s.Version, "Its checks have been running for more than two hours.")
-	case s.State == output.Broken:
+	case s.State == output.Broken && waited >= settle:
 		return f.broken(ctx, u, o, s, known)
 	}
 	return nil

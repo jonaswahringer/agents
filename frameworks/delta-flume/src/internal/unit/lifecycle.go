@@ -117,7 +117,7 @@ func (u *Unit) Answer(text string, now time.Time) error {
 	if err := u.must("answer", InputRequired); err != nil {
 		return err
 	}
-	u.Note = text
+	u.Note, u.Returned = text, 0
 	u.enqueue(now)
 	return nil
 }
@@ -140,6 +140,7 @@ func (u *Unit) Retry(note string, now time.Time) error {
 		note = "\n\n" + note
 	}
 	u.Note += note
+	u.Returned = 0
 	u.enqueue(now)
 	return nil
 }

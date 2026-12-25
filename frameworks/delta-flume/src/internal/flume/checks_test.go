@@ -146,12 +146,16 @@ func TestABrokenPullRequest(t *testing.T) {
 	w, s, is := reviewed(t)
 	s.is.State, s.is.Problem = output.Broken, "lint failed"
 	for run := 2; run <= 3; run++ {
+		is(unit.InReview, false)
+		w.now = w.now.Add(settle)
 		is(unit.Queued, false)
 		if work := w.turn(run); !strings.Contains(work.Update, "all about: lint failed") {
 			t.Errorf("the agent is not told: %s", work.Update)
 		}
 	}
 	// It had its chances, so a human decides.
+	is(unit.InReview, false)
+	w.now = w.now.Add(settle)
 	if u := is(unit.InReview, true); u.Outputs[0].Problem != "all about: lint failed" {
 		t.Errorf("got %+v", u.Outputs[0])
 	}

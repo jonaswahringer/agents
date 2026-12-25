@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -46,7 +47,7 @@ func Pack(ctx context.Context, checkout string) ([]byte, error) {
 	}
 	defer os.RemoveAll(folder)
 	file := filepath.Join(folder, "bundle")
-	if _, err := Git(ctx, checkout, 2*Quick, "bundle", "create", "--quiet", file, strings.TrimSpace(branch), "^"+DefaultBranch); err != nil {
+	if _, err := Git(ctx, checkout, 2*Quick, "bundle", "create", "--quiet", "--version=2", file, strings.TrimSpace(branch), "^"+DefaultBranch); err != nil {
 		return nil, err
 	}
 	info, err := os.Stat(file)
@@ -70,8 +71,9 @@ func (c *Clone) Hand(ctx context.Context, pack []byte, branch string, guarded []
 	defer c.busy.Unlock()
 	var (
 		mine   = "refs/flume/taken/" + branch
-		pushed = "refs/flume/pushed/" + branch
 		theirs = "refs/remotes/origin/" + branch
+		// sent has every commit that was pushed from here.
+		sent = "refs/flume/sent/" + branch + "/"
 		// kept is the newest commit there that did not come from here.
 		kept = "refs/flume/kept/" + branch
 	)
@@ -88,7 +90,9 @@ func (c *Clone) Hand(ctx context.Context, pack []byte, branch string, guarded []
 		return ErrNothingNew
 	}
 	if len(guarded) > 0 {
-		changed, err := c.git(ctx, append([]string{"diff", "--name-only", "--no-renames", DefaultBranch + "..." + mine, "--"}, guarded...)...)
+		// The two are compared as they are now. What the branch started from
+		// says nothing, because the agent can start from any old commit.
+		changed, err := c.git(ctx, append([]string{"diff", "--name-only", "--no-renames", DefaultBranch, mine, "--"}, guarded...)...)
 		if err != nil {
 			return err
 		}
@@ -97,11 +101,12 @@ func (c *Clone) Hand(ctx context.Context, pack []byte, branch string, guarded []
 			return fmt.Errorf("%w: %s", ErrGuarded, first)
 		}
 	}
-	// A branch that is not there yet, or not pushed from here, has no commit.
-	there, _ := c.commit(ctx, theirs)
-	if last, _ := c.commit(ctx, pushed); there != "" && there != last {
-		if _, err := c.git(ctx, "update-ref", kept, there); err != nil {
-			return err
+	there, _ := c.commit(ctx, theirs) // none when the branch is not there yet
+	if there != "" {
+		if ours, _ := c.commit(ctx, sent+there); ours == "" {
+			if _, err := c.git(ctx, "update-ref", kept, there); err != nil {
+				return err
+			}
 		}
 	}
 	if others, _ := c.commit(ctx, kept); others != "" {
@@ -109,18 +114,29 @@ func (c *Clone) Hand(ctx context.Context, pack []byte, branch string, guarded []
 			return fmt.Errorf("%w, and its commit %s is missing in yours; run: git fetch origin && git merge origin/%s", ErrOthers, others[:10], branch)
 		}
 	}
+	// It is noted first, so a push that is cut off is not taken for someone
+	// else's afterwards.
+	if _, err := c.git(ctx, "update-ref", sent+commit, commit); err != nil {
+		return err
+	}
 	if there != commit {
 		if _, err := c.git(ctx, "push", "--quiet", "--no-verify", "--force-with-lease="+branch+":"+there,
 			"origin", mine+":refs/heads/"+branch); err != nil {
 			return err
 		}
 	}
-	_, err = c.git(ctx, "update-ref", pushed, commit)
-	return err
+	return nil
 }
+
+// packStart is how a pack begins. Git takes a file that begins in another way
+// for a link to a repository, and would follow it.
+const packStart = "# v2 git bundle\n"
 
 // take fetches the branch from its pack.
 func (c *Clone) take(ctx context.Context, pack []byte, branch, into string) error {
+	if !bytes.HasPrefix(pack, []byte(packStart)) {
+		return errors.New("that is not what flume pr packs")
+	}
 	file, err := os.CreateTemp(c.Folder, "taken-*")
 	if err != nil {
 		return err
@@ -131,8 +147,13 @@ func (c *Clone) take(ctx context.Context, pack []byte, branch, into string) erro
 		return err
 	}
 	// It checks every object, because they come from the agent.
-	if _, err := c.git(ctx, "-c", "fetch.fsckObjects=true", "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
+	if _, err := Git(ctx, c.Folder, Quick, "-c", "fetch.fsckObjects=true", "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
 		file.Name(), "+refs/heads/"+branch+":"+into); err != nil {
+		// Nothing else writes to the clone now, so what is half done is this.
+		half, _ := filepath.Glob(filepath.Join(c.Folder, "objects", "pack", "tmp_*"))
+		for _, name := range half {
+			os.Remove(name)
+		}
 		return fmt.Errorf("take your commits; are they on the branch %s? %w", branch, err)
 	}
 	return nil

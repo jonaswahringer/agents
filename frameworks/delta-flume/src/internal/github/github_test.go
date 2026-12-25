@@ -91,6 +91,7 @@ func TestStatus(t *testing.T) {
 		problem                       string
 	}{
 		"green":                {"OPEN", "MERGEABLE", good + "," + skip, "", output.Good, ""},
+		"one never ended":      {"OPEN", "MERGEABLE", `{"status":"COMPLETED","conclusion":"STALE"}`, "", output.Pending, ""},
 		"no checks":            {"OPEN", "MERGEABLE", "", "", output.Good, ""},
 		"one runs":             {"OPEN", "MERGEABLE", good + "," + runs, "", output.Pending, ""},
 		"an old one runs":      {"OPEN", "MERGEABLE", queued, "", output.Pending, ""},
