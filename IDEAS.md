@@ -7,8 +7,8 @@
 
 ## Reports and interaction
 
-- Docchat: talk to an agent about a generated document through a reachable agent
-  endpoint, building on report block edits.
+- Docchat from the phone or another computer: a login in front of the agent, for
+  example in comms.
 
 ## Skills to explore
 
