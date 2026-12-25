@@ -140,8 +140,51 @@ func TestPausedAndRescheduled(t *testing.T) {
 	if u := w.after(time.Hour); u != nil {
 		t.Errorf("a new schedule starts with %+v", u)
 	}
+	// The schedule is gone for a while, and comes back as it was.
+	saturdays := w.all[0].Schedule
+	w.all[0].Schedule = vessel.Schedule{}
+	w.after(time.Hour)
+	w.all[0].Schedule = saturdays
+	if u := w.after(14 * day); u != nil {
+		t.Errorf("a schedule that came back starts with %+v", u)
+	}
 	if u := w.after(5 * day); u == nil {
-		t.Error("it has no round on Saturday")
+		t.Fatal("it has no round on Saturday")
+	}
+	w.change(func(u *unit.Unit) error {
+		return errors.Join(u.Start("mac", unit.Terms{VesselVersion: 1, Allowance: 60}, w.now), u.Done(w.now))
+	})
+	// It moves to later on the day of a round.
+	w.now = time.Date(2027, 1, 23, 6, 0, 0, 0, time.UTC)
+	w.after(0)
+	w.change(func(u *unit.Unit) error {
+		return errors.Join(u.Start("mac", unit.Terms{VesselVersion: 1, Allowance: 60}, w.now), u.Done(w.now))
+	})
+	w.reschedule(0, "every saturday at 18:00")
+	w.after(time.Hour)
+	if u := w.after(12 * time.Hour); u.Status != unit.Queued {
+		t.Errorf("the later round of the day is lost: %+v", u)
+	}
+}
+
+func TestAFileThatIsGone(t *testing.T) {
+	w := newWorld(t, "every day at 05:00", "every day at 05:00")
+	w.after(0)
+	both := w.all
+	w.all = both[:1]
+	w.after(time.Minute)
+	w.all = both
+	w.after(day)
+	if u, err := w.db.Unit(t.Context(), both[1].Key(Subject)); err != nil || u != nil {
+		t.Errorf("a file that came back starts at once: %+v, %v", u, err)
+	}
+	// One that cannot be read for a while is not gone.
+	w.all, w.broken = both[:1], errors.New("a mistake in the file")
+	w.after(time.Minute)
+	w.all, w.broken = both, nil
+	w.after(day)
+	if u, err := w.db.Unit(t.Context(), both[1].Key(Subject)); err != nil || u == nil {
+		t.Errorf("a file that was broken has no round: %v", err)
 	}
 }
 

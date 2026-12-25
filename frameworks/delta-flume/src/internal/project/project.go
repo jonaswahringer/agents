@@ -235,6 +235,23 @@ func (c *clone) instance(ctx context.Context, key unit.Key) (i vessel.Instance, 
 	return i, nil
 }
 
+// Refresh fetches every project once.
+func (p *Projects) Refresh(ctx context.Context) error {
+	all, err := p.store.Projects(ctx)
+	failed := make([]error, len(all))
+	var fetches sync.WaitGroup
+	for i, one := range all {
+		fetches.Go(func() {
+			c := p.clone(one)
+			c.refreshing.Lock()
+			defer c.refreshing.Unlock()
+			failed[i] = c.Refresh(ctx)
+		})
+	}
+	fetches.Wait()
+	return errors.Join(append(failed, err)...)
+}
+
 // KeepFresh fetches every project again and again until ctx ends, so that
 // what was merged since counts. A slow project does not hold up the others.
 // It tells failed about every fetch that did not work.

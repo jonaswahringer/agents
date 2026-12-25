@@ -287,8 +287,10 @@ func TestKeepFresh(t *testing.T) {
 	projects.clone(Project{"gone", origin}).Folder = "/dev/null/x"
 	failed := make(chan error, 1000)
 	ctx, stop := context.WithCancel(t.Context())
+	var kept sync.WaitGroup
+	kept.Go(func() { projects.KeepFresh(ctx, 10*time.Millisecond, func(err error) { failed <- err }) })
+	defer kept.Wait()
 	defer stop()
-	go projects.KeepFresh(ctx, 10*time.Millisecond, func(err error) { failed <- err })
 
 	k := key("tiro", "dependencies")
 	change := func(text string, want func(vessel.Instance, error) bool) {
