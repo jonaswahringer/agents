@@ -1,0 +1,209 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// world is a server's machine and a repository with one vessel instance.
+type world struct {
+	t                     *testing.T
+	home, origin, address string
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	dir := t.TempDir()
+	script := `
+set -e
+git init -q -b main origin && cd origin
+mkdir -p .delta-flume/vessels/maintenance && echo x > .delta-flume/vessels/maintenance/dependencies.md
+git add . && git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -qm x`
+	cmd := exec.Command("sh", "-c", script)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	return &world{t, filepath.Join(dir, "home"), filepath.Join(dir, "origin"), freeAddress(t)}
+}
+
+func freeAddress(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().String()
+}
+
+// start runs the server until stop is called, and waits until it is ready.
+func (w *world) start() (stop func()) {
+	w.t.Helper()
+	w.t.Setenv("DELTA_FLUME_HOME", w.home)
+	ctx, cancel := context.WithCancel(w.t.Context())
+	done := make(chan error, 1)
+	lines, log := io.Pipe()
+	go func() {
+		err := run(ctx, whole, []string{"serve", "--listen", w.address}, nil, io.Discard, log)
+		log.Close()
+		done <- err
+	}()
+	serving := make(chan bool, 1)
+	go func() {
+		for line := bufio.NewScanner(lines); line.Scan(); {
+			if strings.Contains(line.Text(), "msg=serving") {
+				serving <- true
+			}
+		}
+	}()
+	select {
+	case <-serving:
+	case err := <-done:
+		w.t.Fatalf("the server ended: %v", err)
+	case <-time.After(10 * time.Second):
+		w.t.Fatal("the server does not start")
+	}
+	return func() {
+		w.t.Helper()
+		cancel()
+		if err := <-done; err != nil {
+			w.t.Errorf("the server stopped with %v", err)
+		}
+	}
+}
+
+// on runs a command line on the machine that has this home. The line's first
+// word is the name the program is called by.
+func (w *world) on(home, stdin, line string, args ...string) (string, error) {
+	w.t.Helper()
+	w.t.Setenv("DELTA_FLUME_HOME", home)
+	words := append(strings.Fields(line), args...)
+	var out bytes.Buffer
+	err := run(w.t.Context(), words[0], words[1:], strings.NewReader(stdin), &out, io.Discard)
+	return out.String(), err
+}
+
+func (w *world) must(home, stdin, line string, args ...string) string {
+	w.t.Helper()
+	out, err := w.on(home, stdin, line, args...)
+	if err != nil {
+		w.t.Fatalf("%s: %v", line, err)
+	}
+	return out
+}
+
+func (w *world) fails(home, says, stdin, line string, args ...string) {
+	w.t.Helper()
+	if out, err := w.on(home, stdin, line, args...); err == nil || !strings.Contains(err.Error(), says) {
+		w.t.Errorf("%s: printed %q and returned %v, want %q", line, out, err, says)
+	}
+}
+
+const lodash = "trigger --key maintenance/tiro/dependencies/lodash --priority low --trigger-name manual --message"
+
+func TestFromFirstStartToATriggerFromAnotherMachine(t *testing.T) {
+	w := newWorld(t)
+	server, laptop := w.home, filepath.Join(t.TempDir(), "laptop")
+	w.fails(server, "not connected", "", "delta "+lodash, "one")
+
+	stop := w.start()
+	w.fails(server, "already running", "", "delta-flume serve --listen "+w.address)
+	if info, err := os.Stat(filepath.Join(server, "connection.json")); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("only the owner may read the token: %v, %v", info, err)
+	}
+	w.fails(server, "no projects yet", "", "delta "+lodash, "one")
+	w.must(server, "", "delta-flume project add --name tiro --repo", w.origin)
+	if got := w.must(server, "", "dfl project list"); got != "tiro  "+w.origin+"\n" {
+		t.Errorf("projects: %q", got)
+	}
+	if got := w.must(server, "", "delta "+lodash, "one"); got != "queued maintenance/tiro/dependencies/lodash\n" {
+		t.Errorf("first trigger: %q", got)
+	}
+
+	// The laptop connects with a token of its own.
+	w.fails(laptop, "needs a token", "wrong\n", "dfl connect --server http://"+w.address)
+	w.fails(laptop, "no token", "", "dfl connect --server http://"+w.address)
+	w.fails(laptop, "not connected", "", "dfl token list")
+	secret := w.must(server, "", "dfl token create --name laptop --kind device")
+	if got := w.must(laptop, secret, "dfl connect --server http://"+w.address); !strings.Contains(got, "as laptop (device)") {
+		t.Errorf("connect: %q", got)
+	}
+	if got := w.must(laptop, "", "dfl "+lodash, "two"); got != "updated maintenance/tiro/dependencies/lodash\n" {
+		t.Errorf("a trigger from the laptop: %q", got)
+	}
+	stop()
+	w.fails(laptop, "no server answers", "", "dfl "+lodash, "two")
+
+	// The server's own connection follows it to a new address.
+	w.address = freeAddress(t)
+	defer w.start()()
+	if got := w.must(server, "", "delta "+lodash, "two"); got != "dropped maintenance/tiro/dependencies/lodash\n" {
+		t.Errorf("after a restart: %q", got)
+	}
+
+	// A script needs no home, and can only hand in work.
+	script := w.must(server, "", "dfl token create --name scan --kind script")
+	t.Setenv("DELTA_FLUME_SERVER", "http://"+w.address)
+	w.fails(laptop, "set both", "", "delta "+lodash, "two")
+	t.Setenv("DELTA_FLUME_TOKEN", strings.TrimSpace(script))
+	w.must(laptop, "", "delta "+lodash, "three")
+	w.fails(laptop, "not allowed", "", "dfl token list")
+	os.Unsetenv("DELTA_FLUME_SERVER")
+	os.Unsetenv("DELTA_FLUME_TOKEN")
+
+	w.must(server, "", "dfl token remove --name laptop")
+	if got := w.must(server, "", "dfl token list"); strings.Contains(got, "laptop") || !strings.Contains(got, "scan") {
+		t.Errorf("tokens: %q", got)
+	}
+}
+
+func TestServeKeepsAConnectionToAnotherServer(t *testing.T) {
+	w := newWorld(t)
+	t.Setenv("DELTA_FLUME_HOME", w.home)
+	other := connection{"http://100.64.0.9:7420", "dfl_device_x"}
+	if err := home(w.home).writeConnection(other); err != nil {
+		t.Fatal(err)
+	}
+	w.fails(w.home, "is connected to http://100.64.0.9:7420", "", "dfl serve --listen "+w.address)
+	if got, err := home(w.home).readConnection(); err != nil || got != other {
+		t.Errorf("the connection is now %v, %v", got, err)
+	}
+}
+
+func TestWrongUsage(t *testing.T) {
+	t.Setenv("DELTA_FLUME_HOME", t.TempDir())
+	for _, tc := range []struct{ line, says string }{
+		{"delta-flume", "delta-flume serve"},
+		{"delta-flume land", `no command "land"`},
+		{"dfl project", `no command "project"`},
+		{"flume trigger", `that command is "delta trigger"`},
+		{"delta token list", `that command is "delta-flume token list"`},
+		{"delta trigger", "--key, --message, --priority, --trigger-name missing"},
+		{"delta trigger lodash", `"lodash" has no flag in front of it`},
+		{"delta trigger --key lodash", "want <vessel>/<project>/<instance>/<subject>"},
+		{"delta trigger --priority urgent", "want low, normal, high or critical"},
+		{"dfl token create --name x", "--kind missing"},
+		{"dfl token create --name x --kind admin", "want device, script or node"},
+	} {
+		words := strings.Fields(tc.line)
+		var stderr bytes.Buffer
+		if err := run(t.Context(), words[0], words[1:], nil, io.Discard, &stderr); !errors.Is(err, errUsage) || !strings.Contains(stderr.String(), tc.says) {
+			t.Errorf("%s: got %v and %q, want %q", tc.line, err, stderr.String(), tc.says)
+		}
+	}
+	var out bytes.Buffer
+	if err := run(t.Context(), "delta", []string{"help"}, nil, &out, io.Discard); err != nil || !strings.Contains(out.String(), "delta trigger") || strings.Contains(out.String(), "serve") {
+		t.Errorf("delta help: %v, %q", err, out.String())
+	}
+}

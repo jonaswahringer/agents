@@ -7,57 +7,123 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
+	"io"
 	"net/http"
+	"net/url"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/jonaswahringer/delta-flume/src/internal/access"
 	"github.com/jonaswahringer/delta-flume/src/internal/api"
+	"github.com/jonaswahringer/delta-flume/src/internal/project"
 )
 
-// Client calls the server that listens on a socket.
+// Client calls one server with one token.
 type Client struct {
-	socket string
-	http   *http.Client
+	server, secret string
+	http           *http.Client
 }
 
-// New returns a client for the server on the socket.
-func New(socket string) *Client {
-	dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return new(net.Dialer).DialContext(ctx, "unix", socket)
+// New returns a client for the server at an address such as
+// http://127.0.0.1:7420.
+func New(server, secret string) (*Client, error) {
+	u, err := url.Parse(server)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.User != nil {
+		return nil, fmt.Errorf("server %q: want an address such as http://127.0.0.1:7420", server)
 	}
-	return &Client{socket: socket, http: &http.Client{
-		Timeout:   time.Minute, // the server may have to fetch the project first
-		Transport: &http.Transport{DialContext: dial},
-	}}
+	return &Client{server: u.Scheme + "://" + u.Host, secret: secret, http: &http.Client{
+		// A token must not follow a redirect to somewhere else.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}, nil
 }
 
-// Submit hands in one unit.
-func (c *Client) Submit(ctx context.Context, in api.Submission) (receipt api.Receipt, err error) {
-	body, err := json.Marshal(in)
-	if err != nil {
-		return receipt, err
+const (
+	// quick is how long most requests may take. The server may have to fetch
+	// a project first.
+	quick = time.Minute
+	// slow is for adding a project, which the server clones.
+	slow = 15 * time.Minute
+)
+
+// Trigger hands in one piece of work.
+func (c *Client) Trigger(ctx context.Context, in api.Trigger) (receipt api.Receipt, err error) {
+	return receipt, c.call(ctx, quick, http.MethodPost, api.Triggers, in, &receipt)
+}
+
+// AddProject lets the server work in a project.
+func (c *Client) AddProject(ctx context.Context, p project.Project) error {
+	return c.call(ctx, slow, http.MethodPost, api.Projects, p, nil)
+}
+
+// Projects are the projects the server works in.
+func (c *Client) Projects(ctx context.Context) (all []project.Project, err error) {
+	return all, c.call(ctx, quick, http.MethodGet, api.Projects, nil, &all)
+}
+
+// AddToken makes a token and returns its secret.
+func (c *Client) AddToken(ctx context.Context, name string, kind access.Kind) (string, error) {
+	var made api.Secret
+	err := c.call(ctx, quick, http.MethodPost, api.Tokens, api.NewToken{Name: name, Kind: kind}, &made)
+	return made.Secret, err
+}
+
+// Tokens are all tokens, without their secrets.
+func (c *Client) Tokens(ctx context.Context) (all []access.Token, err error) {
+	return all, c.call(ctx, quick, http.MethodGet, api.Tokens, nil, &all)
+}
+
+// RemoveToken makes a token stop working.
+func (c *Client) RemoveToken(ctx context.Context, name string) error {
+	return c.call(ctx, quick, http.MethodDelete, api.Tokens+"/"+url.PathEscape(name), nil, nil)
+}
+
+// Me is the token this client uses.
+func (c *Client) Me(ctx context.Context) (token access.Token, err error) {
+	return token, c.call(ctx, quick, http.MethodGet, api.Me, nil, &token)
+}
+
+// call makes one request. in is sent as JSON unless it is nil, and the answer
+// is read into out unless that is nil.
+func (c *Client) call(ctx context.Context, limit time.Duration, method, path string, in, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	var body io.Reader
+	if in != nil {
+		text, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(text)
 	}
-	// The host is not used: every request goes to the socket.
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://flume"+api.Units, bytes.NewReader(body))
+	request, err := http.NewRequestWithContext(ctx, method, c.server+path, body)
 	if err != nil {
-		return receipt, err
+		return err
 	}
-	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer "+c.secret)
+	if in != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
 	answer, err := c.http.Do(request)
-	if errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ECONNREFUSED) {
-		return receipt, fmt.Errorf("no flume server on %s; start one with: flume serve", c.socket)
+	if errors.Is(err, syscall.ECONNREFUSED) {
+		return fmt.Errorf("no server answers on %s; start one with: delta-flume serve", c.server)
 	}
 	if err != nil {
-		return receipt, err
+		return err
 	}
 	defer answer.Body.Close()
 	if answer.StatusCode != http.StatusOK {
 		var refused api.Error
 		if err := json.NewDecoder(answer.Body).Decode(&refused); err != nil || refused.Error == "" {
-			return receipt, fmt.Errorf("the server answered %s", answer.Status)
+			return fmt.Errorf("%s answered %s", c.server, answer.Status)
 		}
-		return receipt, errors.New(refused.Error)
+		return errors.New(refused.Error)
 	}
-	return receipt, json.NewDecoder(answer.Body).Decode(&receipt)
+	if out == nil {
+		return nil
+	}
+	if err := json.NewDecoder(answer.Body).Decode(out); err != nil {
+		return fmt.Errorf("read the answer of %s: %w", c.server, err)
+	}
+	return nil
 }

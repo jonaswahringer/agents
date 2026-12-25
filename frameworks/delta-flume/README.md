@@ -90,18 +90,43 @@ A project runs one or more **instances** of a vessel type. Each covers one part 
 
 To set up a vessel in a project, follow [new-instance.md](new-instance.md).
 
-## The flume program
+## The program
 
-`flume` will run the fixed parts of a vessel: queue the units, start their agents, watch them, and tell a human when it is their turn. **So far it only takes units in and queues them; no agents start yet.** The code is in [src/](src/).
+One program runs the fixed parts, under three names: **`delta`** routes the work, **`flume`** does it, and **`delta-flume`** manages the whole. `dfl` is short for each of them. **So far it only takes work in and queues it; no agents start yet.** The code is in [src/](src/).
 
-A trigger hands in a unit with one command, or by sending JSON with `key`, `message`, `priority` and `trigger_name` to the server's API (`POST /units` on the socket `~/.flume/flume.sock`):
+On the machine that is always on:
 
 ```
-flume submit --key maintenance/tiro/dependencies/lodash \
+cd src && go build -o ~/.local/bin/delta-flume ./cmd/delta-flume
+for name in delta flume dfl; do ln -sf delta-flume ~/.local/bin/$name; done
+
+delta-flume serve --listen 100.64.0.1:7420
+delta-flume project add --name tiro --repo git@github.com:me/tiro.git
+```
+
+The server listens on one address in your private network, such as Tailscale, and refuses an address the internet could reach. Without `--listen`, only its own machine reaches it.
+
+Every other machine and script gets a **token** of its own, which you can take away without touching the others:
+
+| Kind | For | May |
+|---|---|---|
+| `device` | your own computers | do everything |
+| `script` | a scan or a CI job | only hand in work |
+| `node` | a machine that runs agents | nothing yet |
+
+```
+delta-flume token create --name macbook --kind device    # on a connected machine
+delta-flume connect --server http://100.64.0.1:7420      # on the new one; asks for the token
+```
+
+A trigger hands in work with one command:
+
+```
+delta trigger --key maintenance/tiro/dependencies/lodash \
   --message "lodash 4.17.20 → 4.17.21" --priority low --trigger-name weekly-scan
 ```
 
-The answer is `queued`, `updated` (a new message for a known key) or `dropped` (nothing new). A project or instance that doesn't exist is refused. A newly merged one is found at once, but a deleted one is only noticed after the next fetch. For `flume serve` to know a project, name a clone of it in `~/.flume/config.json`: `{"projects": {"tiro": "/path/to/tiro"}}`.
+The answer is `queued`, `updated` (a new message for a known key) or `dropped` (nothing new). A project or instance that doesn't exist is refused. A newly merged one is found at once, but a deleted one is only noticed after the next fetch. A script without a home folder sets `DELTA_FLUME_SERVER` and `DELTA_FLUME_TOKEN`, or sends the same four fields as JSON to `POST /triggers`.
 
 These are all the statuses a unit can have, and everything that changes one:
 

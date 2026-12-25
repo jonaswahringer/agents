@@ -8,11 +8,14 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jonaswahringer/delta-flume/src/internal/access"
 	"github.com/jonaswahringer/delta-flume/src/internal/project"
 	"github.com/jonaswahringer/delta-flume/src/internal/store"
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
@@ -33,38 +36,80 @@ func (projects) Find(_ context.Context, key unit.Key) error {
 	return fmt.Errorf("%w project %q", project.ErrUnknown, key.Project)
 }
 
-func newServer(t *testing.T) (*store.DB, http.Handler) {
+func (projects) Add(_ context.Context, p project.Project) error {
+	if p.Name == "tiro" {
+		return project.ErrTaken
+	}
+	return nil
+}
+
+func (projects) List(context.Context) ([]project.Project, error) {
+	return []project.Project{{Name: "tiro", Repo: "x"}}, nil
+}
+
+// caller is someone who calls the server with a token of one kind.
+type caller struct {
+	t      *testing.T
+	h      http.Handler
+	secret string
+}
+
+// newServer returns a server's store, and a caller of every kind. Each one's
+// token has the name of its kind.
+func newServer(t *testing.T) (*store.DB, map[access.Kind]caller) {
 	t.Helper()
-	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "flume.db"))
+	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "delta-flume.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	s := &Server{Store: db, Projects: projects{}, Sender: "me", Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return now }}
-	return db, s.Handler()
+	s := &Server{Store: db, Projects: projects{}, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return now }}
+	callers := map[access.Kind]caller{"": {t, s.Handler(), ""}}
+	for _, kind := range []access.Kind{access.Device, access.Script, access.Node} {
+		token, secret, err := access.New(string(kind), kind, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.AddToken(t.Context(), token); err != nil {
+			t.Fatal(err)
+		}
+		callers[kind] = caller{t, s.Handler(), secret}
+	}
+	return db, callers
 }
 
-func post(t *testing.T, h http.Handler, body string) (code int, answer map[string]string) {
-	t.Helper()
+// call makes one request and returns the answer's code and its JSON.
+func (c caller) call(method, path, body string) (code int, answer any) {
+	c.t.Helper()
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/units", strings.NewReader(body)))
+	r := httptest.NewRequestWithContext(c.t.Context(), method, path, strings.NewReader(body))
+	if c.secret != "" {
+		r.Header.Set("Authorization", "Bearer "+c.secret)
+	}
+	c.h.ServeHTTP(w, r)
 	if err := json.Unmarshal(w.Body.Bytes(), &answer); err != nil {
-		t.Fatalf("%s: the answer %q is not JSON: %v", body, w.Body, err)
+		c.t.Fatalf("%s %s: the answer %q is not JSON: %v", method, path, w.Body, err)
 	}
 	return w.Code, answer
+}
+
+func field(answer any, name string) string {
+	object, _ := answer.(map[string]any)
+	text, _ := object[name].(string)
+	return text
 }
 
 func body(message string) string {
 	return fmt.Sprintf(`{"key":"maintenance/tiro/dependencies/lodash","message":%q,"priority":"low","trigger_name":"weekly-scan"}`, message)
 }
 
-func TestSubmit(t *testing.T) {
-	db, h := newServer(t)
+func TestTrigger(t *testing.T) {
+	db, callers := newServer(t)
 	for _, step := range []struct{ message, result string }{
 		{"4.17.20", "queued"}, {"4.17.20", "dropped"}, {"4.17.21", "updated"},
 	} {
-		code, answer := post(t, h, body(step.message))
-		if code != http.StatusOK || answer["result"] != step.result || answer["status"] != "queued" {
+		code, answer := callers[access.Script].call("POST", "/triggers", body(step.message))
+		if code != http.StatusOK || field(answer, "result") != step.result || field(answer, "status") != "queued" {
 			t.Errorf("%s: got %d %v, want %s", step.message, code, answer, step.result)
 		}
 	}
@@ -75,7 +120,7 @@ func TestSubmit(t *testing.T) {
 	}
 	want := unit.Submission{
 		Key:     unit.Key{Vessel: "maintenance", Project: "tiro", Instance: "dependencies", Subject: "lodash"},
-		Message: "4.17.21", Priority: unit.Low, TriggerName: "weekly-scan", TriggeredBy: "me", TriggeredAt: now,
+		Message: "4.17.21", Priority: unit.Low, TriggerName: "weekly-scan", TriggeredBy: "script", TriggeredAt: now,
 	}
 	if units[0].Submission != want {
 		t.Errorf("stored %+v, want %+v", units[0].Submission, want)
@@ -86,7 +131,7 @@ func TestSubmit(t *testing.T) {
 	}
 }
 
-func TestSubmitRefuses(t *testing.T) {
+func TestTriggerRefuses(t *testing.T) {
 	good := body("4.17.21")
 	for name, tc := range map[string]struct {
 		body string
@@ -104,13 +149,103 @@ func TestSubmitRefuses(t *testing.T) {
 		"unknown project":   {strings.Replace(good, "tiro", "tyro", 1), 404, `unknown project "tyro"`},
 		"a failed check":    {strings.Replace(good, "tiro", "offline", 1), 500, "cannot reach origin"},
 	} {
-		db, h := newServer(t)
-		code, answer := post(t, h, tc.body)
-		if code != tc.code || !strings.Contains(answer["error"], tc.says) {
+		db, callers := newServer(t)
+		code, answer := callers[access.Device].call("POST", "/triggers", tc.body)
+		if code != tc.code || !strings.Contains(field(answer, "error"), tc.says) {
 			t.Errorf("%s: got %d %v, want %d and %q", name, code, answer, tc.code, tc.says)
 		}
 		if units, err := db.Units(t.Context()); err != nil || len(units) != 0 {
 			t.Errorf("%s: refused and still stored: %v, %v", name, units, err)
 		}
+	}
+}
+
+// TestWhoMayDoWhat tries every path with every kind of token. A path that is
+// missing here is a mistake: see the last check.
+func TestWhoMayDoWhat(t *testing.T) {
+	const device, script, node = access.Device, access.Script, access.Node
+	paths := []struct {
+		method, path, body string
+		allowed            []access.Kind
+	}{
+		{"GET", "/me", "", []access.Kind{device, script, node}},
+		{"POST", "/triggers", body("x"), []access.Kind{device, script}},
+		{"GET", "/projects", "", []access.Kind{device}},
+		{"POST", "/projects", `{"name":"new","repo":"x"}`, []access.Kind{device}},
+		{"GET", "/tokens", "", []access.Kind{device}},
+		{"POST", "/tokens", `{"name":"new","kind":"node"}`, []access.Kind{device}},
+		{"DELETE", "/tokens/script", "", []access.Kind{device}},
+	}
+	for _, p := range paths {
+		for kind := range map[access.Kind]bool{"": true, device: true, script: true, node: true} {
+			want := http.StatusForbidden
+			switch {
+			case kind == "":
+				want = http.StatusUnauthorized
+			case slices.Contains(p.allowed, kind):
+				want = http.StatusOK
+			}
+			_, callers := newServer(t)
+			if code, answer := callers[kind].call(p.method, p.path, p.body); code != want {
+				t.Errorf("%s %s as %q: got %d %v, want %d", p.method, p.path, kind, code, answer, want)
+			}
+		}
+	}
+	source, err := os.ReadFile("server.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(source), "s.only("); n != len(paths) {
+		t.Errorf("the server has %d paths, and this test tries %d", n, len(paths))
+	}
+}
+
+func TestTokens(t *testing.T) {
+	db, callers := newServer(t)
+	device := callers[access.Device]
+
+	code, answer := device.call("POST", "/tokens", `{"name":"macbook","kind":"device"}`)
+	macbook := caller{t, device.h, field(answer, "secret")}
+	if code != http.StatusOK || macbook.secret == "" {
+		t.Fatalf("got %d %v", code, answer)
+	}
+	if _, me := macbook.call("GET", "/me", ""); field(me, "name") != "macbook" || field(me, "kind") != "device" {
+		t.Errorf("the new token is %v", me)
+	}
+	if _, all := device.call("GET", "/tokens", ""); strings.Contains(fmt.Sprint(all), access.Hash(macbook.secret)) || len(all.([]any)) != 4 {
+		t.Errorf("the list is %v, want 4 tokens and no hashes", all)
+	}
+	for body, want := range map[string]int{
+		`{"name":"macbook","kind":"script"}`: http.StatusConflict,
+		`{"name":"Mac Book","kind":"node"}`:  http.StatusBadRequest,
+		`{"name":"x","kind":"admin"}`:        http.StatusBadRequest,
+		`{"name":"x"}`:                       http.StatusBadRequest,
+	} {
+		if code, answer := device.call("POST", "/tokens", body); code != want {
+			t.Errorf("%s: got %d %v, want %d", body, code, answer, want)
+		}
+	}
+
+	// A removed token stops at once, and the last device cannot be removed.
+	for _, step := range []struct {
+		name string
+		want int
+	}{{"device", 200}, {"device", 404}, {"macbook", 409}} {
+		if code, answer := macbook.call("DELETE", "/tokens/"+step.name, ""); code != step.want {
+			t.Errorf("remove %s: got %d %v, want %d", step.name, code, answer, step.want)
+		}
+	}
+	if code, _ := device.call("GET", "/me", ""); code != http.StatusUnauthorized {
+		t.Errorf("a removed token still works: %d", code)
+	}
+	if _, err := db.Token(t.Context(), access.Hash(macbook.secret)); err != nil {
+		t.Errorf("the refused removal removed it: %v", err)
+	}
+}
+
+func TestAddProjectTwice(t *testing.T) {
+	_, callers := newServer(t)
+	if code, answer := callers[access.Device].call("POST", "/projects", `{"name":"tiro","repo":"y"}`); code != http.StatusConflict {
+		t.Errorf("got %d %v", code, answer)
 	}
 }

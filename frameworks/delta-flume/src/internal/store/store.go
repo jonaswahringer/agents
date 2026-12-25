@@ -1,5 +1,5 @@
-// Package store keeps every unit, and the log of what happened to it, in one
-// SQLite file. Only the server opens the file.
+// Package store keeps what the server knows in one SQLite file: every unit
+// with the log of what happened to it, the projects and the tokens. Only the server opens the file.
 package store
 
 import (
@@ -51,6 +51,18 @@ CREATE TABLE log (
   detail  TEXT NOT NULL
 ) STRICT;
 CREATE INDEX log_by_unit ON log (unit_id);
+`, `
+CREATE TABLE projects (
+  name TEXT PRIMARY KEY,
+  repo TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE tokens (
+  name       TEXT PRIMARY KEY,
+  kind       TEXT NOT NULL,
+  hash       TEXT NOT NULL UNIQUE, -- of the secret, which is not stored
+  created_at INTEGER NOT NULL
+) STRICT;
 `}
 
 // Entry is one line of the log: a step a unit took.
@@ -147,7 +159,7 @@ func upgrade(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	if version < 0 || version > len(schema) {
-		return fmt.Errorf("the file has version %d, and this flume knows versions 0 to %d", version, len(schema))
+		return fmt.Errorf("the file has version %d, and this program knows versions 0 to %d", version, len(schema))
 	}
 	for _, step := range schema[version:] {
 		if _, err := tx.ExecContext(ctx, step); err != nil {

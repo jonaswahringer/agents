@@ -1,0 +1,145 @@
+// Command delta-flume runs agent work: delta routes it, and flume does it.
+//
+// It is one program with three names. Called as delta or flume it runs only
+// the commands of that half, and as delta-flume or dfl it runs all of them.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+)
+
+// command is one thing the program can do.
+type command struct {
+	// of is the name the command belongs to: delta, flume or delta-flume.
+	of string
+	// name is one or two words, such as "project add".
+	name  string
+	about string
+	run   func(ctx context.Context, c call) error
+}
+
+// call is one use of a command.
+type call struct {
+	command
+	args           []string
+	stdin          io.Reader
+	stdout, stderr io.Writer
+}
+
+// commands are in the order the help shows them.
+var commands = []command{
+	{"delta", "trigger", "hand in one piece of work", trigger},
+	{whole, "serve", "run the server", serve},
+	{whole, "connect", "let this machine use a server", connect},
+	{whole, "project add", "let the server work in a project", projectAdd},
+	{whole, "project list", "show the projects", projectList},
+	{whole, "token create", "make a token for another machine or a script", tokenCreate},
+	{whole, "token list", "show the tokens", tokenList},
+	{whole, "token remove", "make a token stop working", tokenRemove},
+}
+
+const (
+	whole = "delta-flume"
+	alias = "dfl"
+)
+
+// errUsage is an error whose explanation has been printed already.
+var errUsage = errors.New("wrong usage")
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	name := filepath.Base(os.Args[0])
+	err := run(ctx, name, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
+	stop()
+	switch {
+	case errors.Is(err, errUsage):
+		os.Exit(2)
+	case err != nil:
+		fmt.Fprintf(os.Stderr, "%s: %v\n", name, err)
+		os.Exit(1)
+	}
+}
+
+// run finds the command and runs it. as is the name the program was called by.
+func run(ctx context.Context, as string, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	half := as == "delta" || as == "flume"
+	if len(args) == 0 {
+		fmt.Fprint(stderr, help(as, half))
+		return errUsage
+	}
+	if args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+		fmt.Fprint(stdout, help(as, half))
+		return nil
+	}
+	for _, c := range commands {
+		words := strings.Fields(c.name)
+		if len(args) < len(words) || strings.Join(args[:len(words)], " ") != c.name {
+			continue
+		}
+		if half && c.of != as {
+			fmt.Fprintf(stderr, "%s: that command is %q\n", as, c.of+" "+c.name)
+			return errUsage
+		}
+		return c.run(ctx, call{c, args[len(words):], stdin, stdout, stderr})
+	}
+	fmt.Fprintf(stderr, "%s: there is no command %q\n\n%s", as, strings.Join(args[:min(2, len(args))], " "), help(as, half))
+	return errUsage
+}
+
+// help lists the commands that the program has under a name.
+func help(as string, half bool) string {
+	var text strings.Builder
+	text.WriteString("delta routes the work, flume does it.\n\n")
+	for _, c := range commands {
+		if !half || c.of == as {
+			fmt.Fprintf(&text, "  %-26s %s\n", c.of+" "+c.name, c.about)
+		}
+	}
+	fmt.Fprintf(&text, "\nAdd -h to a command to see its flags. %s is short for each of the names.\n", alias)
+	return text.String()
+}
+
+// flags starts a command's flags. usage is what -h and a mistake print.
+func (c call) flags(usage string) *flag.FlagSet {
+	flags := flag.NewFlagSet(c.of+" "+c.name, flag.ContinueOnError)
+	flags.SetOutput(c.stderr)
+	flags.Usage = func() { fmt.Fprint(c.stderr, usage) }
+	return flags
+}
+
+// parse reads a command's flags. It takes no other arguments, so that every
+// value has a name. When done is true, the command has nothing left to do.
+func (c call) parse(flags *flag.FlagSet, required ...string) (done bool, err error) {
+	switch err := flags.Parse(c.args); {
+	case errors.Is(err, flag.ErrHelp):
+		return true, nil
+	case err != nil:
+		return true, errUsage
+	case flags.NArg() > 0:
+		fmt.Fprintf(c.stderr, "%s: %q has no flag in front of it\n", flags.Name(), flags.Arg(0))
+		return true, errUsage
+	}
+	given := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	var missing []string
+	for _, name := range required {
+		if !given[name] {
+			missing = append(missing, "--"+name)
+		}
+	}
+	if len(missing) > 0 {
+		fmt.Fprintf(c.stderr, "%s: %s missing\n\n", flags.Name(), strings.Join(missing, ", "))
+		flags.Usage()
+		return true, errUsage
+	}
+	return false, nil
+}

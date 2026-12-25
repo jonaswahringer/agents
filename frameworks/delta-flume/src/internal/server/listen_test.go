@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -40,5 +41,27 @@ func TestServeFinishesWhatItHas(t *testing.T) {
 	}
 	if err := <-served; err != nil {
 		t.Error(err)
+	}
+}
+
+func TestListenStaysPrivate(t *testing.T) {
+	for _, address := range []string{"0.0.0.0:0", "[::]:0", ":0", "8.8.8.8:0", "100.128.0.1:0", "localhost:0", "example.com:0", "127.0.0.1"} {
+		if l, err := Listen(address); err == nil {
+			l.Close()
+			t.Errorf("it listens on %s", address)
+		}
+	}
+	l, err := Listen("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Close()
+	// This machine does not have these addresses, so they fail later on.
+	for _, address := range []string{"100.64.3.2:0", "10.255.255.1:0", "[fd7a:115c:a1e0::9]:0"} {
+		if l, err := Listen(address); err == nil {
+			l.Close()
+		} else if strings.Contains(err.Error(), "private network") {
+			t.Errorf("%s: %v", address, err)
+		}
 	}
 }
