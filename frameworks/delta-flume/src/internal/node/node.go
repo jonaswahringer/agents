@@ -8,16 +8,17 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/api"
+	"github.com/jonaswahringer/delta-flume/src/internal/client"
 )
 
 // Server is what the node needs of the server. See client.Client.
 type Server interface {
-	Sync(ctx context.Context, report api.Report) ([]api.Work, error)
+	Sync(ctx context.Context, report api.Report) (api.Plan, error)
 	Done(ctx context.Context, run api.Run) error
 	Ask(ctx context.Context, asked api.Asked) error
 }
@@ -28,6 +29,9 @@ type Config struct {
 	Runner Runner
 	// Folder is the node's own.
 	Folder string
+	// Private are folders that no agent may read, besides those that hold
+	// something of a person's on every machine.
+	Private []string
 	// Capacity is how many agents run at the same time, and Has what vessel
 	// instances can need of this machine.
 	Capacity int
@@ -49,6 +53,9 @@ type Node struct {
 
 	mu     sync.Mutex
 	agents []*agent
+
+	sweeping sync.WaitGroup
+	swept    time.Time
 }
 
 // agent is one run on this machine, from the preparation of its folder on.
@@ -60,8 +67,56 @@ type agent struct {
 	// ended then.
 	over   chan struct{}
 	reason string
-	// said is set once the server knows from the agent how its run ended.
-	said atomic.Bool
+
+	mu sync.Mutex
+	// last tells the server how the agent says that its run ended. It is nil
+	// until the agent has said so.
+	last func(context.Context) error
+	// told is set once the server has answered that.
+	told bool
+}
+
+// says takes in how the agent ends its run. When the server is away, the agent
+// need not wait for it: tell brings it there later.
+func (a *agent) says(ctx context.Context, last func(context.Context) error) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.last != nil {
+		return errors.New("you have already said how this run ended")
+	}
+	err := last(ctx)
+	if isRefusal(err) {
+		return err // so the agent can put it right
+	}
+	a.last, a.told = last, err == nil
+	return nil
+}
+
+func (a *agent) hasSaid() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.last != nil
+}
+
+// tell brings the server what the agent has said, unless it knows. It fails
+// only when the server is away.
+func (a *agent) tell(ctx context.Context) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.last == nil || a.told {
+		return nil
+	}
+	if err := a.last(ctx); err != nil && !isRefusal(err) {
+		return err
+	}
+	a.told = true
+	return nil
+}
+
+// isRefusal: the server has answered, and would answer the same again.
+func isRefusal(err error) bool {
+	refused := (*client.Refused)(nil)
+	return errors.As(err, &refused)
 }
 
 func (a *agent) isOver() bool {
@@ -87,9 +142,7 @@ func Run(ctx context.Context, c Config) error {
 		return err
 	}
 	n.author = author(ctx)
-	if err := sweep(n.runs(), time.Now().Add(-keep)); err != nil {
-		n.Log.Warn("cannot remove old folders", "error", err)
-	}
+	defer n.sweeping.Wait()
 	n.Log.Info("ready", "capacity", c.Capacity, "has", c.Has)
 	connected := true
 	for {
@@ -118,17 +171,22 @@ func (n *Node) sync(ctx context.Context) error {
 	report := api.Report{Capacity: n.Capacity, Has: n.Has, Ended: []api.Ended{}}
 	reported := map[*agent]bool{}
 	for _, a := range n.all() {
-		if a.isOver() {
-			report.Ended = append(report.Ended, api.Ended{Run: a.Run, Reason: a.reason})
+		over := a.isOver() // before it is told, because an agent speaks before it is over
+		if err := a.tell(ctx); err != nil {
+			return err
+		}
+		if over {
+			report.Ended = append(report.Ended, api.Ended{Run: a.Run, Reason: short(a.reason)})
 			reported[a] = true
 		}
 	}
-	work, err := n.Server.Sync(ctx, report)
+	plan, err := n.Server.Sync(ctx, report)
 	if err != nil {
 		return err
 	}
+	n.sweep(ctx, plan.Unfinished)
 	listed := map[api.Run]bool{}
-	for _, w := range work {
+	for _, w := range plan.Work {
 		listed[w.Run] = true
 	}
 
@@ -148,13 +206,24 @@ func (n *Node) sync(ctx context.Context) error {
 		delete(listed, a.Run)
 	}
 	n.agents = kept
-	for _, w := range work {
+	for _, w := range plan.Work {
 		// A new run waits until the one before it has left the folder.
 		if listed[w.Run] && !busy[w.Branch] && w.Task != "" {
 			n.agents = append(n.agents, n.start(ctx, w))
 		}
 	}
 	return nil
+}
+
+// short cuts a reason to what a person wants to read. An agent can have
+// printed anything, and the server does not take reports of any size.
+func short(reason string) string {
+	const most = 500
+	reason = strings.ToValidUTF8(reason, "")
+	if len(reason) > most {
+		reason = strings.ToValidUTF8(reason[:most], "") + "…"
+	}
+	return reason
 }
 
 // start runs an agent in the background.

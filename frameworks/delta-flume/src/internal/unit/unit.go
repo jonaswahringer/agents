@@ -38,6 +38,9 @@ const (
 	Failed Status = "failed"
 )
 
+// Unfinished are the statuses of a unit that can still go on.
+var Unfinished = []Status{Queued, Running, InputRequired, InReview, Failed}
+
 // Unit is one piece of work as the server remembers it. There is one per key.
 type Unit struct {
 	// Submission is the newest one for the key.

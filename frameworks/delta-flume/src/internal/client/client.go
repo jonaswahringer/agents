@@ -71,8 +71,8 @@ func (c *Client) Retry(ctx context.Context, in api.Retried) error {
 }
 
 // Sync reports on this node and returns what it should be doing.
-func (c *Client) Sync(ctx context.Context, report api.Report) (work []api.Work, err error) {
-	return work, c.call(ctx, quick, http.MethodPost, api.Sync, report, &work)
+func (c *Client) Sync(ctx context.Context, report api.Report) (plan api.Plan, err error) {
+	return plan, c.call(ctx, quick, http.MethodPost, api.Sync, report, &plan)
 }
 
 // Done says that the agent of a run on this node is finished.

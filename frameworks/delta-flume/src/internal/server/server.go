@@ -120,14 +120,11 @@ func (s *Server) takeIn(ctx context.Context, in unit.Submission, now time.Time) 
 	return receipt, err
 }
 
-// unfinished are the statuses of a unit that still has something ahead of it.
-var unfinished = []unit.Status{unit.Queued, unit.Running, unit.InputRequired, unit.InReview, unit.Failed}
-
 func (s *Server) units(_ http.ResponseWriter, r *http.Request, _ access.Token) (any, error) {
 	if r.URL.Query().Has("all") {
 		return s.Flume.Units(r.Context())
 	}
-	return s.Flume.Units(r.Context(), unfinished...)
+	return s.Flume.Units(r.Context(), unit.Unfinished...)
 }
 
 func (s *Server) retry(w http.ResponseWriter, r *http.Request, caller access.Token) (any, error) {

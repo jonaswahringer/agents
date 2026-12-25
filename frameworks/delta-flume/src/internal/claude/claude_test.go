@@ -18,7 +18,7 @@ func job(t *testing.T) node.Job {
 	folder := t.TempDir()
 	return node.Job{
 		Folder: folder, Repo: folder + "/repo", Temp: folder + "/tmp", Task: "the task", Update: "the update",
-		Env: []string{"HOME=x"}, MayWrite: []string{folder + "/tmp"}, MayRead: []string{"/tools"}, Address: "127.0.0.1:50000",
+		Env: []string{"HOME=x"}, MayWrite: []string{folder + "/tmp"}, MayRead: []string{"/tools"}, Private: []string{folder}, Address: "127.0.0.1:50000",
 	}
 }
 
@@ -95,7 +95,8 @@ func TestTheWall(t *testing.T) {
 		t.Errorf("the wall has a hole: %s", text)
 	}
 	home, _ := filepath.EvalSymlinks(os.Getenv("HOME"))
-	if !slices.Contains(s.Filesystem.DenyRead, home) || slices.Contains(s.Filesystem.DenyRead, "/tmp") && isLink("/tmp") {
+	own, _ := filepath.EvalSymlinks(j.Folder)
+	if !slices.Contains(s.Filesystem.DenyRead, home) || !slices.Contains(s.Filesystem.DenyRead, own) || slices.Contains(s.Filesystem.DenyRead, "/tmp") && isLink("/tmp") {
 		t.Errorf("closed for reading: %v", s.Filesystem.DenyRead)
 	}
 	if !slices.Equal(s.Filesystem.AllowWrite, j.MayWrite) || slices.Contains(s.Filesystem.AllowRead, j.Folder) {
@@ -118,6 +119,7 @@ func TestProblem(t *testing.T) {
 		`{"type":"result","subtype":"error_max_turns","is_error":true}`:                                      "error_max_turns",
 		`{"type":"assistant"}` + "\n" + `{"type":"result","is_error":true,"result":"You've hit your limit"}`: "You've hit your limit",
 		"Error: the sandbox is not available\n":                                                              "Error: the sandbox is not available",
+		"Error: no space left\n" + `{"type":"assistant","message":{"con`:                                     "Error: no space left",
 	} {
 		if got := (Runner{}).Problem([]byte(output)); got != want {
 			t.Errorf("%q: got %q, want %q", output, got, want)

@@ -128,13 +128,13 @@ delta-flume token create --name mac-mini --kind node | delta-flume connect --ser
 delta-flume node --capacity 2
 ```
 
-Each unit gets its own checkout and branch there, and its agent goes on in the same session when the unit comes back. A folder that no run has used for 30 days is removed.
+Each unit gets its own checkout and branch there, and its agent goes on in the same session when the unit comes back. Once a unit is finished, its folder is removed after 30 days. A node does not notice yet when an agent hangs.
 
 **What an agent can reach.** It runs in a sandbox of the operating system, and does not start without one:
 
 | Open | Closed |
 |---|---|
-| its own checkout and temporary folders | your home folder, with every login, and other disks |
+| its own checkout and temporary folders | your home folder, with every login, other disks, and the data and settings of services such as a database |
 | the registries packages come from, such as npm and PyPI | every other website, GitHub included |
 | its node, for `flume done` and `flume ask` | the server, and everything else on your network |
 

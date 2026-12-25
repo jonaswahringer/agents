@@ -30,6 +30,9 @@ type Job struct {
 	Temp string
 	// MayWrite and MayRead are the folders besides Repo that the agent can use.
 	MayWrite, MayRead []string
+	// Private are folders that the agent must not read, except for what is in
+	// MayRead and MayWrite.
+	Private []string
 	// Address is where flume answers the agent, such as 127.0.0.1:50000.
 	Address string
 }

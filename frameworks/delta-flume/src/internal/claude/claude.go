@@ -112,8 +112,8 @@ func settingsFor(job node.Job) any {
 			"autoAllowBashIfSandboxed": true,
 			"network":                  object{"allowedDomains": append([]string{job.Address}, registries...)},
 			"filesystem": object{
-				"denyRead":   private(),
-				"allowRead":  append(append([]string{job.Repo}, job.MayRead...), job.MayWrite...),
+				"denyRead":   private(job.Private),
+				"allowRead":  slices.Concat([]string{job.Repo}, job.MayRead, job.MayWrite, certificates()),
 				"allowWrite": job.MayWrite,
 			},
 		},
@@ -121,23 +121,36 @@ func settingsFor(job node.Job) any {
 }
 
 // private are the folders on this machine that can hold something of a
-// person's: every home folder, what other programs put aside for a moment, and
-// other disks.
+// person's: every home folder, what other programs put aside for a moment, the
+// data and settings of services such as a database, and other disks.
 //
 // They are the real ones and not links to them. When the link /tmp is closed,
 // Claude Code's shell cannot write the file in which it notes the folder it is
 // in, and then every command that went well looks like one that failed.
-func private() (folders []string) {
+func private(more []string) (folders []string) {
 	home, _ := os.UserHomeDir()
-	for _, folder := range []string{
+	for _, folder := range append([]string{
 		home, "/Users", "/home", "/root", "/tmp", "/var/tmp", "/var/folders", "/Volumes", "/mnt", "/media", "/srv",
-	} {
+		"/opt/homebrew/var", "/opt/homebrew/etc", "/usr/local/var", "/usr/local/etc", "/var/lib", "/var/log", "/var/backups",
+	}, more...) {
 		real, err := filepath.EvalSymlinks(folder)
 		if err == nil && !slices.Contains(folders, real) {
 			folders = append(folders, real)
 		}
 	}
 	return folders
+}
+
+// certificates are what programs need of the closed folders to check whom they
+// are talking to.
+func certificates() (paths []string) {
+	for _, pattern := range []string{"openssl*", "ca-certificates"} {
+		for _, etc := range []string{"/opt/homebrew/etc", "/usr/local/etc"} {
+			found, _ := filepath.Glob(filepath.Join(etc, pattern))
+			paths = append(paths, found...)
+		}
+	}
+	return paths
 }
 
 // sessionOf is the unit's session, and whether Claude Code has it already.
@@ -176,7 +189,10 @@ func (Runner) Problem(output []byte) string {
 			Result  string `json:"result"`
 		}
 		if json.Unmarshal(lines.Bytes(), &line) != nil {
-			plain = strings.TrimSpace(lines.Text())
+			// A line of JSON that was cut off tells a person nothing.
+			if text := strings.TrimSpace(lines.Text()); text != "" && text[0] != '{' {
+				plain = text
+			}
 			continue
 		}
 		if line.Type == "result" {
