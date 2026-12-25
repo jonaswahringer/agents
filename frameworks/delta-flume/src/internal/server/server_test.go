@@ -193,6 +193,7 @@ func TestWhoMayDoWhat(t *testing.T) {
 		{"POST", "/nodes/sync", `{"capacity":1,"has":[],"ended":[]}`, []access.Kind{node}},
 		{"POST", "/units/done", `{"key":"maintenance/tiro/dependencies/running","run":1}`, []access.Kind{node}},
 		{"POST", "/units/ask", `{"key":"maintenance/tiro/dependencies/running","run":1,"question":"x"}`, []access.Kind{node}},
+		{"POST", "/units/output", `{"key":"maintenance/tiro/dependencies/running","run":1,"kind":"report","url":"https://example.com/x"}`, []access.Kind{node}},
 		{"GET", "/projects", "", []access.Kind{device}},
 		{"POST", "/projects", `{"name":"new","repo":"x"}`, []access.Kind{device}},
 		{"GET", "/tokens", "", []access.Kind{device}},
@@ -232,7 +233,7 @@ func twoUnits(t *testing.T, db *store.DB) {
 			Key:     unit.Key{Vessel: "maintenance", Project: "tiro", Instance: "dependencies", Subject: subject},
 			Message: "x", Priority: unit.Low, TriggerName: "x", TriggeredBy: "x", TriggeredAt: now,
 		}, now)
-		err := u.Start(string(access.Node), unit.Terms{}, now)
+		err := u.Start(string(access.Node), unit.Terms{VesselVersion: 1}, now)
 		if subject == "failed" {
 			err = errors.Join(err, u.Fail(now))
 		}

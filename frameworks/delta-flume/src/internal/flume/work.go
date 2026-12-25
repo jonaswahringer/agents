@@ -4,9 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/api"
+	"github.com/jonaswahringer/delta-flume/src/internal/output"
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
 	"github.com/jonaswahringer/delta-flume/src/internal/vessel"
 )
@@ -27,17 +30,18 @@ func (f *Flume) work(ctx context.Context, units []unit.Unit) ([]api.Work, error)
 			Run: api.Run{Key: u.Key, Run: u.Run}, Repo: repos[u.Key.Project], Branch: u.Branch,
 			Allowance: u.Allowance, Update: update(u),
 		}
+		// The rules stay the ones it was started with.
+		rules, err := vessel.ReadType(f.Types, vessel.Ref{Type: u.Key.Vessel, Version: u.VesselVersion})
+		if err != nil {
+			f.Log.Warn("cannot read the vessel type of a running unit", "key", u.Key.String(), "error", err)
+			continue
+		}
+		all[i].Outputs = slices.Sorted(maps.Keys(rules.Outputs))
 		// Someone can break or remove these files while an agent works. That
 		// must not stop the agent, so the unit stays in the list.
 		instance, err := f.Projects.Instance(ctx, u.Key)
 		if err != nil {
 			f.Log.Warn("cannot read the vessel instance of a running unit", "key", u.Key.String(), "error", err)
-			continue
-		}
-		// The rules stay the ones it was started with.
-		rules, err := vessel.ReadType(f.Types, vessel.Ref{Type: u.Key.Vessel, Version: u.VesselVersion})
-		if err != nil {
-			f.Log.Warn("cannot read the vessel type of a running unit", "key", u.Key.String(), "error", err)
 			continue
 		}
 		all[i].Task = task(u, rules, instance)
@@ -64,7 +68,9 @@ Follow the project's own instructions, such as its AGENTS.md. Do what the unit a
 
 You run in a sandbox: you reach only this folder and the registries that packages come from, and you cannot open a server, not even a local one. When a check fails because of that, say so in your last message instead of working around it.
 
-When you are finished, commit your work on the branch and run:
+%s
+
+When you are finished, run:
 
     flume done
 
@@ -72,7 +78,7 @@ If only a human can decide something, commit what you have and ask. You go on la
 
     flume ask --question "<everything they need to know to answer, in a few plain sentences>"
 
-Each of the two ends your work, so run it last. A run that ends without either counts as failed.`, u.Key, u.Key.Project, u.Branch),
+Each of the two ends your work, so run it last. A run that ends without either counts as failed.`, u.Key, u.Key.Project, u.Branch, handIn(rules)),
 		section("The rules of this vessel", rules.Text),
 		section("What this instance keeps", instance.Text),
 	}
@@ -80,6 +86,27 @@ Each of the two ends your work, so run it last. A run that ends without either c
 		parts = append(parts, section("What was handed in for this unit before", outputs(u)))
 	}
 	return strings.Join(append(parts, section("The unit", message(u))), "\n\n")
+}
+
+// handIn says how an agent hands in what its vessel produces.
+func handIn(rules vessel.Type) string {
+	how := map[string]string{
+		output.PullRequest: `Hand in a change as a pull request. Commit it on your branch, write its description to a file outside the checkout, and run this; it pushes the branch and opens the pull request, or updates the one that is open:
+
+    flume pr --title "<what changes, in one line>" --body-file "$TMPDIR/body.md"
+
+Its checks run after that. When one fails, or the branch no longer fits the default branch, you get the unit back.`,
+		output.Report: `Hand in a report as one HTML file that needs no other file:
+
+    flume report --file "$TMPDIR/<name>.html"`,
+	}
+	var parts []string
+	for _, kind := range slices.Sorted(maps.Keys(rules.Outputs)) {
+		if how[kind] != "" {
+			parts = append(parts, how[kind])
+		}
+	}
+	return strings.Join(parts, "\n\n")
 }
 
 // update is what the agent that had the unit before is told.

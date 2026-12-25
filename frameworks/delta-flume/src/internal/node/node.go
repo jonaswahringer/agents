@@ -15,6 +15,7 @@ import (
 
 	"github.com/jonaswahringer/delta-flume/src/internal/api"
 	"github.com/jonaswahringer/delta-flume/src/internal/client"
+	"github.com/jonaswahringer/delta-flume/src/internal/output"
 )
 
 // Server is what the node needs of the server. See client.Client.
@@ -22,12 +23,26 @@ type Server interface {
 	Sync(ctx context.Context, report api.Report) (api.Plan, error)
 	Done(ctx context.Context, run api.Run) error
 	Ask(ctx context.Context, asked api.Asked) error
+	HandIn(ctx context.Context, o api.HandedIn) error
+}
+
+// PullRequests is where changes are proposed. See github.GitHub.
+type PullRequests interface {
+	Propose(ctx context.Context, p output.Proposal) (url string, err error)
+}
+
+// Reports is where reports are kept. See reports.Command.
+type Reports interface {
+	Publish(ctx context.Context, path string) (url string, err error)
 }
 
 // Config is how a node works.
 type Config struct {
 	Server Server
 	Runner Runner
+	// PullRequests and Reports are nil when this machine has none.
+	PullRequests PullRequests
+	Reports      Reports
 	// Folder is the node's own.
 	Folder string
 	// Private are folders that no agent may read, besides those that hold

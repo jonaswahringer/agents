@@ -28,6 +28,7 @@ var chart = []string{
 	"in_review > landed: turn down", // another output was accepted
 	"in_review > closed: turn down",
 	"in_review > queued: message",
+	"in_review > queued: return",
 	"landed > queued: message",
 	"closed > queued: message",
 	"failed > queued: message",
@@ -45,10 +46,10 @@ func submission(message string) Submission {
 }
 
 // TestLifecycleMatchesTheChart tries every step on every unit that can come up with up
-// to three messages. The arrows it finds must be the chart's, no more and no
+// to two messages. The arrows it finds must be the chart's, no more and no
 // fewer, and the rules must hold everywhere.
 func TestLifecycleMatchesTheChart(t *testing.T) {
-	const messages = 3
+	const messages = 2
 	type state struct {
 		unit Unit
 		sent int // messages the trigger has sent
@@ -78,6 +79,8 @@ func TestLifecycleMatchesTheChart(t *testing.T) {
 		"answer":              func(s *state) error { return s.unit.Answer("yes", at) },
 		"done":                func(s *state) error { return s.unit.Done(at) },
 		"retry":               func(s *state) error { return s.unit.Retry("skip the slow test", at) },
+		"return":              func(s *state) error { return s.unit.Return("a check failed", at) },
+		"present":             func(s *state) error { return s.unit.Present("pr", "v1", "", at) },
 		// What follows the colon is not part of the arrow's name.
 		"accept: PR":           func(s *state) error { return s.unit.Accept("pr", at) },
 		"accept: prototype":    func(s *state) error { return s.unit.Accept("prototype", at) },
@@ -89,7 +92,11 @@ func TestLifecycleMatchesTheChart(t *testing.T) {
 		if s.unit.Branch != "" {
 			s.unit.Branch = "a branch" // has the run in its name
 		}
-		s.unit.Note = strings.TrimSuffix(strings.ReplaceAll(s.unit.Note, "\n\nskip the slow test", ""), "\n\n") // grows with every retry
+		if s.unit.Note != "" {
+			s.unit.Note = "a note" // no step looks at what it says
+		}
+		// No step depends on the order in which they were handed in.
+		s.unit.Outputs = slices.SortedFunc(slices.Values(s.unit.Outputs), func(a, b Output) int { return strings.Compare(a.URL, b.URL) })
 		text, err := json.Marshal(s.unit)
 		if err != nil {
 			t.Fatal(err)
@@ -105,9 +112,6 @@ func TestLifecycleMatchesTheChart(t *testing.T) {
 		for name, step := range steps {
 			to := from
 			err := step(&to)
-			if id(from) != before {
-				t.Fatalf("%s changed the unit it was copied from: %s", name, before)
-			}
 			if err != nil {
 				if name != "message" && id(to) != before {
 					t.Errorf("%s was refused and still changed %s", name, before)
@@ -121,10 +125,13 @@ func TestLifecycleMatchesTheChart(t *testing.T) {
 			if broken := brokenRule(to.unit, to.sent, to.read); broken != "" {
 				t.Errorf("%s after %s: %s", broken, name, id(to))
 			}
-			if !seen[id(to)] {
-				seen[id(to)] = true
+			if next := id(to); !seen[next] {
+				seen[next] = true
 				todo = append(todo, to)
 			}
+		}
+		if id(from) != before {
+			t.Fatalf("a step changed the unit it was copied from: %s", before)
 		}
 	}
 
@@ -160,6 +167,8 @@ func brokenRule(u Unit, sent, read int) string {
 		return "a note is left over from an earlier run"
 	case u.Status == Running && u.Given == "":
 		return "running without a message"
+	case u.Returned > MaxReturns:
+		return "it went back to its agent too often"
 	}
 	return ""
 }

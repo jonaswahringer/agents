@@ -19,6 +19,7 @@ import (
 
 	"github.com/jonaswahringer/delta-flume/src/internal/api"
 	"github.com/jonaswahringer/delta-flume/src/internal/client"
+	"github.com/jonaswahringer/delta-flume/src/internal/output"
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
 )
 
@@ -36,11 +37,21 @@ func TestMain(m *testing.M) {
 		os.Exit(code)
 	}
 	a, err := client.NewAgent()
-	if err == nil && os.Args[1] == "done" {
-		err = a.Done(context.Background())
-	} else if err == nil {
-		err = a.Ask(context.Background(), os.Args[2])
+	if err != nil {
+		panic(err)
 	}
+	var url string
+	switch ctx := context.Background(); os.Args[1] {
+	case "done":
+		err = a.Done(ctx)
+	case "ask":
+		err = a.Ask(ctx, os.Args[2])
+	case "pr":
+		url, err = a.PR(ctx, api.Change{Title: os.Args[2], Body: os.Args[3]})
+	case "report":
+		url, err = a.Report(ctx, api.Document{Name: os.Args[2], Text: os.Args[3]})
+	}
+	fmt.Println(url)
 	if err != nil {
 		fmt.Println(err)
 		os.Exit(1)
@@ -72,6 +83,13 @@ func (s *server) Done(_ context.Context, run api.Run) error { return s.said(run,
 
 func (s *server) Ask(_ context.Context, a api.Asked) error {
 	return s.said(a.Run, "asked: "+a.Question)
+}
+
+func (s *server) HandIn(_ context.Context, o api.HandedIn) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.heard = append(s.heard, o.Kind+": "+o.URL)
+	return nil
 }
 
 func (s *server) said(run api.Run, what string) error {
@@ -122,6 +140,18 @@ func (shell) Problem(output []byte) string {
 	return strings.TrimSpace(problem)
 }
 
+// services are a place for pull requests and one for reports.
+type services struct{}
+
+func (services) Propose(_ context.Context, p output.Proposal) (string, error) {
+	return "https://pr/" + p.Base + "/" + p.Title + "/" + p.Body, nil
+}
+
+func (services) Publish(_ context.Context, path string) (string, error) {
+	text, err := os.ReadFile(path)
+	return "https://report/" + filepath.Base(path) + "/" + string(text), err
+}
+
 type world struct {
 	*testing.T
 	*server
@@ -155,7 +185,7 @@ func (w *world) start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	ended := make(chan error, 1)
 	go func() {
-		ended <- Run(ctx, Config{Server: w.server, Runner: shell{}, Folder: w.folder, Capacity: 2, Every: 20 * time.Millisecond, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		ended <- Run(ctx, Config{Server: w.server, Runner: shell{}, PullRequests: services{}, Reports: services{}, Folder: w.folder, Capacity: 2, Every: 20 * time.Millisecond, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	}()
 	w.stop = sync.OnceFunc(func() {
 		cancel()
@@ -167,7 +197,7 @@ func (w *world) start() {
 
 func (w *world) one(subject string, run int, task, update string) api.Work {
 	k := unit.Key{Vessel: "maintenance", Project: "tiro", Instance: "dependencies", Subject: subject}
-	return api.Work{Run: api.Run{Key: k, Run: run}, Repo: w.origin, Branch: k.Branch(1), Allowance: 60, Task: task, Update: update}
+	return api.Work{Run: api.Run{Key: k, Run: run}, Repo: w.origin, Branch: k.Branch(1), Allowance: 60, Outputs: []string{"pull_request", "report"}, Task: task, Update: update}
 }
 
 // hears waits until the server has heard all of this, in any order.
@@ -343,6 +373,45 @@ func TestAfterACrash(t *testing.T) {
 	w.hears("done")
 	if err := left.Wait(); err == nil {
 		t.Error("the agent that was left was not stopped")
+	}
+}
+
+func TestHandingIn(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	out := filepath.Join(t.TempDir(), "out")
+	say := func(what string) string { return "{ " + what + "; } > '" + out + "' 2>&1; flume done" }
+	commit := `echo mine > b; git add b; git commit -qm mine; `
+
+	w.list(w.one("a", 1, commit+`flume report r.html text; `+say(`flume pr title body`), ""))
+	w.hears("report: https://report/r.html/text", "pull_request: https://pr/main/title/body", "done")
+	if got := w.file(out); got != "https://pr/main/title/body" {
+		t.Errorf("the agent got %q", got)
+	}
+	branch := w.one("a", 1, "", "").Branch
+	if got := w.sh("git show '" + branch + "':b; git branch | wc -l"); strings.Join(strings.Fields(got), " ") != "mine 2" {
+		t.Errorf("origin has %q", got)
+	}
+
+	for name, tc := range map[string]struct{ script, says string }{
+		"nothing committed": {`flume pr title body`, "commit your work first"},
+		"no title":          {commit + `flume pr "" body`, "needs a title"},
+		"a path as a name":  {`flume report ../x.html text`, "a plain name"},
+	} {
+		os.Remove(out)
+		w.list(w.one(strings.ReplaceAll(name, " ", "-"), 1, say(tc.script), ""))
+		w.hears("done")
+		if got := w.file(out); !strings.Contains(got, tc.says) {
+			t.Errorf("%s: got %q, want %q", name, got, tc.says)
+		}
+	}
+	os.Remove(out)
+	only := w.one("only", 1, commit+say(`flume pr title body`), "")
+	only.Outputs = []string{"report"}
+	w.list(only)
+	w.hears("done")
+	if got := w.file(out); !strings.Contains(got, "does not hand in a pull_request") {
+		t.Errorf("an output the vessel does not have: got %q", got)
 	}
 }
 

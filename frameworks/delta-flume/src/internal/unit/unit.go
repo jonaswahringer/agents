@@ -54,6 +54,9 @@ type Unit struct {
 	// Run counts the unit's runs. It tells the agent that has the unit now
 	// from one that had it before.
 	Run int `json:"run,omitempty"`
+	// Returned counts how often an output came back to the agent by itself
+	// since the last word from a human or a trigger.
+	Returned int `json:"returned,omitempty"`
 	// Branch is where its agents work. A finished unit that gets a new message
 	// gets a new one.
 	Branch string `json:"branch,omitempty"`
@@ -90,6 +93,12 @@ type Output struct {
 	Kind     string   `json:"kind"`
 	URL      string   `json:"url"`
 	Decision Decision `json:"decision"`
+	// Ready is true once a human can decide on it: its checks are through, or
+	// its agent could not get them through. Then Problem says what is wrong.
+	Ready   bool   `json:"ready,omitempty"`
+	Problem string `json:"problem,omitempty"`
+	// Version is exactly what the human would accept, such as a commit.
+	Version string `json:"version,omitempty"`
 }
 
 // Decision is what a human made of an output.

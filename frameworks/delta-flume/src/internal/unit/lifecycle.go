@@ -28,7 +28,7 @@ func (u *Unit) Receive(s Submission, now time.Time) (bool, error) {
 	if s.Message == u.Message {
 		return false, nil
 	}
-	u.Submission, u.Unread, u.UpdatedAt = s, true, now
+	u.Submission, u.Unread, u.Returned, u.UpdatedAt = s, true, 0, now
 	switch u.Status {
 	case Queued, Running: // a unit that already waits keeps its place
 	case Landed, Closed:
@@ -144,6 +144,42 @@ func (u *Unit) Retry(note string, now time.Time) error {
 	return nil
 }
 
+// Present: a human can decide on this version of the output at url. problem
+// says what is wrong with it, if anything is.
+func (u *Unit) Present(url, version, problem string, now time.Time) error {
+	i, err := u.waiting(url)
+	if err != nil {
+		return err
+	}
+	o := u.Outputs[i]
+	o.Ready, o.Version, o.Problem = true, version, problem
+	u.setOutput(i, o)
+	u.UpdatedAt = now
+	return nil
+}
+
+// MaxReturns is how often an output goes back to its agent by itself.
+const MaxReturns = 2
+
+// Return: an output is broken, and its agent has to repair it. It is refused
+// when the agent has had its chances.
+func (u *Unit) Return(note string, now time.Time) error {
+	if err := u.must("return", InReview); err != nil {
+		return err
+	}
+	if u.Returned >= MaxReturns {
+		return fmt.Errorf("%s: %w: it has been back %d times", u.Key, ErrStatus, u.Returned)
+	}
+	for i, o := range u.Outputs {
+		o.Ready, o.Problem = false, ""
+		u.setOutput(i, o)
+	}
+	u.Returned++
+	u.Note = note
+	u.enqueue(now)
+	return nil
+}
+
 // Accept: a human accepted the output at url, such as by merging it.
 func (u *Unit) Accept(url string, now time.Time) error { return u.decide(url, Accepted, now) }
 
@@ -153,12 +189,12 @@ func (u *Unit) TurnDown(url string, now time.Time) error { return u.decide(url, 
 // decide records a human's decision on an output. It moves only a unit in
 // review: a queued, running, asking or failed one has more to do.
 func (u *Unit) decide(url string, d Decision, now time.Time) error {
-	i := u.output(url)
-	if i < 0 || u.Outputs[i].Decision != Waiting {
-		return fmt.Errorf("%s: no output at %q waits for a decision", u.Key, url)
+	i, err := u.waiting(url)
+	if err != nil {
+		return err
 	}
 	o := u.Outputs[i]
-	o.Decision = d
+	o.Decision, o.Problem = d, ""
 	u.setOutput(i, o)
 	u.UpdatedAt = now
 	if u.Status == InReview {
@@ -204,6 +240,15 @@ func (u *Unit) set(s Status, now time.Time) { u.Status, u.UpdatedAt = s, now }
 // output is the index of the output at url, or -1.
 func (u *Unit) output(url string) int {
 	return slices.IndexFunc(u.Outputs, func(o Output) bool { return o.URL == url })
+}
+
+// waiting is the index of the output at url, if a human has to decide on it.
+func (u *Unit) waiting(url string) (int, error) {
+	i := u.output(url)
+	if i < 0 || u.Outputs[i].Decision != Waiting {
+		return 0, fmt.Errorf("%s: no output at %q waits for a decision", u.Key, url)
+	}
+	return i, nil
 }
 
 // setOutput changes a copy of Outputs, so a copy of the unit never changes

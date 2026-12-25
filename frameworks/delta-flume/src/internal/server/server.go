@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -59,6 +60,7 @@ func (s *Server) Handler() http.Handler {
 		"POST " + api.Sync:                 s.only(node, s.sync),
 		"POST " + api.Done:                 s.only(node, s.done),
 		"POST " + api.Ask:                  s.only(node, s.ask),
+		"POST " + api.Output:               s.only(node, s.output),
 		"GET " + api.Projects:              s.only(device, s.projects),
 		"POST " + api.Projects:             s.only(device, s.addProject),
 		"GET " + api.Tokens:                s.only(device, s.tokens),
@@ -163,6 +165,17 @@ func (s *Server) ask(w http.ResponseWriter, r *http.Request, caller access.Token
 	return struct{}{}, s.Flume.Ask(r.Context(), caller.Name, in)
 }
 
+func (s *Server) output(w http.ResponseWriter, r *http.Request, caller access.Token) (any, error) {
+	var in api.HandedIn
+	if err := read(w, r, &in); err != nil {
+		return nil, err
+	}
+	if u, err := url.Parse(in.URL); err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" {
+		return nil, invalid(fmt.Errorf("%q is not the address of an output", in.URL))
+	}
+	return struct{}{}, s.Flume.HandIn(r.Context(), caller.Name, in)
+}
+
 func (s *Server) projects(_ http.ResponseWriter, r *http.Request, _ access.Token) (any, error) {
 	return s.Projects.List(r.Context())
 }
@@ -251,6 +264,7 @@ var codes = []struct {
 	{access.ErrUnknown, http.StatusNotFound},
 	{project.ErrTaken, http.StatusConflict},
 	{access.ErrTaken, http.StatusConflict},
+	{flume.ErrKind, http.StatusBadRequest},
 	{unit.ErrOldRun, http.StatusConflict},
 	{unit.ErrStatus, http.StatusConflict},
 	{access.ErrLast, http.StatusConflict},
