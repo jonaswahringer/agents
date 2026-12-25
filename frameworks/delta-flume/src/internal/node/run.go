@@ -44,12 +44,17 @@ func (n *Node) run(ctx context.Context, a *agent) (reason string) {
 		case <-time.After(time.Duration(try) * pause):
 		}
 	}
-	output, err := n.work(ctx, a, place, held)
+	watched, giveUp := context.WithCancelCause(ctx)
+	defer giveUp(nil)
+	go watch(watched, giveUp, place.log(), time.Duration(a.Allowance)*time.Minute)
+	output, err := n.work(watched, a, place, held)
 	switch problem := n.Runner.Problem(output); {
 	case a.hasSaid():
 		return "the agent said how it ended"
 	case ctx.Err() != nil:
 		return errStopped.Error()
+	case watched.Err() != nil:
+		return context.Cause(watched).Error()
 	case problem != "":
 		return "the agent stopped: " + problem
 	case err != nil:
