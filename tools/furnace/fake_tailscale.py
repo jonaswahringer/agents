@@ -1,4 +1,5 @@
-"""Stands in for Tailscale Serve in tests: names the caller and forwards to the Furnace server.
+"""Stands in for Tailscale Serve in tests: names the caller and forwards to the Furnace server,
+putting the path of the published address in front as the real one does.
 
 `modes` holds what happens to the next connections; the last one stays: ok, offline, no-server,
 login:NAME (someone else), tagged, elsewhere, protocol-99, lost-request, lost-reply:N.
@@ -30,14 +31,15 @@ class Handler(BaseHTTPRequestHandler):
         headers = {name: value for name, value in self.headers.items() if not name.lower().startswith("tailscale-")}
         if self.mode != "tagged":
             headers["Tailscale-User-Login"] = self.mode[6:] if self.mode.startswith("login:") else LOGIN
+        path = "/" + self.server.key + self.path
         there = http.client.HTTPConnection("127.0.0.1", self.server.furnace_port, timeout=30)
         try:
             if self.command == "POST" and self.mode == "lost-request":
                 # The connection breaks in the middle of the request.
-                there.request("POST", self.path, body[:-5], headers)
+                there.request("POST", path, body[:-5], headers)
                 self.close_connection = True
                 return
-            there.request(self.command, self.path, body or None, headers)
+            there.request(self.command, path, body or None, headers)
             reply = there.getresponse()
             status, answer = reply.status, reply.read()
         finally:
@@ -67,7 +69,7 @@ class Handler(BaseHTTPRequestHandler):
 class FakeTailscale(ThreadingHTTPServer):
     def __init__(self):
         super().__init__(("127.0.0.1", 0), Handler)
-        self.furnace_port, self.modes, self.connections, self.requests = None, ["ok"], 0, []
+        self.furnace_port, self.key, self.modes, self.connections, self.requests = None, "", ["ok"], 0, []
         self.lock = threading.Lock()
         self.address = "http://127.0.0.1:" + str(self.server_port)
         threading.Thread(target=self.serve_forever, daemon=True).start()

@@ -70,6 +70,7 @@ class TwoMachines(unittest.TestCase):
         self.addCleanup(self.tailscale.stop)
         self.address = self.tailscale.address
         self.tailscale.furnace_port = self.start_server()
+        self.tailscale.key = (self.host_state / "server-key").read_text()
 
     def start_server(self):
         """Run `furnace serve` on the host and return its port."""

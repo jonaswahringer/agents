@@ -113,7 +113,7 @@ def run_on_host(args):
 def run_server(args):
     # Opened once now, so a machine that can't be the host says so at the start.
     keeper.open_own_store(args.state_dir).close()
-    server.serve(args.port, args.allow, lambda: keeper.open_own_store(args.state_dir))
+    server.serve(args.port, args.allow, server.own_key(args.state_dir), lambda: keeper.open_own_store(args.state_dir))
 
 
 SPECIAL = {"host": run_host, "sync": run_for_client, "import": run_for_client, "checkouts": run_on_host, "serve": run_server}

@@ -1,10 +1,15 @@
 """Host side: a small HTTP server on loopback, published to the tailnet by Tailscale Serve.
 
 Tailscale Serve ends the HTTPS connection and names the caller in LOGIN_HEADER. It removes
-that header from incoming requests, so another machine can't choose its own name. This only
-holds behind Tailscale Serve, which is why the server never listens beyond loopback.
+that header from incoming requests, so another machine can't choose its own name.
+
+Programs on the host, containers included, can reach loopback without Tailscale Serve and
+could send any name. So the address that Tailscale Serve forwards to contains a private key,
+and the server answers nothing that comes without it.
 """
+import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import secrets
 import sys
 
 from . import private, protocol
@@ -13,6 +18,18 @@ from .operations import OPERATIONS, answer
 ADDRESS = "127.0.0.1"
 DEFAULT_PORT = 3777
 LOGIN_HEADER = "Tailscale-User-Login"
+KEY_FILE = "server-key"
+
+
+def own_key(state):
+    """The key in the forwarding address. Made once, readable only by this user."""
+    path = private.private_folder(state) / KEY_FILE
+    if not path.exists():
+        private.write_text(path, secrets.token_urlsafe(32))
+    key = path.read_text(encoding="ascii").strip()
+    if len(key) < 32:
+        raise ValueError(str(path) + " is damaged; delete it, start the server again and publish it again")
+    return key
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -46,8 +63,8 @@ class Handler(BaseHTTPRequestHandler):
         self._reply(200, reply)
 
     def _admit(self):
-        if self.path != protocol.PATH:
-            self._refuse(404, "nothing here")
+        if not hmac.compare_digest(self.path.encode("utf-8", "replace"), self.server.path):
+            self._refuse(404, "the request came without the server's key; publish the server again as its README describes")
             return False
         login = self.headers.get(LOGIN_HEADER, "")
         if login.lower() in self.server.allowed:
@@ -89,7 +106,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Server(ThreadingHTTPServer):
-    def __init__(self, port, allowed, open_store):
+    def __init__(self, port, allowed, key, open_store):
+        self.path = ("/" + key + protocol.PATH).encode("ascii")
         self.allowed, self.open_store = {login.lower() for login in allowed if login}, open_store
         super().__init__((ADDRESS, port), Handler)
 
@@ -100,9 +118,9 @@ class Server(ThreadingHTTPServer):
         super().handle_error(request, client_address)
 
 
-def serve(port, allowed, open_store):
+def serve(port, allowed, key, open_store):
     """Answer other machines until stopped. Each request opens the backlog for itself."""
-    with Server(port, allowed, open_store) as server:
+    with Server(port, allowed, key, open_store) as server:
         print("furnace: answering on http://" + ADDRESS + ":" + str(server.server_port), file=sys.stderr, flush=True)
         try:
             server.serve_forever()

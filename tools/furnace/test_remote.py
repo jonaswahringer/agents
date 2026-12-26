@@ -245,8 +245,9 @@ class SafetyTests(TwoMachines):
         self.network("login:" + LOGIN.upper())
         self.assertEqual(len(self.laptop("list")), 1)
 
-    def direct(self, method, body=None, path=protocol.PATH, **headers):
+    def direct(self, method, body=None, path=None, **headers):
         """Ask the server itself, without the fake Tailscale."""
+        path = "/" + self.tailscale.key + protocol.PATH if path is None else path
         headers = {name.replace("_", "-"): value for name, value in headers.items()}
         connection = http.client.HTTPConnection("127.0.0.1", self.tailscale.furnace_port, timeout=10)
         self.addCleanup(connection.close)
@@ -275,6 +276,24 @@ class SafetyTests(TwoMachines):
         self.assertEqual(self.direct("POST", add, **json_type, **named)[0], 200)
         self.assertEqual(len(self.host("list")), 1)
         self.assertNotIn("Traceback", self.log.read_text())
+
+    def test_a_program_on_the_host_can_not_pose_as_an_allowed_login(self):
+        self.host("add", "Secret plan")
+        key, sent = self.tailscale.key, protocol.encode({"operation": "snapshot", "fields": {}})
+        for path in (protocol.PATH, "/", "/" + protocol.PATH, "/" + key, "/" + key[:-1] + protocol.PATH, "/wrong" + protocol.PATH):
+            for method, body in (("GET", None), ("POST", sent)):
+                status, reply = self.direct(method, body, path, Tailscale_User_Login=LOGIN, Content_Type=protocol.CONTENT_TYPE)
+                self.assertEqual(status, 404, path)
+                self.assertNotIn(b"Secret plan", reply)
+                self.assertNotIn(key.encode(), reply)
+        self.assertNotIn(key, self.log.read_text())
+        self.assertEqual((self.host_state / "server-key").stat().st_mode & 0o077, 0)
+
+    def test_a_server_published_without_its_key_is_explained_and_the_key_stays(self):
+        key, self.tailscale.key = self.tailscale.key, "x"
+        self.assertIn("without the server's key", self.laptop("host", "set", self.address, ok=False))
+        self.tailscale.furnace_port, self.tailscale.key = self.start_server(), key
+        self.join()
 
     def test_the_server_only_listens_on_loopback(self):
         self.assertEqual(server.ADDRESS, "127.0.0.1")

@@ -35,11 +35,15 @@ def private_folder(path):
 
 
 def write_json(path, value):
+    write_text(path, json.dumps(value))
+
+
+def write_text(path, text):
     """Replace a file in one step, so a crash never leaves half of it."""
     handle, temporary = tempfile.mkstemp(dir=private_folder(path.parent), prefix=".new-")
     try:
         with os.fdopen(handle, "w", encoding="ascii") as file:
-            json.dump(value, file)
+            file.write(text)
             file.flush()
             os.fsync(file.fileno())
         os.replace(temporary, path)

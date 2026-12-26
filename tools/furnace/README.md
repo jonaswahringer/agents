@@ -55,7 +55,13 @@ laptop: furnace claim ...  --https-->  mini: Tailscale Serve  -->  furnace serve
    [`launchd.plist.example`](launchd.plist.example), save it as
    `~/Library/LaunchAgents/local.furnace.plist` and run
    `launchctl bootstrap gui/$UID ~/Library/LaunchAgents/local.furnace.plist`.
-3. Publish it to your tailnet: `tailscale serve --bg --https=8776 http://127.0.0.1:3777`.
+3. Publish it to your tailnet. The key is made when the server first starts:
+
+   ```sh
+   tailscale serve --bg --https=8776 \
+     "http://127.0.0.1:3777/$(cat ~/.local/state/agents/furnace/server-key)"
+   ```
+
    Your tailnet policy must allow that port. Never use Tailscale Funnel for it.
 
 After `agents update` on the host, restart the server so it runs the new code:
@@ -71,9 +77,14 @@ After `agents update` on the host, restart the server so it runs the new code:
 ### Who gets in
 
 Tailscale Serve adds the caller's login to each request, and the server accepts only the
-logins named with `--allow`. There is no password or token. Tagged devices have no login
-and are refused. The server listens on loopback only. Programs on the host itself could
-fake the login there, so run it on a machine whose programs and users you trust.
+logins named with `--allow`. Other machines need no password or token. Tagged devices have
+no login and are refused.
+
+The server listens on loopback only. Containers and other programs on the host can reach
+that too, so the server ignores every request without its key. Only Tailscale Serve sends
+the key. It is in `server-key`, readable only by you, and `tailscale serve status` shows it.
+To change it, delete the file, restart the server and publish it again.
+
 `server.log` records who changed something and when, without titles or texts.
 
 ### When the host is away
