@@ -93,6 +93,9 @@ type Instance struct {
 	Allowance time.Duration
 	// Needs is what a machine must have to run its units, such as macos.
 	Needs []string
+	// Schedule is when its agent goes on a round. Other triggers can hand in
+	// work at any time.
+	Schedule Schedule
 	// MayChangeCI: its agents may change what runs in the project's CI. That
 	// runs with the project's secrets as soon as it is pushed, before a human
 	// has seen it.
@@ -112,6 +115,7 @@ func ParseInstance(file []byte) (i Instance, err error) {
 		Allowance int    `yaml:"allowance_minutes"`
 		Needs     words  `yaml:"needs"`
 		CI        bool   `yaml:"may_change_ci"`
+		Schedule  string `yaml:"schedule"`
 	}{Allowance: int(DefaultAllowance / time.Minute)}
 	i.Text, err = split(file, &head)
 	if err != nil {
@@ -125,6 +129,11 @@ func ParseInstance(file []byte) (i Instance, err error) {
 	}
 	if head.Allowance < 1 || head.Allowance > 24*60 {
 		return i, fmt.Errorf("allowance_minutes is %d, want 1 to %d", head.Allowance, 24*60)
+	}
+	if head.Schedule != "" {
+		if i.Schedule, err = ParseSchedule(head.Schedule); err != nil {
+			return i, err
+		}
 	}
 	for _, need := range head.Needs {
 		if !wordRE.MatchString(need) {
