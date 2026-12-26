@@ -111,7 +111,7 @@ func (c *Clone) Hand(ctx context.Context, pack []byte, branch string, guarded []
 	}
 	if others, _ := c.commit(ctx, kept); others != "" {
 		if _, err := c.git(ctx, "merge-base", "--is-ancestor", others, mine); err != nil {
-			return fmt.Errorf("%w, and its commit %s is missing in yours; run: git fetch origin && git merge origin/%s", ErrOthers, others[:10], branch)
+			return fmt.Errorf("%w, and its commit %s is missing in yours. If you have rebased, undo that first; git reflog says where your branch was. Then run: git fetch origin && git merge origin/%s", ErrOthers, others[:10], branch)
 		}
 	}
 	// It is noted first, so a push that is cut off is not taken for someone
