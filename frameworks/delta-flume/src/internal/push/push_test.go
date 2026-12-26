@@ -28,6 +28,7 @@ type phone struct {
 	rang   []string // the titles of the loud messages that "iphone" got
 	count  int
 	tries  int
+	test   push.Message
 }
 
 func (p *phone) Check(address string) error {
@@ -52,6 +53,7 @@ func (p *phone) Send(ctx context.Context, to push.Device, m push.Message) error 
 		return push.ErrRefused
 	}
 	if m.ID == "test" {
+		p.test = m
 		return nil
 	}
 	if p.shown[to.Name] == nil {
@@ -68,7 +70,22 @@ func (p *phone) Send(ctx context.Context, to push.Device, m push.Message) error 
 	return nil
 }
 
+// links are the inbox's addresses, once the devices can reach it.
+type links struct{ on bool }
+
+func (l *links) Unit(k unit.Key) string      { return l.to("unit/" + k.Subject) }
+func (l *links) Report(id string) string     { return l.to("report/" + id) }
+func (l *links) Invite(device string) string { return l.to("invite/" + device) }
+
+func (l *links) to(path string) string {
+	if !l.on {
+		return ""
+	}
+	return "https://inbox/" + path
+}
+
 type world struct {
+	links *links
 	*testing.T
 	db  *store.DB
 	now time.Time
@@ -84,7 +101,8 @@ func newWorld(t *testing.T, devices ...string) *world {
 	}
 	t.Cleanup(func() { db.Close() })
 	w := &world{T: t, db: db, now: time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC), phone: &phone{broken: map[string]error{}, shown: map[string]map[string]push.Message{}}}
-	w.pusher = &push.Pusher{Store: db, Service: w.phone, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }}
+	w.links = new(links)
+	w.pusher = &push.Pusher{Store: db, Service: w.phone, Inbox: w.links, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }}
 	for _, name := range devices {
 		w.add(name)
 		if err := w.pusher.Test(t.Context(), name); err != nil {
@@ -191,12 +209,12 @@ func TestAUnitsMessages(t *testing.T) {
 	done := func(u *unit.Unit) error { return u.Done(at) }
 	w.step("done", start(at), pr, report, done)
 	w.shows("iphone", "Handled: lodash (tiro)") // its checks still run
-	w.step("ready", func(u *unit.Unit) error { return u.Present("https://pr", "v1", "", at) })
+	w.step("ready", func(u *unit.Unit) error { return u.Present("https://pr", "v1", "", false, at) })
 	w.shows("iphone", "Review: lodash (tiro)")
 	if m := w.one("mac"); m.URL != "https://pr" || m.Body != "4.17.21 is out" {
 		t.Errorf("the review: %+v", m)
 	}
-	w.step("a check failed", func(u *unit.Unit) error { return u.Present("https://pr", "v1", "tests fail", at) })
+	w.step("a check failed", func(u *unit.Unit) error { return u.Present("https://pr", "v1", "tests fail", false, at) })
 	if m := w.one("mac"); m.Body != "Not in order: tests fail" {
 		t.Errorf("a problem: %+v", m)
 	}
@@ -241,8 +259,33 @@ func TestReportsAndNothingToDo(t *testing.T) {
 	// A report that was not opened yet stays, and nothing to do is no news.
 	w.step("nothing to do", again("4.17.22 is out"), start(at), func(u *unit.Unit) error { return u.Done(at) })
 	w.shows("iphone", "New report: lodash (tiro)")
+	unread, err := w.db.UnreadReports(t.Context())
+	if err != nil || len(unread) != 1 {
+		t.Fatalf("got %+v, %v", unread, err)
+	}
+	if _, err := w.db.OpenReport(t.Context(), unread[0].ID, at); err != nil {
+		t.Fatal(err)
+	}
+	w.look()
+	w.shows("iphone", "Handled: lodash (tiro)")
 	if len(w.rang) > 0 {
 		t.Errorf("it rang for %q", w.rang)
+	}
+}
+
+func TestLinksToTheInbox(t *testing.T) {
+	w := newWorld(t, "iphone")
+	w.links.on = true
+	at := w.now
+	w.step("why?", start(at), func(u *unit.Unit) error { return u.Ask(at) })
+	if m := w.one("iphone"); m.URL != "https://inbox/unit/lodash" {
+		t.Errorf("a question: %+v", m)
+	}
+	if err := w.pusher.Test(t.Context(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if m := w.test; m.URL != "https://inbox/invite/iphone" || !strings.Contains(m.Body, "ten minutes") {
+		t.Errorf("the test: %+v", m)
 	}
 }
 
@@ -253,7 +296,7 @@ func TestAnotherVersionWhileOneWaits(t *testing.T) {
 		return func(u *unit.Unit) error { return u.HandIn("pull_request", url, true, at) }
 	}
 	present := func(url, version string) func(*unit.Unit) error {
-		return func(u *unit.Unit) error { return u.Present(url, version, "", at) }
+		return func(u *unit.Unit) error { return u.Present(url, version, "", false, at) }
 	}
 	w.step("two", start(at), pr("https://1"), pr("https://2"), func(u *unit.Unit) error { return u.Done(at) }, present("https://1", "a"), present("https://2", "a"))
 	w.shows("iphone", "Review: lodash (tiro)")
@@ -281,8 +324,8 @@ func TestTheBrokenOneOfTwoIsTurnedDown(t *testing.T) {
 		func(u *unit.Unit) error { return u.HandIn("pull_request", "https://1", true, at) },
 		func(u *unit.Unit) error { return u.HandIn("pull_request", "https://2", true, at) },
 		func(u *unit.Unit) error { return u.Done(at) },
-		func(u *unit.Unit) error { return u.Present("https://1", "a", "", at) },
-		func(u *unit.Unit) error { return u.Present("https://2", "a", "tests fail", at) })
+		func(u *unit.Unit) error { return u.Present("https://1", "a", "", false, at) },
+		func(u *unit.Unit) error { return u.Present("https://2", "a", "tests fail", false, at) })
 	before := len(w.rang)
 	w.step("turned down", func(u *unit.Unit) error { return u.TurnDown("https://2", at) })
 	if len(w.rang) != before {
@@ -408,7 +451,7 @@ func TestLostAnswers(t *testing.T) {
 			w.loses = false
 			want := meanwhile(w)
 			// The server has started again since, and knows only what is saved.
-			w.pusher = &push.Pusher{Store: w.db, Service: w.phone, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }}
+			w.pusher = &push.Pusher{Store: w.db, Service: w.phone, Inbox: w.links, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }}
 			w.look()
 			w.shows("iphone", want)
 		})
@@ -421,14 +464,14 @@ func TestLostAnswerToAnotherMessage(t *testing.T) {
 	w := newWorld(t, "iphone")
 	at := w.now
 	present := func(url, version string) func(*unit.Unit) error {
-		return func(u *unit.Unit) error { return u.Present(url, version, "", at) }
+		return func(u *unit.Unit) error { return u.Present(url, version, "", false, at) }
 	}
 	withdraw := func(u *unit.Unit) error { return u.Withdraw("https://2", at) }
 	lost := func(steps ...func(*unit.Unit) error) {
 		w.loses = true
 		w.step("the answer gets lost", steps...)
 		w.loses = false
-		w.pusher = &push.Pusher{Store: w.db, Service: w.phone, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }}
+		w.pusher = &push.Pusher{Store: w.db, Service: w.phone, Inbox: w.links, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }}
 	}
 	w.step("two", start(at),
 		func(u *unit.Unit) error { return u.HandIn("pull_request", "https://1", true, at) },

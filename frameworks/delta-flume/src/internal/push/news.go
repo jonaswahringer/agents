@@ -3,13 +3,12 @@ package push
 import (
 	"crypto/sha256"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
 )
 
-// news is what the user should know about one unit now.
+// news is what the user should know about one unit, or about a report.
 type news struct {
 	Message
 	// topic is the same for everything about a unit until it starts from
@@ -23,45 +22,36 @@ type news struct {
 	waits bool
 }
 
-func newsOf(units []unit.Unit) (all []news) {
+// news lists what the user has to decide, and what they have not read.
+func (p *Pusher) news(units []unit.Unit, reports []unit.Report) (all []news) {
 	for _, u := range units {
-		about := fmt.Sprintf("%s (%s)", cut(u.Key.Subject, 60), u.Key.Project)
-		n := news{topic: u.Key.String() + " " + u.Branch, about: about}
-		what, body := "", u.Detail
-		switch u.Status {
-		case unit.InputRequired:
-			what = "Question"
-		case unit.Failed:
-			what = "Failed"
-		case unit.InReview:
-			waits := with(u, unit.Waiting)
-			if slices.ContainsFunc(waits, func(o unit.Output) bool { return !o.Ready }) {
-				all = append(all, n)
-				continue
+		topic, waits := u.Key.String()+" "+u.Branch, u.With(unit.Waiting)
+		if !u.NeedsHuman() {
+			if u.Status == unit.InReview {
+				all = append(all, news{topic: topic})
 			}
-			what, body, n.URL = "Review", u.Message, waits[0].URL
-			for _, o := range waits {
-				if o.Problem != "" {
-					body = "Not in order: " + o.Problem
-				}
-				n.marks = append(n.marks, mark(u.Run, o.URL, o.Version, o.Problem))
-			}
-		case unit.Landed:
-			// When a human accepted something, they know about it.
-			reports := with(u, unit.NotNeeded)
-			if len(reports) == 0 || len(with(u, unit.Accepted)) > 0 {
-				continue
-			}
-			what, body, n.URL = "New report", u.Message, reports[len(reports)-1].URL
-		default:
 			continue
 		}
-		n.waits, n.Loud = true, u.Status != unit.Landed
-		n.Title, n.Body = what+": "+about, cut(body, 600)
-		if n.marks == nil {
-			n.marks = []string{mark(u.Run, what, body, n.URL)}
+		url := p.Inbox.Unit(u.Key)
+		if url == "" && u.Status == unit.InReview {
+			url = waits[0].URL
 		}
-		all = append(all, n)
+		what, body := asks(u)
+		marks := []string{mark(u.Run, what, body)}
+		if u.Status == unit.InReview {
+			marks = nil
+			for _, o := range waits {
+				marks = append(marks, mark(u.Run, o.URL, o.Version, o.Problem))
+			}
+		}
+		all = append(all, tell(topic, u.Key, Message{Title: what, Body: body, URL: url, Loud: true}, marks...))
+	}
+	for _, r := range reports {
+		url := p.Inbox.Report(r.ID)
+		if url == "" {
+			url = r.URL
+		}
+		all = append(all, tell(r.ID, r.Key, Message{Title: "New report", Body: r.Message, URL: url}, mark(0, r.ID)))
 	}
 	return all
 }
@@ -72,6 +62,28 @@ func mark(run int, what ...string) string {
 	return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%d %q", run, what)))[:16]
 }
 
+func tell(topic string, k unit.Key, m Message, marks ...string) news {
+	about := fmt.Sprintf("%s (%s)", cut(k.Subject, 60), k.Project)
+	m.Title, m.Body = m.Title+": "+about, cut(m.Body, 600)
+	return news{m, topic, about, marks, true}
+}
+
+// asks says what a unit needs from a human, and what they should know for it.
+func asks(u unit.Unit) (what, body string) {
+	switch u.Status {
+	case unit.InputRequired:
+		return "Question", u.Detail
+	case unit.Failed:
+		return "Failed", u.Detail
+	}
+	for _, o := range u.With(unit.Waiting) {
+		if o.Problem != "" {
+			return "Review", "Not in order: " + o.Problem
+		}
+	}
+	return "Review", u.Message
+}
+
 // handled takes the place of a message that no longer waits for anyone.
 func handled(about string) Message {
 	return Message{Title: "Handled: " + about, Body: "It no longer waits for you."}
@@ -80,15 +92,6 @@ func handled(about string) Message {
 // checking takes the place of one that will wait for the user again.
 func checking(about string) Message {
 	return Message{Title: "Checks run again: " + about, Body: "There is a new version. You hear when it is ready."}
-}
-
-func with(u unit.Unit, d unit.Decision) (outputs []unit.Output) {
-	for _, o := range u.Outputs {
-		if o.Decision == d {
-			outputs = append(outputs, o)
-		}
-	}
-	return outputs
 }
 
 // cut shortens a text to about so many bytes.

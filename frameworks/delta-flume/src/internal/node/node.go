@@ -212,10 +212,14 @@ func Run(ctx context.Context, c Config) error {
 func (n *Node) sync(ctx context.Context) error {
 	report := api.Report{Capacity: n.Capacity, Has: n.Has, Ended: []api.Ended{}}
 	reported := map[*agent]bool{}
+	var stuck error
 	for _, a := range n.all() {
 		over := a.isOver() // before it is told, because an agent speaks before it is over
 		if err := a.tell(ctx); err != nil {
-			return err
+			// The server may only be unable to take in this one thing, so the
+			// other agents and their units must not wait for it.
+			stuck = errors.Join(stuck, err)
+			continue
 		}
 		if over {
 			report.Ended = append(report.Ended, api.Ended{Run: a.Run, Reason: short(a.reason)})
@@ -254,7 +258,7 @@ func (n *Node) sync(ctx context.Context) error {
 			n.agents = append(n.agents, n.start(ctx, w))
 		}
 	}
-	return nil
+	return stuck
 }
 
 // short cuts a reason to what a person wants to read. An agent can have

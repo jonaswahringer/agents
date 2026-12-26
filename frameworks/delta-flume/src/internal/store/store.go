@@ -93,6 +93,16 @@ CREATE TABLE pushes ( -- the newest one about each topic on each device
   at     INTEGER NOT NULL,
   PRIMARY KEY (device, topic)
 ) STRICT, WITHOUT ROWID;
+`, `
+CREATE TABLE reports (
+  id      TEXT PRIMARY KEY,
+  key     TEXT NOT NULL,    -- of its unit
+  message TEXT NOT NULL,    -- what the unit was about
+  url     TEXT NOT NULL,
+  at      INTEGER NOT NULL,
+  read_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX reports_by_time ON reports (read_at > 0, at);
 `}
 
 // Entry is one line of the log: a step a unit took.
@@ -239,7 +249,10 @@ func (db *DB) Change(ctx context.Context, key unit.Key, step func(old *unit.Unit
 		}
 		_, err = tx.ExecContext(ctx, "INSERT INTO log (unit_id, at, status, detail) VALUES (?, ?, ?, ?)",
 			id, millis(next.UpdatedAt), string(next.Status), detail)
-		return err
+		if err != nil {
+			return err
+		}
+		return saveReports(ctx, tx, unit.NewReports(before, *next))
 	})
 }
 
@@ -248,6 +261,15 @@ func (db *DB) Change(ctx context.Context, key unit.Key, step func(old *unit.Unit
 func (db *DB) Units(ctx context.Context, statuses ...unit.Status) ([]unit.Unit, error) {
 	text, args := unitsWith(statuses)
 	return query(ctx, db.read, scanUnit, text, args...)
+}
+
+// Unit returns the unit under key, or nil when there is none.
+func (db *DB) Unit(ctx context.Context, key unit.Key) (*unit.Unit, error) {
+	u, err := scanUnit(db.read.QueryRowContext(ctx, unitByKey, key.String()))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return &u, err
 }
 
 // Log returns the newest log lines, oldest first, and at most limit of them.

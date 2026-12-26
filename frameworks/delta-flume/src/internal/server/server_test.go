@@ -17,6 +17,7 @@ import (
 
 	"github.com/jonaswahringer/delta-flume/src/internal/access"
 	"github.com/jonaswahringer/delta-flume/src/internal/flume"
+	"github.com/jonaswahringer/delta-flume/src/internal/inbox"
 	"github.com/jonaswahringer/delta-flume/src/internal/project"
 	"github.com/jonaswahringer/delta-flume/src/internal/push"
 	"github.com/jonaswahringer/delta-flume/src/internal/store"
@@ -86,12 +87,14 @@ func newServer(t *testing.T) (*store.DB, map[access.Kind]caller) {
 	log, clock := slog.New(slog.DiscardHandler), func() time.Time { return now }
 	s := &Server{Store: db, Projects: projects{}, Log: log, Now: clock, Flume: flume.New(flume.Config{
 		Store: db, Projects: projects{}, Types: vessels.Files, Log: log, Now: clock,
-	}), Push: &push.Pusher{Store: db, Service: pushes{}, Log: log, Now: clock}}
+	})}
+	s.Inbox = &inbox.Inbox{Flume: s.Flume, Store: db, Address: "http://mini:7420", Log: log, Now: clock}
+	s.Push = &push.Pusher{Store: db, Service: pushes{}, Inbox: s.Inbox, Log: log, Now: clock}
 	if _, err := s.Push.Add(t.Context(), "iphone", "https://bark.example/secret"); err != nil {
 		t.Fatal(err)
 	}
 	callers := map[access.Kind]caller{"": {t, s.Handler(), ""}}
-	for _, kind := range []access.Kind{access.Device, access.Script, access.Node} {
+	for _, kind := range []access.Kind{access.Device, access.Script, access.Node, access.Browser} {
 		token, secret, err := access.New(string(kind), kind, now)
 		if err != nil {
 			t.Fatal(err)
@@ -213,9 +216,10 @@ func TestWhoMayDoWhat(t *testing.T) {
 		{"POST", "/push/devices", `{"name":"mac","address":"https://bark.example/key"}`, []access.Kind{device}},
 		{"DELETE", "/push/devices/iphone", "", []access.Kind{device}},
 		{"POST", "/push/test", `{"name":""}`, []access.Kind{device}},
+		{"POST", "/invites", `{"name":"ipad"}`, []access.Kind{device}},
 	}
 	for _, p := range paths {
-		for kind := range map[access.Kind]bool{"": true, device: true, script: true, node: true} {
+		for kind := range map[access.Kind]bool{"": true, device: true, script: true, node: true, access.Browser: true} {
 			want := http.StatusForbidden
 			switch {
 			case kind == "":
@@ -310,14 +314,15 @@ func TestTokens(t *testing.T) {
 	if _, me := macbook.call("GET", "/me", ""); field(me, "name") != "macbook" || field(me, "kind") != "device" {
 		t.Errorf("the new token is %v", me)
 	}
-	if _, all := device.call("GET", "/tokens", ""); strings.Contains(fmt.Sprint(all), access.Hash(macbook.secret)) || len(all.([]any)) != 4 {
-		t.Errorf("the list is %v, want 4 tokens and no hashes", all)
+	if _, all := device.call("GET", "/tokens", ""); strings.Contains(fmt.Sprint(all), access.Hash(macbook.secret)) || len(all.([]any)) != 5 {
+		t.Errorf("the list is %v, want 5 tokens and no hashes", all)
 	}
 	for body, want := range map[string]int{
 		`{"name":"macbook","kind":"script"}`: http.StatusConflict,
 		`{"name":"Mac Book","kind":"node"}`:  http.StatusBadRequest,
 		`{"name":"x","kind":"admin"}`:        http.StatusBadRequest,
 		`{"name":"x"}`:                       http.StatusBadRequest,
+		`{"name":"x","kind":"browser"}`:      http.StatusBadRequest, // only an invite makes one
 	} {
 		if code, answer := device.call("POST", "/tokens", body); code != want {
 			t.Errorf("%s: got %d %v, want %d", body, code, answer, want)
@@ -338,6 +343,29 @@ func TestTokens(t *testing.T) {
 	}
 	if _, err := db.Token(t.Context(), access.Hash(macbook.secret)); err != nil {
 		t.Errorf("the refused removal removed it: %v", err)
+	}
+}
+
+// TestInvite: a device makes the link, and the inbox behind it takes it.
+func TestInvite(t *testing.T) {
+	_, callers := newServer(t)
+	code, answer := callers[access.Device].call("POST", "/invites", `{"name":""}`)
+	path, full := strings.CutPrefix(field(answer, "link"), "http://mini:7420") // where the user's devices are
+	if code != http.StatusOK || !full || !strings.HasPrefix(path, "/inbox/connect/") {
+		t.Fatalf("got %d %v", code, answer)
+	}
+	if code, answer := callers[access.Device].call("POST", "/invites", `{"name":"My iPad"}`); code != http.StatusBadRequest {
+		t.Errorf("a bad name: got %d %v", code, answer)
+	}
+	w := httptest.NewRecorder()
+	callers[""].h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "POST", path, nil))
+	if w.Code != http.StatusSeeOther || !strings.Contains(w.Header().Get("Set-Cookie"), "HttpOnly") {
+		t.Errorf("using it: got %d %v", w.Code, w.Header())
+	}
+	w = httptest.NewRecorder()
+	callers[""].h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "GET", "/", nil))
+	if w.Header().Get("Location") != "/inbox/" {
+		t.Errorf("the start page: got %v", w.Header())
 	}
 }
 

@@ -69,6 +69,8 @@ type server struct {
 	work  []api.Work
 	heard []string
 	away  int // how many more calls fail
+	// chokes is on an output that it cannot take in for now.
+	chokes string
 }
 
 func (s *server) Sync(_ context.Context, r api.Report) (api.Plan, error) {
@@ -96,6 +98,9 @@ func (s *server) HandIn(_ context.Context, o api.HandedIn) error {
 	if s.away > 0 {
 		s.away--
 		return errors.New("no server answers")
+	}
+	if s.chokes != "" && strings.Contains(o.URL, s.chokes) {
+		return errors.New("GitHub is away")
 	}
 	s.heard = append(s.heard, o.Kind+": "+o.URL)
 	return nil
@@ -260,6 +265,22 @@ func TestHowRunsEnd(t *testing.T) {
 	w.hears("ended: the agent stopped: exit status 3")
 	w.list(w.one("f", 1, `echo "problem: $(head -c 2000000 /dev/zero | tr '\0' x)"`, ""))
 	w.hears("ended: " + short("the agent stopped: "+strings.Repeat("x", 600)))
+}
+
+// TestOneThingGetsStuck: the server answers, but cannot take in one output.
+func TestOneThingGetsStuck(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.chokes = "stuck.html"
+	stuck := w.one("a", 1, `flume report stuck.html text; flume done; echo > said`, "")
+	w.list(stuck)
+	w.file(filepath.Join(w.folder, "runs", strings.ReplaceAll(strings.TrimPrefix(stuck.Branch, "vessel/"), "/", "_"), "repo", "said"))
+	w.list(stuck, w.one("b", 1, `flume done`, ""))
+	w.hears("done")
+	w.mu.Lock()
+	w.chokes = ""
+	w.mu.Unlock()
+	w.hears("report: https://report/stuck.html/text", "done")
 }
 
 func TestTheCheckout(t *testing.T) {

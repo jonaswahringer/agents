@@ -84,7 +84,7 @@ type Sent struct {
 // Store keeps the devices and what was sent. See store.DB.
 type Store interface {
 	Units(ctx context.Context, statuses ...unit.Status) ([]unit.Unit, error)
-	LandedSince(ctx context.Context, since time.Time) ([]unit.Unit, error)
+	UnreadReports(ctx context.Context) ([]unit.Report, error)
 	AddDevice(ctx context.Context, d Device) error
 	RemoveDevice(ctx context.Context, name string) error
 	Devices(ctx context.Context) ([]Device, error)
@@ -99,8 +99,10 @@ type Store interface {
 type Pusher struct {
 	Store   Store
 	Service Service
-	Log     *slog.Logger
-	Now     func() time.Time
+	// Inbox is where the user decides. The messages link there.
+	Inbox Inbox
+	Log   *slog.Logger
+	Now   func() time.Time
 
 	mu sync.Mutex
 	// resting are the devices that something did not get to, and until when
@@ -108,6 +110,15 @@ type Pusher struct {
 	resting map[string]time.Time
 	// unsaved is what was sent and the store did not take.
 	unsaved []Sent
+}
+
+// Inbox gives the addresses that messages link to. They are empty when the
+// devices cannot reach the inbox. See inbox.Inbox.
+type Inbox interface {
+	Unit(key unit.Key) string
+	Report(id string) string
+	// Invite is an address that lets a device in, once.
+	Invite(device string) string
 }
 
 // keyLength is that of a key for AES-256, in characters that a person can copy.
@@ -146,7 +157,11 @@ func (p *Pusher) Test(ctx context.Context, name string) error {
 	}
 	var failed []error
 	for _, d := range devices {
-		err := p.Service.Send(ctx, d, Message{ID: "test", Title: "It works", Body: "delta-flume can reach " + d.Name + ".", Loud: true})
+		m := Message{ID: "test", Title: "It works", Body: "delta-flume can reach " + d.Name + ".", URL: p.Inbox.Invite(d.Name), Loud: true}
+		if m.URL != "" {
+			m.Body += " Tap here within ten minutes to connect it to your inbox."
+		}
+		err := p.Service.Send(ctx, d, m)
 		if err == nil {
 			p.rest(d.Name, time.Time{})
 			err = p.Store.Tested(ctx, d.Name)
@@ -178,13 +193,8 @@ func (p *Pusher) Keep(ctx context.Context, every time.Duration) {
 	}
 }
 
-const (
-	// recent is how long a finished unit is still news.
-	recent = 7 * 24 * time.Hour
-	// pause is how long a device is left alone after something did not get
-	// there.
-	pause = time.Minute
-)
+// pause is how long a device is left alone after something did not get there.
+const pause = time.Minute
 
 func (p *Pusher) round(ctx context.Context) error {
 	devices, err := p.Store.Devices(ctx)
@@ -195,7 +205,7 @@ func (p *Pusher) round(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	landed, err := p.Store.LandedSince(ctx, p.Now().Add(-recent))
+	reports, err := p.Store.UnreadReports(ctx)
 	if err != nil {
 		return err
 	}
@@ -203,7 +213,7 @@ func (p *Pusher) round(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	now := newsOf(append(units, landed...))
+	now := p.news(units, reports)
 	// A device that hangs must not hold up the others.
 	var all sync.WaitGroup
 	for _, d := range devices {
@@ -277,7 +287,7 @@ func (p *Pusher) bring(ctx context.Context, d Device, now []news, last map[strin
 		if !goOn || !n.waits || knows(last[n.topic].Mark, n.marks) {
 			continue
 		}
-		goOn = send(n.Message, Sent{Topic: n.topic, About: n.about, Mark: strings.Join(n.marks, " "), Open: n.Loud})
+		goOn = send(n.Message, Sent{Topic: n.topic, About: n.about, Mark: strings.Join(n.marks, " "), Open: true})
 	}
 	for topic, s := range last {
 		if !goOn || !s.Open || waits[topic] {

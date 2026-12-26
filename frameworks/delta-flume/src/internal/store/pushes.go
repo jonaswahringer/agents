@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/push"
-	"github.com/jonaswahringer/delta-flume/src/internal/unit"
 )
 
 // AddDevice saves a device, and fails with push.ErrTaken when its name is used.
@@ -77,10 +76,3 @@ func (db *DB) AllSent(ctx context.Context) ([]push.Sent, error) {
 		return s, err
 	}, "SELECT device, topic, about, mark, open, at FROM pushes")
 }
-
-// LandedSince returns the units that landed after a time, ordered by key.
-func (db *DB) LandedSince(ctx context.Context, since time.Time) ([]unit.Unit, error) {
-	return query(ctx, db.read, scanUnit, landedSince, string(unit.Landed), millis(since))
-}
-
-const landedSince = "SELECT " + columns + " FROM units WHERE status = ? AND updated_at > ? ORDER BY key"
