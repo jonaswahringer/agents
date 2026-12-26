@@ -73,6 +73,26 @@ ALTER TABLE units ADD COLUMN note TEXT NOT NULL DEFAULT '';
 ALTER TABLE units ADD COLUMN detail TEXT NOT NULL DEFAULT ''; -- of the last log line
 `, `
 ALTER TABLE units ADD COLUMN returned INTEGER NOT NULL DEFAULT 0;
+`, `
+DROP INDEX units_by_status;
+CREATE INDEX units_by_status ON units (status, updated_at);
+
+CREATE TABLE devices ( -- that get a push
+  name    TEXT PRIMARY KEY,
+  address TEXT NOT NULL,
+  key     TEXT NOT NULL,
+  tested  INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE pushes ( -- the newest one about each topic on each device
+  device TEXT NOT NULL,
+  topic  TEXT NOT NULL,
+  about  TEXT NOT NULL,
+  mark   TEXT NOT NULL,
+  open   INTEGER NOT NULL,
+  at     INTEGER NOT NULL,
+  PRIMARY KEY (device, topic)
+) STRICT, WITHOUT ROWID;
 `}
 
 // Entry is one line of the log: a step a unit took.
@@ -198,6 +218,10 @@ func (db *DB) Change(ctx context.Context, key unit.Key, step func(old *unit.Unit
 		case !errors.Is(err, sql.ErrNoRows):
 			return err
 		}
+		var before unit.Unit
+		if old != nil {
+			before = *old
+		}
 		next, detail, err := step(old)
 		if err != nil || next == nil {
 			return err
@@ -206,6 +230,9 @@ func (db *DB) Change(ctx context.Context, key unit.Key, step func(old *unit.Unit
 			return fmt.Errorf("change %s: the unit to save has key %s", key, next.Key)
 		}
 		next.Detail = detail
+		if next.Status == before.Status && (next.Status == unit.InputRequired || next.Status == unit.Failed) {
+			next.Detail = before.Detail // what it asked or why it failed, until it goes on
+		}
 		id, err := save(ctx, tx, next)
 		if err != nil {
 			return err

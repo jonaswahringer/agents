@@ -27,6 +27,10 @@ const (
 	Ask  = "/units/ask"
 	// Output: POST a HandedIn, from the node that has the run.
 	Output = "/units/output"
+	// PushDevices: GET their names; POST a NewPushDevice, get a Secret; DELETE
+	// PushDevices/<name>. PushTest: POST a PushTested to send a message.
+	PushDevices = "/push/devices"
+	PushTest    = "/push/test"
 	// Me: GET the token the caller is using.
 	Me = "/me"
 )
@@ -145,9 +149,21 @@ type NewToken struct {
 	Kind access.Kind `json:"kind"`
 }
 
-// Secret is a new token's secret. The server cannot show it a second time.
+// Secret is a new token's secret, or the key of a new push device. The server cannot show it a second time.
 type Secret struct {
 	Secret string `json:"secret"`
+}
+
+// NewPushDevice lets one of the user's devices get messages.
+type NewPushDevice struct {
+	Name string `json:"name"`
+	// Address is where the push service takes messages for it.
+	Address string `json:"address"`
+}
+
+// PushTested names the device that gets a test. Without a name, all do.
+type PushTested struct {
+	Name string `json:"name"`
 }
 
 // Error is the body of every answer that is not a success.
