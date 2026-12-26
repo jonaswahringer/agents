@@ -13,6 +13,7 @@ import (
 
 	"github.com/jonaswahringer/delta-flume/src/internal/access"
 	"github.com/jonaswahringer/delta-flume/src/internal/flume"
+	"github.com/jonaswahringer/delta-flume/src/internal/lock"
 	"github.com/jonaswahringer/delta-flume/src/internal/project"
 	"github.com/jonaswahringer/delta-flume/src/internal/server"
 	"github.com/jonaswahringer/delta-flume/src/internal/store"
@@ -43,11 +44,14 @@ func serve(ctx context.Context, c call) (err error) {
 	if err != nil {
 		return err
 	}
-	release, err := server.Lock(home.lock())
+	held, err := lock.Take(home.lock())
+	if errors.Is(err, lock.ErrHeld) {
+		return errors.New("another delta-flume server is already running")
+	}
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, release()) }()
+	defer held.Close()
 	db, err := store.Open(ctx, home.database())
 	if err != nil {
 		return err
@@ -81,7 +85,7 @@ func serve(ctx context.Context, c call) (err error) {
 // server. The first token has to come from somewhere, and whoever starts the
 // server can read its files anyway.
 func connectSelf(ctx context.Context, tokens server.Tokens, home home, address string, log *slog.Logger) error {
-	have, err := home.readConnection()
+	have, err := readConnection(home.connectionFile())
 	if errors.Is(err, errNotConnected) {
 		return newConnection(ctx, tokens, home, address, log)
 	}
@@ -90,7 +94,7 @@ func connectSelf(ctx context.Context, tokens server.Tokens, home home, address s
 	}
 	_, err = tokens.Token(ctx, access.Hash(have.Token))
 	if err == nil { // it is this server's own token, so only the address can be old
-		return home.writeConnection(connection{address, have.Token})
+		return writeConnection(home.connectionFile(), connection{address, have.Token})
 	}
 	if !errors.Is(err, access.ErrUnknown) {
 		return err
@@ -124,7 +128,7 @@ func newConnection(ctx context.Context, tokens server.Tokens, home home, address
 		return err
 	}
 	// The file comes first: a token that nobody has would lock everyone out.
-	if err := home.writeConnection(connection{address, secret}); err != nil {
+	if err := writeConnection(home.connectionFile(), connection{address, secret}); err != nil {
 		return err
 	}
 	if err := tokens.AddToken(ctx, token); err != nil {
