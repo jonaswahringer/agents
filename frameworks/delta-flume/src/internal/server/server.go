@@ -1,0 +1,223 @@
+// Package server is delta-flume's API. Every trigger comes in through it, so
+// every check on one is made here.
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/jonaswahringer/delta-flume/src/internal/access"
+	"github.com/jonaswahringer/delta-flume/src/internal/api"
+	"github.com/jonaswahringer/delta-flume/src/internal/project"
+	"github.com/jonaswahringer/delta-flume/src/internal/unit"
+)
+
+// Store keeps the units and the tokens. See store.DB.
+type Store interface {
+	Change(ctx context.Context, key unit.Key, step func(old *unit.Unit) (next *unit.Unit, detail string, err error)) error
+	Tokens
+}
+
+// Projects says which projects there are, and whether the vessel instance that
+// owns a key exists. See project.Projects.
+type Projects interface {
+	Find(ctx context.Context, key unit.Key) error
+	Add(ctx context.Context, p project.Project) error
+	List(ctx context.Context) ([]project.Project, error)
+}
+
+// Server answers the API.
+type Server struct {
+	Store    Store
+	Projects Projects
+	Log      *slog.Logger
+	Now      func() time.Time
+}
+
+// Handler is the API as an HTTP handler. It says who may use each path.
+func (s *Server) Handler() http.Handler {
+	var (
+		device  = []access.Kind{access.Device}
+		handsIn = []access.Kind{access.Device, access.Script}
+		anyone  = []access.Kind{access.Device, access.Script, access.Node}
+	)
+	mux := http.NewServeMux()
+	for path, handler := range map[string]http.Handler{
+		"GET " + api.Me:                    s.only(anyone, s.me),
+		"POST " + api.Triggers:             s.only(handsIn, s.trigger),
+		"GET " + api.Projects:              s.only(device, s.projects),
+		"POST " + api.Projects:             s.only(device, s.addProject),
+		"GET " + api.Tokens:                s.only(device, s.tokens),
+		"POST " + api.Tokens:               s.only(device, s.addToken),
+		"DELETE " + api.Tokens + "/{name}": s.only(device, s.removeToken),
+	} {
+		mux.Handle(path, handler)
+	}
+	return mux
+}
+
+func (s *Server) me(_ http.ResponseWriter, _ *http.Request, caller access.Token) (any, error) {
+	return caller, nil
+}
+
+func (s *Server) trigger(w http.ResponseWriter, r *http.Request, caller access.Token) (any, error) {
+	var in api.Trigger
+	if err := read(w, r, &in); err != nil {
+		return nil, err
+	}
+	now := s.Now()
+	receipt, err := s.takeIn(r.Context(), unit.Submission{
+		Key: in.Key, Message: in.Message, Priority: in.Priority,
+		TriggerName: in.TriggerName, TriggeredBy: caller.Name, TriggeredAt: now,
+	}, now)
+	if err != nil {
+		return nil, err
+	}
+	s.Log.Info(string(receipt.Result), "key", in.Key.String(), "status", receipt.Status, "trigger", in.TriggerName, "by", caller.Name)
+	return receipt, nil
+}
+
+// takeIn makes a unit of a trigger, or gives the message to the unit that has
+// its key.
+func (s *Server) takeIn(ctx context.Context, in unit.Submission, now time.Time) (receipt api.Receipt, err error) {
+	if err := in.Check(); err != nil {
+		return receipt, invalid(err)
+	}
+	if err := s.Projects.Find(ctx, in.Key); err != nil {
+		return receipt, err
+	}
+	err = s.Store.Change(ctx, in.Key, func(old *unit.Unit) (*unit.Unit, string, error) {
+		if old == nil {
+			first := unit.New(in, now)
+			receipt = api.Receipt{Result: api.Queued, Status: first.Status}
+			return &first, "first message, from " + in.TriggerName, nil
+		}
+		fresh, err := old.Receive(in, now)
+		if err != nil {
+			return nil, "", err
+		}
+		if !fresh {
+			receipt = api.Receipt{Result: api.Dropped, Status: old.Status}
+			return nil, "", nil
+		}
+		receipt = api.Receipt{Result: api.Updated, Status: old.Status}
+		return old, "new message, from " + in.TriggerName, nil
+	})
+	return receipt, err
+}
+
+func (s *Server) projects(_ http.ResponseWriter, r *http.Request, _ access.Token) (any, error) {
+	return s.Projects.List(r.Context())
+}
+
+func (s *Server) addProject(w http.ResponseWriter, r *http.Request, caller access.Token) (any, error) {
+	var in project.Project
+	if err := read(w, r, &in); err != nil {
+		return nil, err
+	}
+	if err := s.Projects.Add(r.Context(), in); err != nil {
+		return nil, err
+	}
+	s.Log.Info("project added", "name", in.Name, "by", caller.Name)
+	return in, nil
+}
+
+func (s *Server) tokens(_ http.ResponseWriter, r *http.Request, _ access.Token) (any, error) {
+	return s.Store.Tokens(r.Context())
+}
+
+func (s *Server) addToken(w http.ResponseWriter, r *http.Request, caller access.Token) (any, error) {
+	var in api.NewToken
+	if err := read(w, r, &in); err != nil {
+		return nil, err
+	}
+	kind, err := access.ParseKind(string(in.Kind))
+	if err != nil {
+		return nil, invalid(err)
+	}
+	token, secret, err := access.New(in.Name, kind, s.Now())
+	if err != nil {
+		return nil, invalid(err)
+	}
+	if err := s.Store.AddToken(r.Context(), token); err != nil {
+		return nil, err
+	}
+	s.Log.Info("token created", "name", token.Name, "kind", token.Kind, "by", caller.Name)
+	return api.Secret{Secret: secret}, nil
+}
+
+func (s *Server) removeToken(_ http.ResponseWriter, r *http.Request, caller access.Token) (any, error) {
+	name := r.PathValue("name")
+	if err := s.Store.RemoveToken(r.Context(), name); err != nil {
+		return nil, err
+	}
+	s.Log.Info("token removed", "name", name, "by", caller.Name)
+	return struct{}{}, nil
+}
+
+// maxBody is the most a request can hold, in bytes.
+const maxBody = 1 << 20
+
+// read reads the one JSON object in a request. It refuses fields it does not
+// know, so a misspelled one is not lost.
+func read(w http.ResponseWriter, r *http.Request, into any) error {
+	body := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	body.DisallowUnknownFields()
+	if err := body.Decode(into); err != nil {
+		return invalid(fmt.Errorf("read the request: %w", err))
+	}
+	if _, err := body.Token(); err != io.EOF {
+		return invalid(errors.New("read the request: there is something after the JSON object"))
+	}
+	return nil
+}
+
+// errInvalid is in the error for a request that is wrong in itself.
+var errInvalid = errors.New("not valid")
+
+func invalid(err error) error { return fmt.Errorf("%w: %w", errInvalid, err) }
+
+// codes are the answers to errors that are the caller's to solve. Any other
+// error is the server's own.
+var codes = []struct {
+	err  error
+	code int
+}{
+	{errWho, http.StatusUnauthorized},
+	{errKind, http.StatusForbidden},
+	{errInvalid, http.StatusBadRequest},
+	{project.ErrInvalid, http.StatusBadRequest},
+	{project.ErrUnknown, http.StatusNotFound},
+	{access.ErrUnknown, http.StatusNotFound},
+	{project.ErrTaken, http.StatusConflict},
+	{access.ErrTaken, http.StatusConflict},
+	{access.ErrLast, http.StatusConflict},
+}
+
+func (s *Server) refuse(w http.ResponseWriter, r *http.Request, err error) {
+	code := http.StatusInternalServerError
+	for _, known := range codes {
+		if errors.Is(err, known.err) {
+			code = known.code
+			break
+		}
+	}
+	if code == http.StatusInternalServerError {
+		s.Log.Error("failed", "request", r.Method+" "+r.URL.Path, "error", err)
+	}
+	s.answer(w, code, api.Error{Error: err.Error()})
+}
+
+func (s *Server) answer(w http.ResponseWriter, code int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	if err := json.NewEncoder(w).Encode(body); err != nil {
+		s.Log.Warn("the caller did not get its answer", "error", err)
+	}
+}
