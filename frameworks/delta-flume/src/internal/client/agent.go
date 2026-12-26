@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/api"
+	"github.com/jonaswahringer/delta-flume/src/internal/unit"
 )
 
 // Agent calls the node that an agent runs on.
@@ -56,6 +57,16 @@ func (a *Agent) PR(ctx context.Context, c api.Change) (string, error) {
 // Report publishes a report and returns its address.
 func (a *Agent) Report(ctx context.Context, d api.Document) (string, error) {
 	return a.handIn(ctx, api.AgentReport, d)
+}
+
+// Vessels are the vessels that work can go to.
+func (a *Agent) Vessels(ctx context.Context) (all []api.Vessel, err error) {
+	return all, a.client.call(ctx, quick, http.MethodGet, api.AgentVessels, nil, &all)
+}
+
+// Propose proposes to hand in work for another vessel.
+func (a *Agent) Propose(ctx context.Context, to unit.Route) error {
+	return a.client.call(ctx, quick, http.MethodPost, api.AgentPropose, to, nil)
 }
 
 func (a *Agent) handIn(ctx context.Context, path string, in any) (string, error) {

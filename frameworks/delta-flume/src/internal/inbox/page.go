@@ -24,6 +24,8 @@ type page struct {
 	Notice notice
 	// State changes with what the page shows.
 	State string
+	// Desks are the places that take a new idea.
+	Desks []string
 	// Cards are the units that wait for the user, the most urgent one first.
 	Cards        []card
 	Unread, Read []report
@@ -57,7 +59,7 @@ func newPage(units []api.Unit, unread, read []unit.Report, now time.Time) (page,
 	p := page{State: fmt.Sprintf("%x", sha256.Sum256(all))}
 	for _, u := range units {
 		if !u.NeedsHuman() {
-			p.Others = append(p.Others, other{u.Key, strings.ReplaceAll(string(u.Status), "_", " "), u.Waits})
+			p.Others = append(p.Others, other{u.Key, words(u.Status), u.Waits})
 			continue
 		}
 		p.Cards = append(p.Cards, card{
@@ -79,6 +81,8 @@ func newPage(units []api.Unit, unread, read []unit.Report, now time.Time) (page,
 	}
 	return p, err
 }
+
+func words(s unit.Status) string { return strings.ReplaceAll(string(s), "_", " ") }
 
 // Waiting is how much there is to do.
 func (p page) Waiting() int { return len(p.Cards) + len(p.Unread) }

@@ -66,6 +66,7 @@ Every step is one of three kinds, and only a human's verdict is a decision:
 | Testing (SWE) | keep a project's tests up to date and compact, for example snapshot tests, and sharpen the suite over time | planned |
 | [Maintenance (SWE)](vessels/maintenance@1.md) | keep software secure, up to date and working | defined |
 | [Research](vessels/research@1.md) | answer a question with evidence, in a report | defined |
+| [Triage](vessels/triage@1.md) | find the right vessel for an idea that comes in without one | defined |
 | Meta | improve the overall process, the architecture, or specific vessels | planned |
 
 To add a vessel type, copy [templates/vessel.md](templates/vessel.md) to `vessels/<type>@1.md`. The number is its version: when the rules change, the type gets a new file, and each instance moves to it when a human says so.
@@ -113,7 +114,7 @@ Every other machine and script gets a **token** of its own, which you can take a
 |---|---|---|
 | `device` | your own computers | do everything |
 | `script` | a scan or a CI job | only hand in work |
-| `node` | a machine that runs agents | only fetch work and report on it |
+| `node` | a machine that runs agents | only fetch work, report on it, and read what the vessels of every project cover |
 | `browser` | a browser that you connect to the inbox | only what the inbox shows |
 
 ```
@@ -138,7 +139,7 @@ Each unit gets its own checkout and branch there, and its agent goes on in the s
 |---|---|
 | its own checkout and temporary folders | your home folder, with every login, other disks, and the data and settings of services such as a database |
 | the registries packages come from, such as npm and PyPI | every other website, GitHub included |
-| its node, for the four commands below | the server, and everything else on your network |
+| its node, for the commands below | the server, and everything else on your network |
 
 **Only a research agent reads the web.** It can search, and read any public page, because its vessel type says `reads_web: true`. It judges itself how far to trust a page. A page can still try to mislead it, so it has no login within reach, cannot open a page in your own network, and hands in nothing but a report. Its commands are as closed in as any other agent's.
 
@@ -146,12 +147,13 @@ The settings of the project and your own do not count for an agent, because they
 
 What it can read, it could still send to a package registry, which takes uploads as well. So give a vessel only projects whose code may leave this machine through a mistake of an agent.
 
-**How an agent ends its work.** It has four commands, and the node carries them out with your logins:
+**How an agent ends its work.** It has these commands, and the node carries them out with your logins:
 
 | Command | What happens |
 |---|---|
 | `flume pr` | its branch is pushed, and a PR opened or updated |
 | `flume report` | its report goes to your report store |
+| `flume vessels`, `flume propose` | for triage: see where work can go, and propose a route for you to accept |
 | `flume ask` | the unit waits for your answer |
 | `flume done` | the run ends |
 
@@ -178,11 +180,14 @@ schedule: every sunday at 05:00      # or: every day at …, every month at …
 
 The agent then looks for work itself, and the next round updates the PR of the last one while it is open. Until that round is over, you cannot accept the PR in your inbox. The time is the server's local one. A new schedule waits for its first time, a round that was missed while the server was off starts late, and none starts while the last one is still queued, running or asking you something.
 
+**An idea needs no vessel.** Write it into the box at the top of your inbox. A triage agent compares it with what your vessels cover and proposes where it goes, with which priority and in which words. Nothing starts before you accept that. When no vessel fits, it asks you. For this, one of your projects needs a triage instance, such as `.delta-flume/vessels/triage/ideas.md`.
+
 **Your inbox** is a web page on the server, at `/inbox/`. It shows what waits for you, and you decide right there, on a phone or a computer:
 
 | What waits | What you can do |
 |---|---|
 | a PR or another output | accept it (a PR is merged), turn it down, or ask its agent for changes |
+| a proposed route for an idea | accept it, and the vessel gets the work; turn it down; or say what should be different |
 | an agent's question | answer, or drop the work |
 | a unit that failed | try again, with a hint if you have one, or drop it |
 | a new report | open it, and it counts as read |

@@ -37,6 +37,8 @@ func (n *Node) answer(listener net.Listener) (stop func()) {
 	}))
 	mux.Handle("POST "+api.AgentPR, n.from(n.pullRequest))
 	mux.Handle("POST "+api.AgentReport, n.from(n.report))
+	mux.Handle("GET "+api.AgentVessels, n.from(n.vessels))
+	mux.Handle("POST "+api.AgentPropose, n.from(n.propose))
 	server := &http.Server{Handler: mux, ReadTimeout: 30 * time.Second}
 	go server.Serve(listener)
 	return func() { server.Close() }

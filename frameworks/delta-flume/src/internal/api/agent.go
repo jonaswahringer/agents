@@ -12,6 +12,9 @@ const (
 	AgentPR = "/pr"
 	// AgentReport: POST a Document, get a Link.
 	AgentReport = "/report"
+	// AgentVessels: GET every Vessel. AgentPropose: POST a unit.Route.
+	AgentVessels = "/vessels"
+	AgentPropose = "/propose"
 )
 
 // Question is what an agent needs to know from a human.

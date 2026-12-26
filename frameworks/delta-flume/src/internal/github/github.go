@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/output"
+	"github.com/jonaswahringer/delta-flume/src/internal/unit"
 )
 
 // GitHub talks to GitHub.
@@ -114,13 +115,13 @@ func (g GitHub) Status(ctx context.Context, url string) (s output.Status, err er
 }
 
 // Accept merges a pull request the way its repository merges by default. It
-// refuses when someone has pushed since version.
-func (g GitHub) Accept(ctx context.Context, url, version string) error {
-	repo := pull.FindStringSubmatch(url)
+// refuses when someone has pushed since the output's version.
+func (g GitHub) Accept(ctx context.Context, o unit.Output) error {
+	repo := pull.FindStringSubmatch(o.URL)
 	if repo == nil {
-		return fmt.Errorf("%s is not a pull request on GitHub", url)
+		return fmt.Errorf("%s is not a pull request on GitHub", o.URL)
 	}
-	if version == "" {
+	if o.Version == "" {
 		return errors.New("nobody knows which version this would merge; look again in a moment")
 	}
 	method, err := g.run(ctx, "", "repo", "view", repo[1], "--json", "viewerDefaultMergeMethod", "--jq", ".viewerDefaultMergeMethod")
@@ -133,15 +134,15 @@ func (g GitHub) Accept(ctx context.Context, url, version string) error {
 	}
 	// From here on it has to end well, even when nobody waits for the answer.
 	ctx = context.WithoutCancel(ctx)
-	_, failed := g.run(ctx, "", "pr", "merge", url, how, "--match-head-commit", version)
+	_, failed := g.run(ctx, "", "pr", "merge", o.URL, how, "--match-head-commit", o.Version)
 	// Where something is still missing, such as a review, gh tells GitHub to
 	// merge later. That would take any newer version as well. It can have done
 	// so even when its answer got lost.
-	later, asked := g.run(ctx, "", "pr", "view", url, "--json", "autoMergeRequest", "--jq", ".autoMergeRequest != null")
+	later, asked := g.run(ctx, "", "pr", "view", o.URL, "--json", "autoMergeRequest", "--jq", ".autoMergeRequest != null")
 	if asked == nil && later != "true" {
 		return failed
 	}
-	_, still := g.run(ctx, "", "pr", "merge", url, "--disable-auto")
+	_, still := g.run(ctx, "", "pr", "merge", o.URL, "--disable-auto")
 	if err := errors.Join(failed, asked, still); err != nil {
 		return err
 	}
@@ -164,8 +165,8 @@ func (g GitHub) Belongs(ctx context.Context, origin, url string) (bool, error) {
 }
 
 // TurnDown closes a pull request.
-func (g GitHub) TurnDown(ctx context.Context, url string) error {
-	_, err := g.run(ctx, "", "pr", "close", url)
+func (g GitHub) TurnDown(ctx context.Context, o unit.Output) error {
+	_, err := g.run(ctx, "", "pr", "close", o.URL)
 	return err
 }
 

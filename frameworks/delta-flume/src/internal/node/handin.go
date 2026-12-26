@@ -15,6 +15,7 @@ import (
 	"github.com/jonaswahringer/delta-flume/src/internal/api"
 	"github.com/jonaswahringer/delta-flume/src/internal/output"
 	"github.com/jonaswahringer/delta-flume/src/internal/repo"
+	"github.com/jonaswahringer/delta-flume/src/internal/unit"
 )
 
 // The agent itself can reach neither origin nor a report store. The node hands
@@ -89,6 +90,29 @@ func (n *Node) report(r *http.Request, a *agent) (any, error) {
 		return nil, err
 	}
 	return n.handedIn(r, a, output.Report, url)
+}
+
+// vessels are only for an agent that sends work to them. They say what goes on
+// in every project.
+func (n *Node) vessels(r *http.Request, a *agent) (any, error) {
+	if err := a.may(output.Route); err != nil {
+		return nil, err
+	}
+	return n.Server.Vessels(r.Context())
+}
+
+func (n *Node) propose(r *http.Request, a *agent) (any, error) {
+	var to unit.Route
+	if err := json.NewDecoder(r.Body).Decode(&to); err != nil {
+		return nil, err
+	}
+	if err := a.may(output.Route); err != nil {
+		return nil, err
+	}
+	n.Log.Info("proposed", "key", a.Key.String(), "to", to.Key.String())
+	return struct{}{}, n.says(r, a, func(ctx context.Context) error {
+		return n.Server.HandIn(ctx, api.HandedIn{Run: a.Run, Kind: output.Route, Route: to})
+	}, false)
 }
 
 // may says whether the agent's vessel produces this kind of output.

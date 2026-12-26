@@ -53,6 +53,13 @@ func TestMain(m *testing.M) {
 		if pack, err = repo.Pack(ctx, "."); err == nil {
 			url, err = a.PR(ctx, api.Change{Title: os.Args[2], Body: os.Args[3], Pack: pack})
 		}
+	case "vessels":
+		var all []api.Vessel
+		if all, err = a.Vessels(ctx); err == nil {
+			url = all[0].Type
+		}
+	case "propose":
+		err = a.Propose(ctx, unit.Route{Key: unit.Key{Vessel: "v", Project: "p", Instance: "i", Subject: os.Args[2]}, Priority: unit.Low})
 	case "report":
 		url, err = a.Report(ctx, api.Document{Name: os.Args[2], Text: os.Args[3]})
 	}
@@ -102,8 +109,15 @@ func (s *server) HandIn(_ context.Context, o api.HandedIn) error {
 	if s.chokes != "" && strings.Contains(o.URL, s.chokes) {
 		return errors.New("GitHub is away")
 	}
+	if o.Kind == output.Route {
+		o.URL = o.Route.Key.String()
+	}
 	s.heard = append(s.heard, o.Kind+": "+o.URL)
 	return nil
+}
+
+func (s *server) Vessels(context.Context) ([]api.Vessel, error) {
+	return []api.Vessel{{Type: "maintenance@1"}}, nil
 }
 
 func (s *server) said(run api.Run, what string) error {
@@ -444,6 +458,16 @@ func TestHandingIn(t *testing.T) {
 	w.hears("done")
 	if got := w.file(out); !strings.Contains(got, "does not hand in a pull_request") {
 		t.Errorf("an output the vessel does not have: got %q", got)
+	}
+	sorts := w.one("sorts", 1, commit+say(`flume vessels; flume propose lodash; flume pr title body`), "")
+	sorts.Outputs = []string{output.Route}
+	w.list(sorts, w.one("curious", 1, `flume vessels > '`+out+`.2' 2>&1; flume done`, ""))
+	w.hears("route: v/p/i/lodash", "done", "done")
+	if got := w.file(out); !strings.Contains(got, "maintenance@1") || !strings.Contains(got, "does not hand in a pull_request") {
+		t.Errorf("an agent that sends work on: got %q", got)
+	}
+	if got := w.file(out + ".2"); !strings.Contains(got, "does not hand in a route") {
+		t.Errorf("another agent learns what goes on in every project: %q", got)
 	}
 	free := w.one("free", 1, `mkdir .github; `+strings.ReplaceAll(commit, " b", " .github/b")+`flume pr title body; flume done`, "")
 	free.MayChangeCI = true

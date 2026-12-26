@@ -24,6 +24,7 @@ type Server interface {
 	Done(ctx context.Context, run api.Run) error
 	Ask(ctx context.Context, asked api.Asked) error
 	HandIn(ctx context.Context, o api.HandedIn) error
+	Vessels(ctx context.Context) ([]api.Vessel, error)
 }
 
 // PullRequests is where changes are proposed. See github.GitHub.

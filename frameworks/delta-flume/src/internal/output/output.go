@@ -9,6 +9,8 @@ import "errors"
 const (
 	PullRequest = "pull_request"
 	Report      = "report"
+	// Route is a proposal to hand in work for another vessel.
+	Route = "route"
 )
 
 // ErrLater: the service has taken the acceptance, and carries it out later.

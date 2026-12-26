@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/api"
+	"github.com/jonaswahringer/delta-flume/src/internal/output"
 	"github.com/jonaswahringer/delta-flume/src/internal/project"
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
 	"github.com/jonaswahringer/delta-flume/src/internal/vessel"
@@ -32,6 +33,8 @@ type Projects interface {
 	// Find may wait for the project's origin, and Instance never does.
 	Find(ctx context.Context, key unit.Key) (vessel.Instance, error)
 	Instance(ctx context.Context, key unit.Key) (vessel.Instance, error)
+	// Instances returns every one it can read, whatever the error.
+	Instances(ctx context.Context) ([]project.Instance, error)
 	List(ctx context.Context) ([]project.Project, error)
 }
 
@@ -43,8 +46,8 @@ type Config struct {
 	Types fs.FS
 	Log   *slog.Logger
 	Now   func() time.Time
-	// Services know how the outputs of a kind are doing. A human can decide on
-	// the others at once.
+	// Services carry out decisions about the outputs of a kind. A human can
+	// decide at once on those that no service watches.
 	Services map[string]Service
 	// RaiseEvery is how long a unit waits for each step up in the queue.
 	RaiseEvery time.Duration
@@ -149,12 +152,25 @@ func (f *Flume) ended(ctx context.Context, node string, e api.Ended) error {
 
 // Done takes in that a run's agent is finished.
 func (f *Flume) Done(ctx context.Context, node string, run api.Run) error {
-	return f.inRun(ctx, node, run, func(u *unit.Unit) (string, error) { return "the agent is done", u.Done(f.Now()) })
+	return f.inRun(ctx, node, run, func(u *unit.Unit) (string, error) {
+		if err := u.Done(f.Now()); err != nil {
+			return "", err
+		}
+		for _, o := range u.With(unit.Waiting) {
+			// There are no checks to wait for where no service watches.
+			if _, watched := f.Services[o.Kind].(Watched); !watched {
+				if err := u.Present(o.URL, "", "", false, f.Now()); err != nil {
+					return "", err
+				}
+			}
+		}
+		return "the agent is done", nil
+	})
 }
 
 // HandIn records an output of a run.
 func (f *Flume) HandIn(ctx context.Context, node string, o api.HandedIn) error {
-	if s := f.Services[o.Kind]; s != nil {
+	if s, ok := f.Services[o.Kind].(Watched); ok {
 		// A human accepts it as the project's, and with their own login.
 		repo, err := f.repo(ctx, o.Key.Project)
 		if err != nil {
@@ -166,6 +182,11 @@ func (f *Flume) HandIn(ctx context.Context, node string, o api.HandedIn) error {
 			return fmt.Errorf("%w: %s", ErrForeign, o.URL)
 		}
 	}
+	if o.Kind == output.Route {
+		if err := f.checkRoute(ctx, o.Route); err != nil {
+			return err
+		}
+	}
 	return f.inRun(ctx, node, o.Run, func(u *unit.Unit) (string, error) {
 		rules, err := vessel.ReadType(f.Types, vessel.Ref{Type: u.Key.Vessel, Version: u.VesselVersion})
 		if err != nil {
@@ -174,6 +195,9 @@ func (f *Flume) HandIn(ctx context.Context, node string, o api.HandedIn) error {
 		decision, ok := rules.Outputs[o.Kind]
 		if !ok {
 			return "", fmt.Errorf("%w: %s has no output %q", ErrKind, rules.Ref, o.Kind)
+		}
+		if o.Kind == output.Route {
+			return "proposed " + o.Route.Key.String(), u.Propose(o.Kind, o.Route, f.Now())
 		}
 		return "handed in " + o.URL, u.HandIn(o.Kind, o.URL, decision == vessel.NeedsDecision, f.Now())
 	})

@@ -248,6 +248,35 @@ func TestReceive(t *testing.T) {
 	}
 }
 
+// TestStands: what a human accepted is not replaced by what comes after it,
+// until the unit is over.
+func TestStands(t *testing.T) {
+	first, second := submission("idea one"), submission("idea two")
+	first.Stands, first.Priority = true, High
+	second.Stands, second.Priority = true, Low
+	start := func(u *Unit) error { return u.Start("mac", Terms{1, 60}, at) }
+	for name, tc := range map[string]struct {
+		before func(u *Unit) error
+		want   string
+	}{
+		"it waits":             {func(*Unit) error { return nil }, "idea one" + also + "idea two"},
+		"its agent works":      {start, "idea one" + also + "idea two"},
+		"its agent failed":     {func(u *Unit) error { return errors.Join(start(u), u.Fail(at)) }, "idea one" + also + "idea two"},
+		"its agent had it all": {func(u *Unit) error { return errors.Join(start(u), u.Done(at)) }, "idea two"},
+	} {
+		u := New(first, at)
+		if err := tc.before(&u); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if fresh, err := u.Receive(second, at); !fresh || err != nil || u.Message != tc.want {
+			t.Errorf("%s: got %v, %v and %q, want %q", name, fresh, err, u.Message, tc.want)
+		}
+		if tc.want != second.Message && u.Priority != High {
+			t.Errorf("%s: got priority %v, want the highest one", name, u.Priority)
+		}
+	}
+}
+
 // TestOldRun gives a unit to a second agent and lets the first one speak up.
 func TestOldRun(t *testing.T) {
 	u := New(submission("lodash 4.17.20 is vulnerable"), at)
