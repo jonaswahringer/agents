@@ -40,6 +40,8 @@ var commands = []command{
 	{"delta", "trigger", "hand in one piece of work", trigger},
 	{"flume", "queue", "show the work and what it waits for", queue},
 	{"flume", "retry", "try failed work again", retry},
+	{"flume", "pr", "for agents: hand in a change as a pull request", pr},
+	{"flume", "report", "for agents: hand in a report", report},
 	{"flume", "done", "for agents: say that you are finished", done},
 	{"flume", "ask", "for agents: ask a human something, and stop", ask},
 	{whole, "serve", "run the server", serve},

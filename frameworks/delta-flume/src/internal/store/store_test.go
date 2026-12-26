@@ -123,6 +123,7 @@ func TestUnitAndLogSurviveARestart(t *testing.T) {
 			Key: vite.Key, Message: "vite 7.2 has one too", Priority: unit.Critical,
 			TriggerName: "submit", TriggeredBy: "a human", TriggeredAt: at.Add(5 * time.Minute),
 		}, at.Add(5*time.Minute))
+		u.Returned = 2 // which it cannot be here, but it has to be stored
 		return err
 	})
 	// A field nobody filled in here would hide that it is not stored.
