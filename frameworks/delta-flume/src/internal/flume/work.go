@@ -84,7 +84,7 @@ Each of the two ends your work, so run it last. A run that ends without either c
 
 // update is what the agent that had the unit before is told.
 func update(u unit.Unit) string {
-	return "You go on with the unit " + u.Key.String() + ".\n\n" + message(u)
+	return "You go on with the unit " + u.Key.String() + `. What was in your way before may be gone: try again what was refused, or got no answer. End with "flume done" or "flume ask", as before.` + "\n\n" + message(u)
 }
 
 func message(u unit.Unit) string {

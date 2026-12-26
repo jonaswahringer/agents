@@ -75,6 +75,7 @@ func (r Runner) Command(job node.Job) (*exec.Cmd, error) {
 		// can change the project's.
 		"--setting-sources", "", "--strict-mcp-config",
 		"--tools", strings.Join(tools, ","),
+		"--append-system-prompt", refused,
 	}
 	if r.Model != "" {
 		args = append(args, "--model", r.Model)
@@ -88,15 +89,21 @@ func (r Runner) Command(job node.Job) (*exec.Cmd, error) {
 	cmd := exec.Command(r.Program, args...)
 	cmd.Dir = job.Repo
 	// Claude Code gives its shell a temporary folder that all its sessions
-	// share. It reads this file before every command, which puts that right.
+	// share. It reads this file before every command, which puts that right. The
+	// second line is for zsh, which keeps the text of a <<EOF in /tmp otherwise.
 	shell := filepath.Join(job.Folder, "shell")
-	if err := os.WriteFile(shell, fmt.Appendf(nil, "export TMPDIR='%s'\n", job.Temp), 0o600); err != nil {
+	if err := os.WriteFile(shell, fmt.Appendf(nil, "export TMPDIR='%s'\nexport TMPPREFIX='%[1]s/zsh'\n", job.Temp), 0o600); err != nil {
 		return nil, err
 	}
 	cmd.Env = append(job.Env, "CLAUDE_CODE_TMPDIR="+job.Temp, "CLAUDE_ENV_FILE="+shell)
 	cmd.Stdin = strings.NewReader(prompt)
 	return cmd, nil
 }
+
+// refused is for an agent that would take one refused command as a sign that it
+// may run nothing at all, and give up. Claude Code asks about some commands
+// only because of how they are written, even in a sandbox.
+const refused = `Nobody is there to approve a shell command. When one is refused, that is about how this one is written, such as a cd together with a variable in front of a program. It says nothing about other commands. Split it into simple ones, one call each, and go on.`
 
 var tools = []string{"Bash", "Read", "Edit", "Write", "Glob", "Grep", "Task", "TodoWrite"}
 
