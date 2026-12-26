@@ -92,12 +92,12 @@ To set up a vessel in a project, follow [new-instance.md](new-instance.md).
 
 ## The program
 
-One program runs the fixed parts, under three names: **`delta`** routes the work, **`flume`** does it, and **`delta-flume`** manages the whole. `dfl` is short for each of them. **So far it only takes work in and queues it; no agents start yet.** The code is in [src/](src/).
+One program runs the fixed parts, under three names: **`delta`** routes the work, **`flume`** does it, and **`delta-flume`** manages the whole. `dfl` is short for each of them. **So far it takes work in and gives it to nodes; the part that runs agents on a node comes next.** The code is in [src/](src/).
 
 On the machine that is always on:
 
 ```
-cd src && go build -o ~/.local/bin/delta-flume ./cmd/delta-flume
+go build -o ~/.local/bin/delta-flume ./src/cmd/delta-flume
 for name in delta flume dfl; do ln -sf delta-flume ~/.local/bin/$name; done
 
 delta-flume serve --listen 100.64.0.1:7420
@@ -112,7 +112,7 @@ Every other machine and script gets a **token** of its own, which you can take a
 |---|---|---|
 | `device` | your own computers | do everything |
 | `script` | a scan or a CI job | only hand in work |
-| `node` | a machine that runs agents | nothing yet |
+| `node` | a machine that runs agents | only fetch work and report on it |
 
 ```
 delta-flume token create --name macbook --kind device    # on a connected machine
@@ -128,7 +128,16 @@ delta trigger --key maintenance/tiro/dependencies/lodash \
   --message "lodash 4.17.20 → 4.17.21" --priority low --trigger-name weekly-scan
 ```
 
-The answer is `queued`, `updated` (a new message for a known key) or `dropped` (nothing new). A project or instance that doesn't exist is refused. A newly merged one is found at once, but a deleted one is only noticed after the next fetch. A script without a home folder sets `DELTA_FLUME_SERVER` and `DELTA_FLUME_TOKEN`, or sends the same four fields as JSON to `POST /triggers`.
+The answer is `queued`, `updated` (a new message for a known key) or `dropped` (nothing new). A project or instance that doesn't exist, or whose file has a mistake, is refused. A newly merged instance is found at once; any other change to one counts within about two minutes. A script without a home folder sets `DELTA_FLUME_SERVER` and `DELTA_FLUME_TOKEN`, or sends the same four fields as JSON to `POST /triggers`.
+
+See the work and what it waits for, and try failed work again:
+
+```
+flume queue
+flume retry --key maintenance/tiro/dependencies/lodash --note "the registry is back"
+```
+
+**Which work starts first:** the highest priority, then what has waited longest. Every two weeks in the queue count as one step up, at most to high (`--raise-every` changes that). **Where it runs:** on any node that has room and what the instance `needs`. A unit goes back to the node it was on, unless that one takes no work or has been silent for two minutes. If a node disappears for good, `flume retry` gives its running work to another one.
 
 These are all the statuses a unit can have, and everything that changes one:
 
@@ -136,15 +145,13 @@ These are all the statuses a unit can have, and everything that changes one:
 stateDiagram-v2
   [*] --> queued: a first message arrives
   queued --> running: a node starts the agent
-  queued --> failed: the start keeps failing
   running --> in_review: the agent finishes, an output waits for a human
   running --> landed: the agent finishes, no output needs a decision
   running --> input_required: the agent asks a human
   running --> closed: the agent finishes, nothing came of it
-  running --> failed: the agent is silent or over its limit
+  running --> failed: the agent cannot start, is silent or over its limit
   running --> queued: the run ends, a newer message waits
-  input_required --> running: a human answers
-  input_required --> queued: a new message arrives
+  input_required --> queued: a human answers, or a new message arrives
   in_review --> landed: a human accepts, such as by merging
   in_review --> closed: a human turns it down
   in_review --> queued: a new message arrives

@@ -2,6 +2,7 @@ package unit
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -13,7 +14,6 @@ import (
 // chart is every arrow of the unit's statechart, as "from > to: why".
 var chart = []string{
 	"queued > running: start",
-	"queued > failed: fail",
 	"running > failed: fail",
 	"running > input_required: ask",
 	"running > in_review: done", // an output waits for a decision
@@ -22,7 +22,7 @@ var chart = []string{
 	"running > queued: fail",    // these three: a newer message waits
 	"running > queued: ask",
 	"running > queued: done",
-	"input_required > running: answer",
+	"input_required > queued: answer",
 	"input_required > queued: message",
 	"in_review > landed: accept",
 	"in_review > landed: turn down", // another output was accepted
@@ -64,7 +64,7 @@ func TestLifecycleMatchesTheChart(t *testing.T) {
 			return err
 		},
 		"start": func(s *state) error {
-			err := s.unit.Start("mac", 1, at)
+			err := s.unit.Start("mac", Terms{1, 60}, at)
 			if err == nil {
 				s.read = s.sent
 			}
@@ -75,9 +75,9 @@ func TestLifecycleMatchesTheChart(t *testing.T) {
 		"hand in a prototype": func(s *state) error { return s.unit.HandIn("prototype", "prototype", true, at) },
 		"hand in a report":    func(s *state) error { return s.unit.HandIn("report", "report", false, at) },
 		"ask":                 func(s *state) error { return s.unit.Ask(at) },
-		"answer":              func(s *state) error { return s.unit.Answer(at) },
+		"answer":              func(s *state) error { return s.unit.Answer("yes", at) },
 		"done":                func(s *state) error { return s.unit.Done(at) },
-		"retry":               func(s *state) error { return s.unit.Retry(at) },
+		"retry":               func(s *state) error { return s.unit.Retry("skip the slow test", at) },
 		// What follows the colon is not part of the arrow's name.
 		"accept: PR":           func(s *state) error { return s.unit.Accept("pr", at) },
 		"accept: prototype":    func(s *state) error { return s.unit.Accept("prototype", at) },
@@ -85,6 +85,11 @@ func TestLifecycleMatchesTheChart(t *testing.T) {
 		"turn down: prototype": func(s *state) error { return s.unit.TurnDown("prototype", at) },
 	}
 	id := func(s state) string {
+		s.unit.Run = 0 // counts up forever, and no step depends on it
+		if s.unit.Branch != "" {
+			s.unit.Branch = "a branch" // has the run in its name
+		}
+		s.unit.Note = strings.TrimSuffix(strings.ReplaceAll(s.unit.Note, "\n\nskip the slow test", ""), "\n\n") // grows with every retry
 		text, err := json.Marshal(s.unit)
 		if err != nil {
 			t.Fatal(err)
@@ -151,6 +156,10 @@ func brokenRule(u Unit, sent, read int) string {
 		return "stopped before an agent got the newest message"
 	case u.Unread != (read != sent):
 		return "unread is wrong"
+	case u.Note != "" && u.Status != Queued && u.Status != Running && u.Status != Failed:
+		return "a note is left over from an earlier run"
+	case u.Status == Running && u.Given == "":
+		return "running without a message"
 	}
 	return ""
 }
@@ -167,7 +176,7 @@ func TestOutputs(t *testing.T) {
 		if _, err := u.Receive(submission("a newer version"), at); err != nil {
 			return err
 		}
-		return u.Start("mac", 1, at)
+		return u.Start("mac", Terms{1, 60}, at)
 	}
 	type steps = []func(*Unit) error
 
@@ -189,7 +198,7 @@ func TestOutputs(t *testing.T) {
 		"merged while a newer message is read": {steps{pr, done, again, accept("pr"), done}, Landed, 1},
 	} {
 		u := New(submission("lodash 4.17.20 is vulnerable"), at)
-		if err := u.Start("mac", 1, at); err != nil {
+		if err := u.Start("mac", Terms{1, 60}, at); err != nil {
 			t.Fatal(err)
 		}
 		for i, step := range tc.steps {
@@ -225,5 +234,41 @@ func TestReceive(t *testing.T) {
 	other.Key.Subject = "vite"
 	if _, err := u.Receive(other, later); err == nil {
 		t.Error("a submission for another key must be refused")
+	}
+}
+
+// TestOldRun gives a unit to a second agent and lets the first one speak up.
+func TestOldRun(t *testing.T) {
+	u := New(submission("lodash 4.17.20 is vulnerable"), at)
+	if err := u.In(0); !errors.Is(err, ErrOldRun) {
+		t.Errorf("a unit that never ran: %v", err)
+	}
+	for _, step := range []error{u.Start("mac", Terms{1, 60}, at), u.In(1), u.Fail(at), u.Retry("", at), u.Start("linux", Terms{1, 60}, at), u.In(2)} {
+		if step != nil {
+			t.Fatal(step)
+		}
+	}
+	if err := u.In(1); !errors.Is(err, ErrOldRun) {
+		t.Errorf("the first agent: %v", err)
+	}
+	if err := errors.Join(u.Done(at), u.In(2)); !errors.Is(err, ErrOldRun) {
+		t.Errorf("an agent that is done: %v", err)
+	}
+}
+
+// TestNotes: what a human said gets to an agent, even when a start fails.
+func TestNotes(t *testing.T) {
+	u := New(submission("a PR"), at)
+	start := func() error { return u.Start("mac", Terms{1, 60}, at) }
+	for _, step := range []error{start(), u.Ask(at), u.Answer("use MIT", at), start(), u.Fail(at), u.Retry("and hurry", at), start()} {
+		if step != nil {
+			t.Fatal(step)
+		}
+	}
+	if u.Note != "use MIT\n\nand hurry" {
+		t.Errorf("the note is %q", u.Note)
+	}
+	if err := u.Done(at); err != nil || u.Note != "" {
+		t.Errorf("after the run: %q, %v", u.Note, err)
 	}
 }

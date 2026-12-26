@@ -1,0 +1,299 @@
+// Package flume does the work that delta hands it: it gives every queued unit
+// to a node, and keeps track of what the nodes make of it.
+package flume
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jonaswahringer/delta-flume/src/internal/api"
+	"github.com/jonaswahringer/delta-flume/src/internal/project"
+	"github.com/jonaswahringer/delta-flume/src/internal/unit"
+	"github.com/jonaswahringer/delta-flume/src/internal/vessel"
+)
+
+// Store keeps the units. See store.DB.
+type Store interface {
+	Change(ctx context.Context, key unit.Key, step func(old *unit.Unit) (next *unit.Unit, detail string, err error)) error
+	Units(ctx context.Context, statuses ...unit.Status) ([]unit.Unit, error)
+}
+
+// Projects reads the vessel instances. See project.Projects.
+type Projects interface {
+	// Find may wait for the project's origin, and Instance never does.
+	Find(ctx context.Context, key unit.Key) (vessel.Instance, error)
+	Instance(ctx context.Context, key unit.Key) (vessel.Instance, error)
+	List(ctx context.Context) ([]project.Project, error)
+}
+
+// Config is what a Flume works with.
+type Config struct {
+	Store    Store
+	Projects Projects
+	// Types has the vessel types. See vessels.Files.
+	Types fs.FS
+	Log   *slog.Logger
+	Now   func() time.Time
+	// RaiseEvery is how long a unit waits for each step up in the queue.
+	RaiseEvery time.Duration
+}
+
+// Flume gives units to nodes.
+type Flume struct {
+	Config
+	began time.Time
+
+	// mu makes the nodes take their turns, so that two never get one unit.
+	mu    sync.Mutex
+	nodes map[string]node
+}
+
+// node is what a node said about itself last.
+type node struct {
+	seen     time.Time
+	capacity int
+	has      []string
+}
+
+// New returns a Flume that has not heard from any node yet.
+func New(c Config) *Flume {
+	return &Flume{Config: c, began: c.Now(), nodes: map[string]node{}}
+}
+
+// quiet is after how long without a report a node counts as gone.
+const quiet = 2 * time.Minute
+
+// Check returns nil when there is a vessel instance that can take the key.
+func (f *Flume) Check(ctx context.Context, key unit.Key) error {
+	i, err := f.Projects.Find(ctx, key)
+	if err == nil {
+		_, err = vessel.ReadType(f.Types, i.Vessel)
+	}
+	return err
+}
+
+// Sync takes a node's report and answers with the work it should be doing.
+func (f *Flume) Sync(ctx context.Context, name string, report api.Report) ([]api.Work, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.nodes[name] = node{f.Now(), report.Capacity, report.Has}
+	for _, e := range report.Ended {
+		if err := f.ended(ctx, name, e); err != nil {
+			return nil, err
+		}
+	}
+	active, err := f.Store.Units(ctx, unit.Running, unit.Queued)
+	if err != nil {
+		return nil, err
+	}
+	var mine, queue []unit.Unit
+	for _, u := range active {
+		switch {
+		case u.Status == unit.Queued:
+			queue = append(queue, u)
+		case u.RoutedTo == name:
+			mine = append(mine, u)
+		}
+	}
+	unit.SortQueue(queue, f.Now(), f.RaiseEvery)
+	for _, u := range queue {
+		if len(mine) >= report.Capacity {
+			break
+		}
+		plan, waits := f.plan(ctx, u)
+		if waits != "" || !fits(plan.Needs, report.Has) {
+			continue
+		}
+		if to := f.keptFor(u, plan.Needs); to != "" && to != name {
+			continue
+		}
+		started, err := f.start(ctx, u.Key, name, unit.Terms{
+			VesselVersion: plan.Vessel.Version, Allowance: int(plan.Allowance / time.Minute),
+		})
+		if err != nil {
+			return nil, err
+		}
+		if started != nil {
+			mine = append(mine, *started)
+		}
+	}
+	return f.work(ctx, mine)
+}
+
+// ended records that a run stopped early. A unit that has moved on since is
+// left as it is.
+func (f *Flume) ended(ctx context.Context, node string, e api.Ended) error {
+	err := f.change(ctx, e.Key, func(u *unit.Unit) (string, error) {
+		if err := u.In(e.Run); err != nil {
+			return "", err
+		}
+		if u.RoutedTo != node {
+			return "", fmt.Errorf("%s: %w", e.Key, unit.ErrOldRun)
+		}
+		return e.Reason, u.Fail(f.Now())
+	})
+	if errors.Is(err, unit.ErrOldRun) || errors.Is(err, ErrUnknown) {
+		return nil
+	}
+	return err
+}
+
+// start gives a queued unit to a node. It returns nil when the unit left the
+// queue meanwhile.
+func (f *Flume) start(ctx context.Context, key unit.Key, node string, terms unit.Terms) (started *unit.Unit, err error) {
+	err = f.change(ctx, key, func(u *unit.Unit) (string, error) {
+		if u.Status != unit.Queued {
+			return "", errLeft
+		}
+		started = u
+		return "started on " + node, u.Start(node, terms, f.Now())
+	})
+	if errors.Is(err, errLeft) {
+		return nil, nil
+	}
+	return started, err
+}
+
+var errLeft = errors.New("the unit left the queue")
+
+// Retry queues a failed unit again, or a running one whose node is gone. The
+// note goes to its agent.
+func (f *Flume) Retry(ctx context.Context, key unit.Key, note, by string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.change(ctx, key, func(u *unit.Unit) (string, error) {
+		if u.Status == unit.Running && f.gone(u.RoutedTo) {
+			// If its node comes back, it learns that this run is over.
+			if err := u.Fail(f.Now()); err != nil || u.Status == unit.Queued {
+				return "retried by " + by, err
+			}
+		}
+		return "retried by " + by, u.Retry(note, f.Now())
+	})
+}
+
+// ErrUnknown: there is no unit with this key.
+var ErrUnknown = errors.New("there is no such unit")
+
+// change moves a unit that exists one step on, and logs it.
+func (f *Flume) change(ctx context.Context, key unit.Key, step func(*unit.Unit) (detail string, err error)) error {
+	var now unit.Status
+	var detail string
+	err := f.Store.Change(ctx, key, func(u *unit.Unit) (*unit.Unit, string, error) {
+		if u == nil {
+			return nil, "", fmt.Errorf("%w: %s", ErrUnknown, key)
+		}
+		var err error
+		if detail, err = step(u); err != nil {
+			return nil, "", err
+		}
+		now = u.Status
+		return u, detail, nil
+	})
+	if err == nil {
+		f.Log.Info(string(now), "key", key.String(), "detail", detail)
+	}
+	return err
+}
+
+// Units returns the units with any of the statuses, or all of them, and what
+// each one waits for.
+func (f *Flume) Units(ctx context.Context, statuses ...unit.Status) ([]api.Unit, error) {
+	units, err := f.Store.Units(ctx, statuses...)
+	if err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	all := make([]api.Unit, len(units))
+	for i, u := range units {
+		all[i] = api.Unit{Unit: u, Waits: f.waits(ctx, u)}
+	}
+	return all, nil
+}
+
+// waits says what keeps a unit from going on, or "" when nothing unusual does.
+func (f *Flume) waits(ctx context.Context, u unit.Unit) string {
+	switch u.Status {
+	case unit.Running:
+		switch {
+		case f.gone(u.RoutedTo):
+			return "nothing heard from " + u.RoutedTo + "; flume retry gives it to another node"
+		case !f.alive(u.RoutedTo):
+			return "waits to hear from " + u.RoutedTo
+		}
+	case unit.Queued:
+		plan, waits := f.plan(ctx, u)
+		if waits != "" {
+			return waits
+		}
+		if to := f.keptFor(u, plan.Needs); to != "" {
+			if !f.alive(to) {
+				return "waits to hear from " + to
+			}
+			return "waits for its turn on " + to
+		}
+		for name, n := range f.nodes {
+			if f.alive(name) && n.capacity > 0 && fits(plan.Needs, n.has) {
+				return ""
+			}
+		}
+		if len(plan.Needs) > 0 {
+			return "no node is there that has " + strings.Join(plan.Needs, ", ")
+		}
+		return "no node is there"
+	}
+	return ""
+}
+
+// plan reads how to do a queued unit, or says why it cannot start now.
+func (f *Flume) plan(ctx context.Context, u unit.Unit) (i vessel.Instance, waits string) {
+	i, err := f.Projects.Instance(ctx, u.Key)
+	if err == nil {
+		_, err = vessel.ReadType(f.Types, i.Vessel)
+	}
+	switch {
+	case err != nil:
+		return i, err.Error()
+	case i.Paused:
+		return i, "its vessel instance is paused"
+	}
+	return i, ""
+}
+
+// keptFor is the node that a unit goes back to, because its agent's session
+// and work are there. It is "" when any node will do: the unit is new, or its
+// node is gone, takes no work or no longer fits.
+func (f *Flume) keptFor(u unit.Unit, needs []string) string {
+	n, known := f.nodes[u.RoutedTo]
+	switch {
+	case u.RoutedTo == "" || f.gone(u.RoutedTo):
+		return ""
+	case known && (n.capacity == 0 || !fits(needs, n.has)):
+		return ""
+	}
+	return u.RoutedTo
+}
+
+// alive says whether a node has reported lately, and gone whether it should
+// have and did not. A server that has just started knows neither.
+func (f *Flume) alive(node string) bool {
+	n, known := f.nodes[node]
+	return known && f.Now().Sub(n.seen) < quiet
+}
+
+func (f *Flume) gone(node string) bool {
+	return !f.alive(node) && f.Now().Sub(f.began) >= quiet
+}
+
+// fits reports whether a machine has everything that is needed.
+func fits(needs, has []string) bool {
+	return !slices.ContainsFunc(needs, func(need string) bool { return !slices.Contains(has, need) })
+}

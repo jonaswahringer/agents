@@ -16,9 +16,12 @@ import (
 	"time"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/access"
+	"github.com/jonaswahringer/delta-flume/src/internal/flume"
 	"github.com/jonaswahringer/delta-flume/src/internal/project"
 	"github.com/jonaswahringer/delta-flume/src/internal/store"
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
+	"github.com/jonaswahringer/delta-flume/src/internal/vessel"
+	"github.com/jonaswahringer/delta-flume/vessels"
 )
 
 var now = time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
@@ -26,14 +29,24 @@ var now = time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
 // projects knows the instances of one project, tiro.
 type projects struct{}
 
-func (projects) Find(_ context.Context, key unit.Key) error {
+func (projects) Find(_ context.Context, key unit.Key) (i vessel.Instance, err error) {
+	i.Vessel = vessel.Ref{Type: "maintenance", Version: 1}
 	switch key.Project {
 	case "tiro":
-		return nil
+		return i, nil
+	case "ahead":
+		i.Vessel.Version = 99
+		return i, nil
+	case "broken":
+		return i, project.ErrInstance
 	case "offline":
-		return errors.New("cannot reach origin")
+		return i, errors.New("cannot reach origin")
 	}
-	return fmt.Errorf("%w project %q", project.ErrUnknown, key.Project)
+	return i, fmt.Errorf("%w project %q", project.ErrUnknown, key.Project)
+}
+
+func (p projects) Instance(ctx context.Context, key unit.Key) (vessel.Instance, error) {
+	return p.Find(ctx, key)
 }
 
 func (projects) Add(_ context.Context, p project.Project) error {
@@ -63,7 +76,10 @@ func newServer(t *testing.T) (*store.DB, map[access.Kind]caller) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	s := &Server{Store: db, Projects: projects{}, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return now }}
+	log, clock := slog.New(slog.DiscardHandler), func() time.Time { return now }
+	s := &Server{Store: db, Projects: projects{}, Log: log, Now: clock, Flume: flume.New(flume.Config{
+		Store: db, Projects: projects{}, Types: vessels.Files, Log: log, Now: clock,
+	})}
 	callers := map[access.Kind]caller{"": {t, s.Handler(), ""}}
 	for _, kind := range []access.Kind{access.Device, access.Script, access.Node} {
 		token, secret, err := access.New(string(kind), kind, now)
@@ -147,6 +163,8 @@ func TestTriggerRefuses(t *testing.T) {
 		"a bad priority":    {strings.Replace(good, `"low"`, `"urgent"`, 1), 400, "want low, normal"},
 		"too much":          {body(strings.Repeat("x", maxBody)), 400, "too large"},
 		"unknown project":   {strings.Replace(good, "tiro", "tyro", 1), 404, `unknown project "tyro"`},
+		"a broken instance": {strings.Replace(good, "tiro", "broken", 1), 400, "invalid vessel instance"},
+		"no such version":   {strings.Replace(good, "tiro", "ahead", 1), 400, "no such vessel type: maintenance@99"},
 		"a failed check":    {strings.Replace(good, "tiro", "offline", 1), 500, "cannot reach origin"},
 	} {
 		db, callers := newServer(t)
@@ -170,6 +188,9 @@ func TestWhoMayDoWhat(t *testing.T) {
 	}{
 		{"GET", "/me", "", []access.Kind{device, script, node}},
 		{"POST", "/triggers", body("x"), []access.Kind{device, script}},
+		{"GET", "/units", "", []access.Kind{device}},
+		{"POST", "/units/retry", `{"key":"maintenance/tiro/dependencies/failed","note":""}`, []access.Kind{device}},
+		{"POST", "/nodes/sync", `{"capacity":1,"has":[],"ended":[]}`, []access.Kind{node}},
 		{"GET", "/projects", "", []access.Kind{device}},
 		{"POST", "/projects", `{"name":"new","repo":"x"}`, []access.Kind{device}},
 		{"GET", "/tokens", "", []access.Kind{device}},
@@ -185,7 +206,8 @@ func TestWhoMayDoWhat(t *testing.T) {
 			case slices.Contains(p.allowed, kind):
 				want = http.StatusOK
 			}
-			_, callers := newServer(t)
+			db, callers := newServer(t)
+			failed(t, db)
 			if code, answer := callers[kind].call(p.method, p.path, p.body); code != want {
 				t.Errorf("%s %s as %q: got %d %v, want %d", p.method, p.path, kind, code, answer, want)
 			}
@@ -197,6 +219,55 @@ func TestWhoMayDoWhat(t *testing.T) {
 	}
 	if n := strings.Count(string(source), "s.only("); n != len(paths) {
 		t.Errorf("the server has %d paths, and this test tries %d", n, len(paths))
+	}
+}
+
+// failed stores a unit that can be tried again.
+func failed(t *testing.T, db *store.DB) {
+	t.Helper()
+	u := unit.New(unit.Submission{
+		Key:     unit.Key{Vessel: "maintenance", Project: "tiro", Instance: "dependencies", Subject: "failed"},
+		Message: "x", Priority: unit.Low, TriggerName: "x", TriggeredBy: "x", TriggeredAt: now,
+	}, now)
+	if err := errors.Join(u.Start("gone", unit.Terms{}, now), u.Fail(now)); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Change(t.Context(), u.Key, func(*unit.Unit) (*unit.Unit, string, error) { return &u, "", nil }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestAUnitFromTriggerToNode is one unit's way through the API.
+func TestAUnitFromTriggerToNode(t *testing.T) {
+	_, callers := newServer(t)
+	device, node := callers[access.Device], callers[access.Node]
+	device.call("POST", "/triggers", body("4.17.21"))
+	list := func(path, want string) {
+		t.Helper()
+		_, answer := device.call("GET", path, "")
+		all, _ := answer.([]any)
+		if len(all) != 1 || field(all[0], "status") != want || field(all[0], "key") != "maintenance/tiro/dependencies/lodash" {
+			t.Errorf("%s: got %v, want %s", path, answer, want)
+		}
+	}
+	list("/units", "queued")
+	code, answer := node.call("POST", "/nodes/sync", `{"capacity":2,"has":["linux"],"ended":[]}`)
+	work, _ := answer.([]any)
+	if code != http.StatusOK || len(work) != 1 || !strings.Contains(field(work[0], "task"), "4.17.21") {
+		t.Fatalf("got %d %v", code, answer)
+	}
+	list("/units", "running")
+	node.call("POST", "/nodes/sync", `{"capacity":2,"has":[],"ended":[{"key":"maintenance/tiro/dependencies/lodash","run":1,"reason":"it crashed"}]}`)
+	list("/units?all=1", "failed")
+	retry := `{"key":"maintenance/tiro/dependencies/lodash","note":"again"}`
+	if code, answer := device.call("POST", "/units/retry", retry); code != http.StatusOK {
+		t.Errorf("retry: got %d %v", code, answer)
+	}
+	if code, _ := device.call("POST", "/units/retry", retry); code != http.StatusConflict {
+		t.Errorf("a second retry: got %d, want a conflict", code)
+	}
+	if code, _ := device.call("POST", "/units/retry", strings.Replace(retry, "lodash", "never", 1)); code != http.StatusNotFound {
+		t.Errorf("no such unit: got %d", code)
 	}
 }
 

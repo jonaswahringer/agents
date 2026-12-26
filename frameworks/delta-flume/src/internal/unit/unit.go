@@ -45,10 +45,20 @@ type Unit struct {
 	Status Status `json:"status"`
 	// Unread is true until an agent has been given the message.
 	Unread bool `json:"unread"`
+	// Note is what the agent is told on top of the message in its next run,
+	// such as a human's answer.
+	Note string `json:"note,omitempty"`
+	// Run counts the unit's runs. It tells the agent that has the unit now
+	// from one that had it before.
+	Run int `json:"run,omitempty"`
+	// Branch is where its agents work. A finished unit that gets a new message
+	// gets a new one.
+	Branch string `json:"branch,omitempty"`
 	// RoutedTo is the node that runs the unit, or ran it last.
 	RoutedTo string `json:"routed_to,omitempty"`
-	// VesselVersion is the version of the vessel template its agent got.
-	VesselVersion int `json:"vessel_version,omitempty"`
+	// Given is the message its agent got. A newer one waits in Message.
+	Given string `json:"given,omitempty"`
+	Terms
 	// Outputs are what its agent has handed in. A finished unit that gets a new
 	// message starts again without any; the log still has the old ones.
 	Outputs []Output `json:"outputs,omitempty"`
@@ -57,6 +67,18 @@ type Unit struct {
 	// StartedAt is when its agent last started.
 	StartedAt time.Time `json:"started_at,omitzero"`
 	UpdatedAt time.Time `json:"updated_at"`
+	// Detail is what happened last, such as the question an agent asked or why
+	// the unit failed. The store fills it in from the log.
+	Detail string `json:"detail,omitempty"`
+}
+
+// Terms are what a run keeps to from its start, whatever happens to the
+// vessel's files meanwhile.
+type Terms struct {
+	// VesselVersion is the version of the vessel type its agent got.
+	VesselVersion int `json:"vessel_version,omitempty"`
+	// Allowance is how many minutes the run should take.
+	Allowance int `json:"allowance_minutes,omitempty"`
 }
 
 // Output is one thing a unit produced, such as a pull request or a report.

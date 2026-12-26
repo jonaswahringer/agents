@@ -1,5 +1,6 @@
 // Package store keeps what the server knows in one SQLite file: every unit
-// with the log of what happened to it, the projects and the tokens. Only the server opens the file.
+// with the log of what happened to it, the projects and the tokens. Only the
+// server opens the file.
 package store
 
 import (
@@ -63,6 +64,13 @@ CREATE TABLE tokens (
   hash       TEXT NOT NULL UNIQUE, -- of the secret, which is not stored
   created_at INTEGER NOT NULL
 ) STRICT;
+`, `
+ALTER TABLE units ADD COLUMN run INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE units ADD COLUMN branch TEXT NOT NULL DEFAULT '';
+ALTER TABLE units ADD COLUMN given TEXT NOT NULL DEFAULT '';
+ALTER TABLE units ADD COLUMN allowance INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE units ADD COLUMN note TEXT NOT NULL DEFAULT '';
+ALTER TABLE units ADD COLUMN detail TEXT NOT NULL DEFAULT ''; -- of the last log line
 `}
 
 // Entry is one line of the log: a step a unit took.
@@ -195,6 +203,7 @@ func (db *DB) Change(ctx context.Context, key unit.Key, step func(old *unit.Unit
 		if next.Key != key {
 			return fmt.Errorf("change %s: the unit to save has key %s", key, next.Key)
 		}
+		next.Detail = detail
 		id, err := save(ctx, tx, next)
 		if err != nil {
 			return err
@@ -248,7 +257,7 @@ func newestLines(key unit.Key, limit int) (text string, args []any) {
 }
 
 // columns are a unit's columns, in the order that save and scanUnit use.
-const columns = "key, status, priority, unread, routed_to, vessel_version, outputs, trigger_name, triggered_by, triggered_at, queued_at, started_at, updated_at, message"
+const columns = "key, status, priority, unread, routed_to, vessel_version, outputs, trigger_name, triggered_by, triggered_at, queued_at, started_at, updated_at, message, run, branch, given, allowance, note, detail"
 
 // save writes a unit over the one with its key, and returns its id.
 func save(ctx context.Context, tx *sql.Tx, u *unit.Unit) (id int64, err error) {
@@ -257,17 +266,19 @@ func save(ctx context.Context, tx *sql.Tx, u *unit.Unit) (id int64, err error) {
 		return 0, err
 	}
 	err = tx.QueryRowContext(ctx, `
-		INSERT INTO units (`+columns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO units (`+columns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (key) DO UPDATE SET
 		  status = excluded.status, priority = excluded.priority, unread = excluded.unread,
 		  routed_to = excluded.routed_to, vessel_version = excluded.vessel_version, outputs = excluded.outputs,
 		  trigger_name = excluded.trigger_name, triggered_by = excluded.triggered_by, triggered_at = excluded.triggered_at,
 		  queued_at = excluded.queued_at, started_at = excluded.started_at, updated_at = excluded.updated_at,
-		  message = excluded.message
+		  message = excluded.message, run = excluded.run, branch = excluded.branch, given = excluded.given,
+		  allowance = excluded.allowance, note = excluded.note, detail = excluded.detail
 		RETURNING id`,
 		u.Key.String(), string(u.Status), int(u.Priority), u.Unread, u.RoutedTo, u.VesselVersion, string(outputs),
 		u.TriggerName, u.TriggeredBy, millis(u.TriggeredAt),
 		millis(u.QueuedAt), millis(u.StartedAt), millis(u.UpdatedAt), u.Message,
+		u.Run, u.Branch, u.Given, u.Allowance, u.Note, u.Detail,
 	).Scan(&id)
 	return id, err
 }
@@ -279,7 +290,7 @@ func scanUnit(row scanner) (u unit.Unit, err error) {
 	var key, outputs string
 	var triggered, queued, started, updated int64
 	if err := row.Scan(&key, &u.Status, &u.Priority, &u.Unread, &u.RoutedTo, &u.VesselVersion, &outputs,
-		&u.TriggerName, &u.TriggeredBy, &triggered, &queued, &started, &updated, &u.Message); err != nil {
+		&u.TriggerName, &u.TriggeredBy, &triggered, &queued, &started, &updated, &u.Message, &u.Run, &u.Branch, &u.Given, &u.Allowance, &u.Note, &u.Detail); err != nil {
 		return u, err
 	}
 	u.TriggeredAt, u.QueuedAt, u.StartedAt, u.UpdatedAt = fromMillis(triggered), fromMillis(queued), fromMillis(started), fromMillis(updated)
