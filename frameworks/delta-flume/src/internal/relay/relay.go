@@ -71,6 +71,13 @@ func (rl *Relay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	// Go's registry would fetch a module it does not have yet from the address
+	// in the module's name. An agent could write what it knows into that name,
+	// and whoever owns the address would read it. This header, which the
+	// registry and its log both know, keeps them to what they already have.
+	if strings.HasPrefix(prefix, Go) {
+		ask.Header.Set("Disable-Module-Fetch", "true")
+	}
 	// PyPI answers in the format that is asked for, and pip resumes downloads.
 	for _, name := range []string{"Accept", "Range"} {
 		if value := r.Header.Get(name); value != "" {

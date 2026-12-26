@@ -4,11 +4,16 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
 func TestRelay(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Without this header, Go's registry asks the address in a module's name.
+		if goes := !strings.HasPrefix(r.URL.Path, "/pypi/") && !strings.HasPrefix(r.URL.Path, "/files/"); goes != (r.Header.Get("Disable-Module-Fetch") == "true") {
+			t.Errorf("%s: fetching new modules is not turned off for Go, or is for PyPI", r.URL.Path)
+		}
 		switch r.URL.Path {
 		case "/proxy/gone":
 			http.Error(w, "no such module", http.StatusGone)
