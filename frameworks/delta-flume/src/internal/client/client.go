@@ -32,7 +32,12 @@ func New(server, secret string) (*Client, error) {
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.User != nil {
 		return nil, fmt.Errorf("server %q: want an address such as http://127.0.0.1:7420", server)
 	}
+	// Each request gets its own connection. One that is kept can belong to a
+	// server that has stopped since, and a request on it would just fail.
+	fresh := http.DefaultTransport.(*http.Transport).Clone()
+	fresh.DisableKeepAlives = true
 	return &Client{server: u.Scheme + "://" + u.Host, secret: secret, http: &http.Client{
+		Transport: fresh,
 		// A token must not follow a redirect to somewhere else.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}, nil
