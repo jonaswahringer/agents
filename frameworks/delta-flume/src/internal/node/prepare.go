@@ -43,7 +43,7 @@ func (n *Node) prepare(ctx context.Context, a *agent, place place) error {
 	if err := clone.Refresh(ctx); err != nil {
 		return err
 	}
-	if err := errors.Join(os.MkdirAll(place.tmp(), 0o700), os.MkdirAll(place.cache(), 0o700)); err != nil {
+	if err := errors.Join(place.makeTmp(), os.MkdirAll(place.cache(), 0o700)); err != nil {
 		return err
 	}
 	if _, err := os.Stat(place.repo()); !errors.Is(err, os.ErrNotExist) {

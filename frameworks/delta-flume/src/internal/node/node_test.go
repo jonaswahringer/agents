@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -26,7 +27,13 @@ func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) != "flume" {
 		grace = 200 * time.Millisecond
 		os.Setenv("A_SECRET", "x") // which no agent may see
-		os.Exit(m.Run())
+		var err error
+		if temps, err = os.MkdirTemp(temps, "dfl-test-"); err != nil {
+			panic(err)
+		}
+		code := m.Run()
+		remove(temps)
+		os.Exit(code)
 	}
 	a, err := client.NewAgent()
 	if err == nil && os.Args[1] == "done" {
@@ -368,7 +375,7 @@ func TestSweep(t *testing.T) {
 	runs := t.TempDir()
 	for _, name := range []string{"old", "new", "used", "unfinished"} {
 		p := place{filepath.Join(runs, name)}
-		if err := os.MkdirAll(filepath.Join(p.cache(), "mod"), 0o700); err != nil {
+		if err := errors.Join(p.makeTmp(), os.MkdirAll(filepath.Join(p.cache(), "mod"), 0o700), os.MkdirAll(filepath.Join(p.tmp(), "mod", "x"), 0o700), os.Chmod(filepath.Join(p.tmp(), "mod"), 0o500)); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(filepath.Join(p.cache(), "mod", "x"), nil, 0o400); err != nil {
@@ -392,6 +399,11 @@ func TestSweep(t *testing.T) {
 	if err := sweep(t.Context(), runs, map[string]bool{filepath.Join(runs, "unfinished"): true}, time.Now().Add(-time.Minute)); err != nil {
 		t.Error(err)
 	}
+	for name, want := range map[string]bool{"old": false, "new": true, "used": true, "unfinished": true} {
+		if got := (place{filepath.Join(runs, name)}).ownTmp() != nil; got != want {
+			t.Errorf("the temporary folder of %s is there: %v, want %v", name, got, want)
+		}
+	}
 	left, _ := os.ReadDir(runs)
 	var names []string
 	for _, one := range left {
@@ -400,5 +412,50 @@ func TestSweep(t *testing.T) {
 	}
 	if !slices.Equal(names, []string{"new", "unfinished", "used"}) {
 		t.Errorf("left are %v", names)
+	}
+}
+
+func TestTemporaryFolder(t *testing.T) {
+	t.Parallel()
+	if real := filepath.Join(realTemps(), "dfl-0123456789"); len(real) > 31 {
+		t.Errorf("%s is too long for Claude Code", real)
+	}
+	p, other := place{"/x/runs/a"}, place{"/y/runs/a"}
+	if err := errors.Join(p.makeTmp(), p.makeTmp()); err != nil || p.tmp() == other.tmp() {
+		t.Errorf("made %s twice: %v", p.tmp(), err)
+	}
+	// Someone else can be there first.
+	if err := os.Symlink(t.TempDir(), other.tmp()); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.makeTmp(); err == nil {
+		t.Errorf("the link %s was taken", other.tmp())
+	}
+	// An agent can open its own, and must still be able to go on.
+	planted := filepath.Join(p.tmp(), "planted")
+	if err := errors.Join(os.WriteFile(planted, nil, 0o600), os.Chmod(p.tmp(), 0o777), p.makeTmp()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(planted); err == nil || p.ownTmp().Mode().Perm() != 0o700 {
+		t.Errorf("it is still open, or has what was put into it: %v", err)
+	}
+}
+
+// TestLeftInTheTemporaryFolder is about a process that is only there.
+func TestLeftInTheTemporaryFolder(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.list(w.one("a", 1, `cd "$TMPDIR"; chmod 755 .; sleep 98765 >out 2>&1 </dev/null & echo $! >pid; flume done`, ""))
+	w.hears("done")
+	p := place{filepath.Join(w.folder, "runs", "maintenance_tiro_dependencies_a-1")}
+	if found, _ := filepath.Glob(filepath.Join(w.folder, "runs", "*")); len(found) == 1 {
+		p.folder = found[0]
+	}
+	pid, err := strconv.Atoi(w.file(filepath.Join(p.tmp(), "pid")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !w.until(func() bool { return syscall.Kill(pid, 0) != nil }) {
+		t.Error("it is still running")
 	}
 }

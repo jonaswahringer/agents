@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/lock"
-	"github.com/jonaswahringer/delta-flume/src/internal/procs"
 )
 
 // run works on one run until its agent is gone, and says why it ended. The
@@ -27,7 +26,7 @@ func (n *Node) run(ctx context.Context, a *agent) (reason string) {
 	}
 	defer held.Close()
 	defer func() {
-		if err := procs.Clear(place.folder); err != nil {
+		if err := place.clear(); err != nil {
 			n.Log.Warn("cannot stop everything that the agent left", "key", a.Key.String(), "error", err)
 		}
 	}()
@@ -131,7 +130,6 @@ func (n *Node) place(branch string) place {
 func (p place) lock() string  { return filepath.Join(p.folder, "lock") }
 func (p place) log() string   { return filepath.Join(p.folder, "log") }
 func (p place) repo() string  { return filepath.Join(p.folder, "repo") }
-func (p place) tmp() string   { return filepath.Join(p.folder, "tmp") }
 func (p place) cache() string { return filepath.Join(p.folder, "cache") }
 
 // claim takes the folder, and ends what is still running there: an agent that
@@ -140,7 +138,7 @@ func (p place) claim(ctx context.Context) (*os.File, error) {
 	for try := 0; ; try++ {
 		held, err := lock.Take(p.lock())
 		if err == nil {
-			if err := procs.Clear(p.folder); err != nil {
+			if err := p.clear(); err != nil {
 				held.Close()
 				return nil, err
 			}
@@ -152,7 +150,7 @@ func (p place) claim(ctx context.Context) (*os.File, error) {
 		if try == 50 {
 			return nil, errors.New("an earlier agent is still in its folder")
 		}
-		if err := procs.Clear(p.folder); err != nil {
+		if err := p.clear(); err != nil {
 			return nil, err
 		}
 		select {

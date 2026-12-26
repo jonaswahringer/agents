@@ -26,7 +26,7 @@ type Job struct {
 	Task, Update string
 	// Env is the whole environment of the program.
 	Env []string
-	// Temp is for temporary files. It is one of MayWrite.
+	// Temp is for temporary files. It is one of MayWrite, and its path is short.
 	Temp string
 	// MayWrite and MayRead are the folders besides Repo that the agent can use.
 	MayWrite, MayRead []string
