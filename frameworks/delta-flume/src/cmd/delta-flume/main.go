@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+
+	"github.com/jonaswahringer/delta-flume/src/internal/claude"
 )
 
 // command is one thing the program can do.
@@ -22,7 +24,8 @@ type command struct {
 	// of is the name the command belongs to: delta, flume or delta-flume.
 	of string
 	// name is one or two words, such as "project add".
-	name  string
+	name string
+	// about is for the help. A command without it is not for people.
 	about string
 	run   func(ctx context.Context, c call) error
 }
@@ -47,6 +50,7 @@ var commands = []command{
 	{whole, "inbox", "open the inbox in a browser: what waits for you", openInbox},
 	{whole, "serve", "run the server", serve},
 	{whole, "node", "run agents on this machine", runNode},
+	{whole, claude.WebCheck, "", checkWeb},
 	{whole, "connect", "let this machine use a server", connect},
 	{whole, "project add", "let the server work in a project", projectAdd},
 	{whole, "project list", "show the projects", projectList},
@@ -113,7 +117,7 @@ func help(as string, half bool) string {
 	var text strings.Builder
 	text.WriteString("delta routes the work, flume does it.\n\n")
 	for _, c := range commands {
-		if !half || c.of == as {
+		if c.about != "" && (!half || c.of == as) {
 			fmt.Fprintf(&text, "  %-26s %s\n", c.of+" "+c.name, c.about)
 		}
 	}

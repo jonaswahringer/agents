@@ -77,7 +77,7 @@ func (n *Node) report(r *http.Request, a *agent) (any, error) {
 		return nil, err
 	}
 	if n.Reports == nil {
-		return nil, errors.New("this machine has no report store; put what matters into the pull request")
+		return nil, errors.New("this machine has no report store. Put what matters into your pull request, or if there is none, ask a human with flume ask to give this machine a report store, and say briefly what you found")
 	}
 	// A report store can tell from the path that it is a new version.
 	file := filepath.Join(n.place(a.Branch).folder, "reports", in.Name)

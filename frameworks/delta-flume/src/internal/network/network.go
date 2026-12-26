@@ -16,8 +16,15 @@ func Private(ip netip.Addr) bool {
 	return ip.IsLoopback() || ip.IsPrivate() || tailscale.Contains(ip)
 }
 
-// PrivateHost reports the same of a host's name or address. A name counts when
-// nobody on the internet can have it.
+// Public reports whether an address is one on the internet. Some are neither
+// private nor public, such as the ones that a machine gives itself.
+func Public(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	return ip.IsGlobalUnicast() && !Private(ip)
+}
+
+// PrivateHost reports whether nobody on the internet can have a host's name or
+// address.
 func PrivateHost(host string) bool {
 	if ip, err := netip.ParseAddr(host); err == nil {
 		return Private(ip)
