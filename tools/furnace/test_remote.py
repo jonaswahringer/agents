@@ -7,10 +7,11 @@ import subprocess
 import sys
 import threading
 import unittest
+from unittest import mock
 
 from fake_tailscale import LOGIN
 from testsupport import CLI, TwoMachines, checkout, git, run_cli
-from tracker import checkouts, protocol, server
+from tracker import checkouts, importer, protocol, repos, server
 from tracker.connection import check_address
 from tracker.store import Store
 
@@ -413,6 +414,16 @@ class PortableRepositoryTests(TwoMachines):
         self.assertEqual(self.add_ready(self.mine)["repo"], str(second))
         self.host("checkouts", "remove", str(second))
         self.assertIsNone(self.add_ready(self.mine)["repo"])
+
+    def test_an_import_asks_git_about_a_repository_once(self):
+        wanted = {"path": "/there", "found": True, "identity": "github.com/example/garden"}
+        items = [{"id": str(number), "title": "Item", "status": "idea", "created": "2026", "repo": wanted} for number in range(20)]
+        with Store(self.host_state) as store:
+            checkouts.register(store, self.theirs)
+            with mock.patch.object(repos, "_git", wraps=repos._git) as asked:
+                report = importer.receive(store, items, False)
+        self.assertEqual([line for line in report["new"] if "repo_note" in line], [])
+        self.assertLess(asked.call_count, 10)
 
     def test_a_path_that_only_exists_on_the_host_is_used_as_it_is(self):
         # Both temporary machines share one disk, so ask the host's part directly.

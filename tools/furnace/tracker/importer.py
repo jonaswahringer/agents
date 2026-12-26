@@ -41,7 +41,7 @@ def receive(store, items, apply):
     for item in existing.values():
         titles.setdefault(item["title"].strip().casefold(), []).append(item["id"])
     report = {"applied": False, "new": [], "already_there": [], "skipped": [], "backup": None}
-    accepted = []
+    accepted, lookup = [], checkouts.Lookup(store)
     for item in items:
         line = {"id": item["id"], "title": item["title"], "status": item["status"]}
         there = existing.get(item["id"])
@@ -52,7 +52,7 @@ def receive(store, items, apply):
         elif item["status"] in ACTIVE:
             report["skipped"].append(dict(line, reason="work is running; finish or release it on its machine, then import again"))
         else:
-            repo = checkouts.resolve(store, item["repo"]) if item["repo"] else repos.Repo()
+            repo = lookup.resolve(item["repo"]) if item["repo"] else repos.Repo()
             if repo.note:
                 line["repo_note"] = repo.note
                 if item["status"] == "ready":

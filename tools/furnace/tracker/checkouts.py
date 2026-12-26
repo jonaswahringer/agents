@@ -51,21 +51,45 @@ def unregister(store, path):
 
 
 def resolve(store, wanted):
-    """Turn repos.describe() from another machine into a Repo here, never a guess."""
-    path, identity = str(wanted["path"]), wanted.get("identity")
-    if not wanted["found"]:
-        # Not a folder over there, so it can only mean a folder on this machine.
-        if Path(path).is_absolute() and Path(path).is_dir():
-            return repos.on_this_machine(path, store.state)
-        return Repo(note=path + " is not a folder on either machine")
-    if not repos.is_identity(identity):
-        return Repo(note=path + " has no Git remote, so its checkout on the host is unknown")
-    chosen = _by_identity(filter(_is_main_checkout, store.checkouts())).get(identity, [])
-    matches = chosen if len(chosen) == 1 else known(store)["repositories"].get(identity, [])
-    if len(matches) == 1:
-        return repos.on_this_machine(matches[0], store.state)._replace(identity=identity)
-    if matches:
-        return Repo(identity=identity, note=identity + " has several checkouts on the host: " + ", ".join(matches)
-                    + "; choose one there with: furnace checkouts add PATH")
-    return Repo(identity=identity, note="no checkout of " + identity
-                + " is known on the host; name it there with: furnace checkouts add PATH")
+    return Lookup(store).resolve(wanted)
+
+
+class Lookup:
+    """Finds checkouts for several items while asking Git about each repository only once."""
+
+    def __init__(self, store):
+        self.store, self._chosen, self._known, self._repos = store, None, None, {}
+
+    def _matches(self, identity):
+        if self._chosen is None:
+            self._chosen = _by_identity(filter(_is_main_checkout, self.store.checkouts()))
+        chosen = self._chosen.get(identity, [])
+        if len(chosen) == 1:
+            return chosen
+        if self._known is None:
+            self._known = known(self.store)["repositories"]
+        return self._known.get(identity, [])
+
+    def resolve(self, wanted):
+        """Turn repos.describe() from another machine into a Repo here, never a guess."""
+        path, identity = str(wanted["path"]), wanted.get("identity")
+        if not wanted["found"]:
+            # Not a folder over there, so it can only mean a folder on this machine.
+            if Path(path).is_absolute() and Path(path).is_dir():
+                return repos.on_this_machine(path, self.store.state)
+            return Repo(note=path + " is not a folder on either machine")
+        if not repos.is_identity(identity):
+            return Repo(note=path + " has no Git remote, so its checkout on the host is unknown")
+        if identity not in self._repos:
+            self._repos[identity] = self._checkout_of(identity)
+        return self._repos[identity]
+
+    def _checkout_of(self, identity):
+        matches = self._matches(identity)
+        if len(matches) == 1:
+            return repos.on_this_machine(matches[0], self.store.state)._replace(identity=identity)
+        if matches:
+            return Repo(identity=identity, note=identity + " has several checkouts on the host: " + ", ".join(matches)
+                        + "; choose one there with: furnace checkouts add PATH")
+        return Repo(identity=identity, note="no checkout of " + identity
+                    + " is known on the host; name it there with: furnace checkouts add PATH")
