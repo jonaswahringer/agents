@@ -55,6 +55,8 @@ type Config struct {
 	Log      *slog.Logger
 	// Every is how often the node reports to the server.
 	Every time.Duration
+	// Silence is after how long an agent that prints nothing is stopped.
+	Silence time.Duration
 }
 
 // Node runs agents.

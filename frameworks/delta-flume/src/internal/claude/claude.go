@@ -94,7 +94,12 @@ func (r Runner) Command(job node.Job) (*exec.Cmd, error) {
 	if err := os.WriteFile(shell, fmt.Appendf(nil, "export TMPDIR='%s'\nexport TMPPREFIX='%[1]s/zsh'\n", job.Temp), 0o600); err != nil {
 		return nil, err
 	}
-	cmd.Env = append(job.Env, "CLAUDE_CODE_TMPDIR="+job.Temp, "CLAUDE_ENV_FILE="+shell)
+	cmd.Env = append(job.Env, "CLAUDE_CODE_TMPDIR="+job.Temp, "CLAUDE_ENV_FILE="+shell,
+		// An agent that waits for a command in the background prints nothing,
+		// and would look like one that hangs. In front, one takes 10 minutes at
+		// most.
+		"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1", "BASH_MAX_TIMEOUT_MS=600000",
+	)
 	cmd.Stdin = strings.NewReader(prompt)
 	return cmd, nil
 }
