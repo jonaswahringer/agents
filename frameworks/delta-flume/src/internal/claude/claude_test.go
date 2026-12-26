@@ -83,10 +83,14 @@ func TestTheWall(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := strings.Join(cmd.Args, "\x00")
-	for _, want := range []string{"--setting-sources\x00\x00", "--strict-mcp-config", "--tools\x00Bash,"} {
+	for _, want := range []string{"--setting-sources\x00\x00", "--strict-mcp-config", "--tools\x00Bash,", "--append-system-prompt\x00" + refused} {
 		if !strings.Contains(args, want) {
 			t.Errorf("%q is missing from %q", want, cmd.Args)
 		}
+	}
+	shell, err := os.ReadFile(filepath.Join(j.Folder, "shell"))
+	if want := "export TMPDIR='" + j.Temp + "'\nexport TMPPREFIX='" + j.Temp + "/zsh'\n"; err != nil || string(shell) != want {
+		t.Errorf("the shell starts with %q, %v", shell, err)
 	}
 	text, err := os.ReadFile(filepath.Join(j.Folder, "claude.json"))
 	if err != nil {
