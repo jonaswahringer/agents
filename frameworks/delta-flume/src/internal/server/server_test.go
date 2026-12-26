@@ -68,7 +68,7 @@ func (projects) List(context.Context) ([]project.Project, error) {
 // pushes gets every message to its device.
 type pushes struct{}
 
-func (pushes) Check(string) error                                    { return nil }
+func (pushes) Setup(string, push.Device) push.Setup                  { return push.Setup{} }
 func (pushes) Send(context.Context, push.Device, push.Message) error { return nil }
 
 // caller is someone who calls the server with a token of one kind.
@@ -93,8 +93,9 @@ func newServer(t *testing.T) (*store.DB, map[access.Kind]caller) {
 	})}
 	s.Intake = &delta.Intake{Store: db, Vessels: s.Flume, Log: log, Now: clock}
 	s.Inbox = &inbox.Inbox{Flume: s.Flume, Store: db, Address: "http://mini:7420", Log: log, Now: clock}
-	s.Push = &push.Pusher{Store: db, Service: pushes{}, Inbox: s.Inbox, Log: log, Now: clock}
-	if _, err := s.Push.Add(t.Context(), "iphone", "https://bark.example/secret"); err != nil {
+	s.Push = &push.Pusher{Store: db, Service: pushes{}, Address: "http://mini:7420", Inbox: s.Inbox, Log: log, Now: clock}
+	s.Inbox.Messages, s.App = s.Push, http.NotFoundHandler()
+	if err := db.AddDevice(t.Context(), push.Device{Name: "iphone", Code: "secret", Address: "x", Key: "secret"}); err != nil {
 		t.Fatal(err)
 	}
 	callers := map[access.Kind]caller{"": {t, s.Handler(), ""}}
@@ -218,7 +219,6 @@ func TestWhoMayDoWhat(t *testing.T) {
 		{"POST", "/tokens", `{"name":"new","kind":"node"}`, []access.Kind{device}},
 		{"DELETE", "/tokens/script", "", []access.Kind{device}},
 		{"GET", "/push/devices", "", []access.Kind{device}},
-		{"POST", "/push/devices", `{"name":"mac","address":"https://bark.example/key"}`, []access.Kind{device}},
 		{"DELETE", "/push/devices/iphone", "", []access.Kind{device}},
 		{"POST", "/push/test", `{"name":""}`, []access.Kind{device}},
 		{"POST", "/invites", `{"name":"ipad"}`, []access.Kind{device}},
@@ -384,21 +384,9 @@ func TestAddProjectTwice(t *testing.T) {
 func TestPushDevices(t *testing.T) {
 	_, callers := newServer(t)
 	device := callers[access.Device]
-	code, answer := device.call("POST", "/push/devices", `{"name":"mac","address":"https://bark.example/other"}`)
-	if code != http.StatusOK || len(field(answer, "secret")) != 32 {
-		t.Errorf("got %d %v, want a key of 32 characters", code, answer)
-	}
-	// Nothing that is secret comes out again.
-	if _, answer := device.call("GET", "/push/devices", ""); fmt.Sprint(answer) != "[iphone mac]" {
+	// Nothing that is secret comes out.
+	if _, answer := device.call("GET", "/push/devices", ""); fmt.Sprint(answer) != "[iphone]" {
 		t.Errorf("devices: %v", answer)
-	}
-	for body, want := range map[string]int{
-		`{"name":"mac","address":"https://bark.example/other"}`:  http.StatusConflict,
-		`{"name":"My Mac","address":"https://bark.example/key"}`: http.StatusBadRequest,
-	} {
-		if code, answer := device.call("POST", "/push/devices", body); code != want {
-			t.Errorf("%s: got %d %v, want %d", body, code, answer, want)
-		}
 	}
 	if code, _ := device.call("DELETE", "/push/devices/watch", ""); code != http.StatusNotFound {
 		t.Errorf("an unknown device: got %d", code)

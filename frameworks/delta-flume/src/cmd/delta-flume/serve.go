@@ -35,7 +35,8 @@ const serveUsage = `delta-flume serve runs the server until you stop it.
   --listen  an address in your private network (default 127.0.0.1:7420, which
             only this machine can reach)
   --url     where your devices reach it, when that is another address, such as
-            https://mini.example.ts.net:7420. Pushes link there.
+            https://mini.example.ts.net:7420. Messages link there,
+            and the app for them connects there.
   --raise-every  how long work waits in the queue for each step up in
             priority, such as 168h (default 336h, two weeks; 0 is never)
 
@@ -103,8 +104,10 @@ func serve(ctx context.Context, c call) (err error) {
 	}
 	intake := &delta.Intake{Store: db, Vessels: flow, Log: log, Now: time.Now}
 	routes.Intake = intake
-	box := &inbox.Inbox{Flume: flow, Triage: &delta.Triage{Intake: intake, Vessels: flow}, Store: db, Address: strings.TrimSuffix(*reach, "/"), Log: log, Now: time.Now}
-	pusher := &push.Pusher{Store: db, Service: bark.New(), Inbox: box, Log: log, Now: time.Now}
+	outside := strings.TrimSuffix(*reach, "/")
+	box := &inbox.Inbox{Flume: flow, Triage: &delta.Triage{Intake: intake, Vessels: flow}, Store: db, Address: outside, Log: log, Now: time.Now}
+	pusher := &push.Pusher{Store: db, Service: bark.New(apple), Address: outside, Inbox: box, Log: log, Now: time.Now}
+	box.Messages = pusher
 	go pusher.Keep(ctx, 5*time.Second)
 	clock := &schedule.Clock{Projects: projects, Store: db, Intake: intake, Log: log, Now: time.Now}
 	go func() {
@@ -113,7 +116,7 @@ func serve(ctx context.Context, c call) (err error) {
 		projects.Refresh(ctx)
 		clock.Keep(ctx, 30*time.Second)
 	}()
-	api := &server.Server{Store: db, Projects: projects, Intake: intake, Flume: flow, Push: pusher, Inbox: box, Log: log, Now: time.Now}
+	api := &server.Server{Store: db, Projects: projects, Intake: intake, Flume: flow, Push: pusher, Inbox: box, App: bark.App(pusher, log), Log: log, Now: time.Now}
 	go projects.KeepFresh(ctx, 2*time.Minute, func(err error) {
 		if ctx.Err() == nil {
 			log.Warn("cannot fetch", "error", err)
@@ -121,6 +124,9 @@ func serve(ctx context.Context, c call) (err error) {
 	})
 	return server.Serve(ctx, listener, api.Handler())
 }
+
+// apple is where messages go. A test puts a server of its own there.
+var apple = bark.Apple
 
 // loopback reports whether only this machine can reach a listener.
 func loopback(l net.Listener) bool {

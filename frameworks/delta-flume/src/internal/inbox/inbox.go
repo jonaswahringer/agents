@@ -20,6 +20,7 @@ import (
 	"github.com/jonaswahringer/delta-flume/src/internal/api"
 	"github.com/jonaswahringer/delta-flume/src/internal/flume"
 	"github.com/jonaswahringer/delta-flume/src/internal/output"
+	"github.com/jonaswahringer/delta-flume/src/internal/push"
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
 )
 
@@ -50,11 +51,22 @@ type Store interface {
 	Token(ctx context.Context, hash string) (access.Token, error)
 }
 
+// Messages brings messages to the device that a browser is on. See push.Pusher.
+type Messages interface {
+	// Setup fails with push.ErrUnknown for a device that was not added.
+	Setup(ctx context.Context, device string) (push.Setup, error)
+	Add(ctx context.Context, device string) error
+	Test(ctx context.Context, device string) error
+	Remove(ctx context.Context, device string) error
+}
+
 // Inbox serves the page.
 type Inbox struct {
 	Flume  Flume
 	Triage Triage
 	Store  Store
+	// Messages sets up the messages on a device.
+	Messages Messages
 	// Address is where the user's devices reach the server, such as
 	// http://100.64.0.1:7420. It is empty when they cannot.
 	Address string
@@ -77,6 +89,9 @@ func (i *Inbox) Unit(key unit.Key) string {
 func (i *Inbox) Report(id string) string {
 	return i.link(url.URL{Path: Path + "reports/" + id})
 }
+
+// Home is the address of the inbox, or "" like the others.
+func (i *Inbox) Home() string { return i.link(url.URL{Path: Path}) }
 
 func (i *Inbox) link(to url.URL) string {
 	if i.Address == "" {
@@ -104,13 +119,17 @@ func (i *Inbox) Handler() http.Handler {
 		mux.HandleFunc("POST "+Path+path, i.known(i.decide(do)))
 	}
 	mux.HandleFunc("POST "+Path+"idea", i.known(i.idea))
-	for _, name := range []string{"style.css", "page.js"} {
+	mux.HandleFunc("GET "+messagesPath, i.known(i.messages))
+	mux.HandleFunc("POST "+messagesPath, i.known(i.addMessages))
+	mux.HandleFunc("POST "+messagesPath+"/test", i.known(i.testMessages))
+	mux.HandleFunc("POST "+messagesPath+"/stop", i.known(i.stopMessages))
+	for _, name := range []string{"style.css", "page.js", "messages.js"} {
 		mux.HandleFunc("GET "+Path+name, func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, files, name) })
 	}
 	return guarded(mux)
 }
 
-//go:embed page.html style.css page.js
+//go:embed page.html messages.html style.css page.js messages.js
 var files embed.FS
 
 // guarded keeps other pages from using this one: they can neither send forms

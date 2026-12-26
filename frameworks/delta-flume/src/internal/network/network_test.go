@@ -13,3 +13,11 @@ func TestPrivateHost(t *testing.T) {
 		}
 	}
 }
+
+func TestLoopback(t *testing.T) {
+	for host, want := range map[string]bool{"127.0.0.1": true, "::1": true, "localhost": true, "100.64.0.1": false, "mini.example.ts.net": false} {
+		if got := Loopback(host); got != want {
+			t.Errorf("%s: got %t", host, got)
+		}
+	}
+}

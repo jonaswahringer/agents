@@ -4,12 +4,14 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
+	"html"
 	"io"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -54,14 +56,14 @@ func freeAddress(t *testing.T) string {
 }
 
 // start runs the server until stop is called, and waits until it is ready.
-func (w *world) start() (stop func()) {
+func (w *world) start(flags ...string) (stop func()) {
 	w.t.Helper()
 	w.t.Setenv("DELTA_FLUME_HOME", w.home)
 	ctx, cancel := context.WithCancel(w.t.Context())
 	done := make(chan error, 1)
 	lines, log := io.Pipe()
 	go func() {
-		err := run(ctx, whole, []string{"serve", "--listen", w.address}, nil, io.Discard, log)
+		err := run(ctx, whole, append([]string{"serve", "--listen", w.address}, flags...), nil, io.Discard, log)
 		log.Close()
 		done <- err
 	}()
@@ -224,26 +226,64 @@ func TestLostTokens(t *testing.T) {
 	}
 }
 
+// phone is a browser and the Bark app on one device.
+type phone struct {
+	*testing.T
+	browser http.Client
+	server  string
+}
+
+// page opens or sends to a page, and returns what it says.
+func (p *phone) page(method, path string) string {
+	p.Helper()
+	r, _ := http.NewRequestWithContext(p.Context(), method, p.server+path, nil)
+	r.Header.Set("Origin", p.server)
+	answer, err := p.browser.Do(r)
+	if err != nil {
+		p.Fatal(err)
+	}
+	defer answer.Body.Close()
+	body, _ := io.ReadAll(answer.Body)
+	return html.UnescapeString(string(body))
+}
+
+// TestPushDevices sets up a phone as a person does, up to Apple.
 func TestPushDevices(t *testing.T) {
 	w := newWorld(t)
-	stop := w.start()
 	got := make(chan string, 10)
-	bark := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		var m map[string]string
-		json.NewDecoder(r.Body).Decode(&m)
-		got <- m["device_key"]
-	}))
-	defer bark.Close()
+	service := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got <- r.URL.Path }))
+	defer service.Close()
+	defer func(real string) { apple = real }(apple)
+	apple = service.URL
+	server := "http://" + w.address
+	stop := w.start("--url", server)
 	w.fails(w.home, "no device yet", "", "dfl push test")
-	w.fails(w.home, "no address was given", "\n", "dfl push add --name iphone")
-	w.fails(w.home, "copy it from the Bark app", "iphone\n", "dfl push add --name iphone")
-	if out := w.must(w.home, bark.URL+"/secret\n", "dfl push add --name iphone"); !strings.Contains(out, "AES256") || !strings.Contains(out, "\n  key ") {
-		t.Errorf("add: %q", out)
+
+	link := strings.TrimSpace(w.must(w.home, "", "dfl inbox --name iphone"))
+	jar, _ := cookiejar.New(nil)
+	p := &phone{T: t, browser: http.Client{Jar: jar}, server: server}
+	if page := p.page("POST", strings.TrimPrefix(link, server)); !strings.Contains(page, "Set it up") {
+		t.Fatalf("after connecting: %s", page)
+	}
+	page := p.page("POST", "/inbox/messages")
+	_, address, _ := strings.Cut(page, "bark://addServer?address=")
+	address, _, _ = strings.Cut(address, `"`)
+	address, _ = url.QueryUnescape(address)
+	if !strings.HasPrefix(address, server+"/push/app/") {
+		t.Fatalf("the link has the address %q: %s", address, page)
+	}
+	w.fails(w.home, "has not connected yet", "", "dfl push test")
+	token := strings.Repeat("a1", 32)
+	if page := p.page("GET", strings.TrimPrefix(address, server)+"/register?key=&device_type=ios&devicetoken="+token); !strings.Contains(page, `"code":200`) {
+		t.Fatalf("the app registers: %s", page)
+	}
+	if page := p.page("POST", "/inbox/messages/test"); !strings.Contains(page, "It works") {
+		t.Errorf("a test from the page: %s", page)
 	}
 	w.fails(w.home, "no such device", "", "dfl push test --name mac")
 	w.must(w.home, "", "dfl push test --name iphone")
-	if len(got) != 1 || <-got != "secret" {
-		t.Error("Bark did not get one message for the device")
+	if len(got) != 2 || <-got != "/3/device/"+token || <-got != "/3/device/"+token {
+		t.Error("Apple did not get two messages for the device")
 	}
 	stop()
 
@@ -263,7 +303,7 @@ func TestPushDevices(t *testing.T) {
 	defer w.start()()
 	select {
 	case device := <-got:
-		if device != "secret" {
+		if device != "/3/device/"+token {
 			t.Errorf("the question went to %q", device)
 		}
 	case <-time.After(10 * time.Second):
@@ -309,5 +349,18 @@ func TestWrongUsage(t *testing.T) {
 	var out bytes.Buffer
 	if err := run(t.Context(), "delta", []string{"help"}, nil, &out, io.Discard); err != nil || !strings.Contains(out.String(), "delta trigger") || strings.Contains(out.String(), "serve") {
 		t.Errorf("delta help: %v, %q", err, out.String())
+	}
+}
+
+func TestCodeForAPhone(t *testing.T) {
+	const link = "https://mini.example.ts.net:7420/inbox/connect/ABC"
+	if got := forPhone(link, true); strings.Count(got, "\n") < 15 || !strings.Contains(got, "▀") {
+		t.Errorf("in a terminal: %q", got)
+	}
+	if got := forPhone(link, false); got != "" {
+		t.Errorf("elsewhere: %q", got)
+	}
+	if got := forPhone("http://127.0.0.1:7420/inbox/connect/ABC", true); !strings.Contains(got, "--url") || strings.Contains(got, "▀") {
+		t.Errorf("a link that no phone can open: %q", got)
 	}
 }

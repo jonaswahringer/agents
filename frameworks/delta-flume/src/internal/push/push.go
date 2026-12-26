@@ -34,13 +34,16 @@ type Message struct {
 // Device is one device of the user's that gets every message.
 type Device struct {
 	Name string
-	// Address is where the push service takes messages for the device. It is a
-	// secret: whoever has it can send messages there.
+	// Code stands for the device when the app on it registers. It is a secret:
+	// whoever has it can lead the messages elsewhere, though not read them.
+	Code string
+	// Address is where the push service takes messages for the device. It is
+	// empty until the app has registered.
 	Address string
 	// Key encrypts the messages. Only the server and the device have it.
 	Key string
-	// Tested devices have got a test. The others get nothing yet, because the
-	// user first has to give them the key.
+	// Tested devices have got a test at some time. The others get nothing yet,
+	// because the user first has to give them the key.
 	Tested bool
 }
 
@@ -49,22 +52,50 @@ var (
 	ErrTaken = errors.New("there is already a device with this name")
 	// ErrUnknown: no device has this name.
 	ErrUnknown = errors.New("there is no such device")
-	// ErrAddress: the push service has no such addresses.
-	ErrAddress = errors.New("that is not an address of a device")
 	// ErrNone: there is no device to send anything to.
-	ErrNone = errors.New("there is no device yet; add one with: delta-flume push add")
+	ErrNone = errors.New("there is no device yet; open the inbox on one, and set up messages there")
+	// ErrAway: no device can reach the server.
+	ErrAway = errors.New("your devices cannot reach this server; start it with --url and the address they reach it at")
+	// ErrNotYet: the app on the device has not registered.
+	ErrNotYet = errors.New("its app has not connected yet")
 	// ErrRefused: the push service answers, and does not take this message.
 	ErrRefused = errors.New("the push service does not take the message")
+	// ErrGone: the push service no longer knows the device's address.
+	ErrGone = errors.New("the app is no longer there; open it on the device")
 )
 
 // Service brings messages to devices. See bark.Bark.
 type Service interface {
-	// Check says whether a device's address can be one, and wraps ErrAddress.
-	Check(address string) error
-	// Send wraps ErrRefused when another message may still get through. No
-	// error has anything secret in it.
+	// Setup says how a person sets up the app on a device. The app can reach
+	// the server at an address such as https://mini.example.ts.net:7420.
+	Setup(server string, d Device) Setup
+	// Send wraps ErrRefused when another message may still get through, and
+	// ErrGone when none does until the app registers again. No error has
+	// anything secret in it.
 	Send(ctx context.Context, to Device, m Message) error
 }
+
+// AppPath is where the app on a device talks to the server. The device's code
+// comes after it, and is all that the app has to show.
+const AppPath = "/push/app/"
+
+// Setup is what a person needs to set up the app on a device.
+type Setup struct {
+	// App is its name, and Get is where to download it.
+	App, Get string
+	// Link opens the app and adds the server to it. Address is for doing so by
+	// hand.
+	Link, Address string
+	// Where names the place in the app that the settings and the key go to.
+	Where    string
+	Settings []Setting
+	Key      string
+	// Connected: the app has registered. Tested: a test got there at some time.
+	Connected, Tested bool
+}
+
+// Setting is one thing to choose in the app.
+type Setting struct{ Name, Value string }
 
 // Sent is the newest message about something that one device has got.
 type Sent struct {
@@ -88,6 +119,11 @@ type Store interface {
 	AddDevice(ctx context.Context, d Device) error
 	RemoveDevice(ctx context.Context, name string) error
 	Devices(ctx context.Context) ([]Device, error)
+	// Register saves the address of the device with this code, or fails with
+	// ErrUnknown. A new device takes the place of another one with the address.
+	Register(ctx context.Context, code, address string) error
+	// Gone forgets a device's address, unless it has another one by now.
+	Gone(ctx context.Context, d Device) error
 	// Tested marks a device as tested, and clears the marks of what is open
 	// there, so all of it is sent again.
 	Tested(ctx context.Context, device string) error
@@ -99,6 +135,9 @@ type Store interface {
 type Pusher struct {
 	Store   Store
 	Service Service
+	// Address is where the user's devices reach the server, or empty when they
+	// cannot.
+	Address string
 	// Inbox is where the user decides. The messages link there.
 	Inbox Inbox
 	Log   *slog.Logger
@@ -117,24 +156,68 @@ type Pusher struct {
 type Inbox interface {
 	Unit(key unit.Key) string
 	Report(id string) string
-	// Invite is an address that lets a device in, once.
-	Invite(device string) string
+	Home() string
 }
 
 // keyLength is that of a key for AES-256, in characters that a person can copy.
 const keyLength = 32
 
-// Add takes in a device, and returns it with its new key. It gets messages from
-// its first test on.
-func (p *Pusher) Add(ctx context.Context, name, address string) (Device, error) {
+// Add takes in a device, unless it is there already. It gets messages from its
+// first test on.
+func (p *Pusher) Add(ctx context.Context, name string) error {
 	if err := access.CheckName(name); err != nil {
+		return err
+	}
+	if p.Address == "" {
+		return ErrAway
+	}
+	err := p.Store.AddDevice(ctx, Device{Name: name, Code: rand.Text(), Key: (rand.Text() + rand.Text())[:keyLength]})
+	if errors.Is(err, ErrTaken) {
+		return nil
+	}
+	return err
+}
+
+// Setup says how to set up a device that was added.
+func (p *Pusher) Setup(ctx context.Context, name string) (Setup, error) {
+	d, err := p.device(ctx, name)
+	if err != nil {
+		return Setup{}, err
+	}
+	setup := p.Service.Setup(p.Address, d)
+	setup.Connected, setup.Tested = d.Address != "", d.Tested
+	return setup, nil
+}
+
+func (p *Pusher) device(ctx context.Context, name string) (Device, error) {
+	devices, err := p.Store.Devices(ctx)
+	if err != nil {
 		return Device{}, err
 	}
-	if err := p.Service.Check(address); err != nil {
-		return Device{}, err
+	i := slices.IndexFunc(devices, func(d Device) bool { return d.Name == name })
+	if i < 0 {
+		return Device{}, fmt.Errorf("%w: %s", ErrUnknown, name)
 	}
-	d := Device{Name: name, Address: address, Key: (rand.Text() + rand.Text())[:keyLength]}
-	return d, p.Store.AddDevice(ctx, d)
+	return devices[i], nil
+}
+
+// Remove makes a device get nothing more.
+func (p *Pusher) Remove(ctx context.Context, name string) error {
+	return p.Store.RemoveDevice(ctx, name)
+}
+
+// Knows fails with ErrUnknown when no device has the code.
+func (p *Pusher) Knows(ctx context.Context, code string) error {
+	devices, err := p.Store.Devices(ctx)
+	if err == nil && !slices.ContainsFunc(devices, func(d Device) bool { return d.Code == code }) {
+		return ErrUnknown
+	}
+	return err
+}
+
+// Register takes in the address that the app on a device has.
+func (p *Pusher) Register(ctx context.Context, code, address string) error {
+	return p.Store.Register(ctx, code, address)
 }
 
 // Test sends a message to the device with this name, or to every one when it is
@@ -150,18 +233,18 @@ func (p *Pusher) Test(ctx context.Context, name string) error {
 		return ErrNone
 	}
 	if name != "" {
-		devices = slices.DeleteFunc(devices, func(d Device) bool { return d.Name != name })
-		if len(devices) == 0 {
-			return fmt.Errorf("%w: %s", ErrUnknown, name)
+		d, err := p.device(ctx, name)
+		if err != nil {
+			return err
 		}
+		devices = []Device{d}
 	}
 	var failed []error
 	for _, d := range devices {
-		m := Message{ID: "test", Title: "It works", Body: "delta-flume can reach " + d.Name + ".", URL: p.Inbox.Invite(d.Name), Loud: true}
-		if m.URL != "" {
-			m.Body += " Tap here within ten minutes to connect it to your inbox."
+		err := ErrNotYet
+		if d.Address != "" {
+			err = p.send(ctx, d, Message{ID: "test", Title: "It works", Body: "delta-flume can reach " + d.Name + ". A tap opens your inbox.", URL: p.Inbox.Home(), Loud: true})
 		}
-		err := p.Service.Send(ctx, d, m)
 		if err == nil {
 			p.rest(d.Name, time.Time{})
 			err = p.Store.Tested(ctx, d.Name)
@@ -171,6 +254,16 @@ func (p *Pusher) Test(ctx context.Context, name string) error {
 		}
 	}
 	return errors.Join(failed...)
+}
+
+// send brings one message to a device, and forgets the address of one that is
+// gone, so nothing is sent there again.
+func (p *Pusher) send(ctx context.Context, d Device, m Message) error {
+	err := p.Service.Send(ctx, d, m)
+	if errors.Is(err, ErrGone) {
+		return errors.Join(err, p.Store.Gone(ctx, d))
+	}
+	return err
 }
 
 // Keep brings the devices up to date until ctx ends. It compares what each one
@@ -217,7 +310,7 @@ func (p *Pusher) round(ctx context.Context) error {
 	// A device that hangs must not hold up the others.
 	var all sync.WaitGroup
 	for _, d := range devices {
-		if d.Tested && !p.isResting(d.Name) {
+		if d.Tested && d.Address != "" && !p.isResting(d.Name) {
 			all.Go(func() { p.bring(ctx, d, now, last[d.Name]) })
 		}
 	}
@@ -268,7 +361,7 @@ func (p *Pusher) bring(ctx context.Context, d Device, now []news, last map[strin
 			}
 		}
 		m.ID = id(d.Key, s.Topic)
-		if err := p.Service.Send(ctx, d, m); err != nil {
+		if err := p.send(ctx, d, m); err != nil {
 			failed = errors.Join(failed, err)
 			return errors.Is(err, ErrRefused)
 		}
@@ -304,7 +397,7 @@ func (p *Pusher) bring(ctx context.Context, d Device, now []news, last map[strin
 	}
 	if failed != nil {
 		if p.rest(d.Name, p.Now().Add(pause)) {
-			p.Log.Warn("a device does not get every message; they are tried again", "device", d.Name, "error", failed)
+			p.Log.Warn("a device does not get every message; they are sent again later", "device", d.Name, "error", failed)
 		}
 	} else if p.rest(d.Name, time.Time{}) {
 		p.Log.Info("a device gets its messages again", "device", d.Name)

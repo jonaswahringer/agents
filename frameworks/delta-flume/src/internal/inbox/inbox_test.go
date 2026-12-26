@@ -16,6 +16,7 @@ import (
 	"github.com/jonaswahringer/delta-flume/src/internal/access"
 	"github.com/jonaswahringer/delta-flume/src/internal/api"
 	"github.com/jonaswahringer/delta-flume/src/internal/flume"
+	"github.com/jonaswahringer/delta-flume/src/internal/push"
 	"github.com/jonaswahringer/delta-flume/src/internal/store"
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
 )
@@ -72,10 +73,40 @@ func (d *desks) Idea(_ context.Context, desk, text, by string) (key unit.Key, re
 	return key, receipt, nil
 }
 
+// phone is the messages of one device.
+type phone struct {
+	setup *push.Setup
+	name  string
+	err   error
+}
+
+func (p *phone) Setup(_ context.Context, name string) (push.Setup, error) {
+	if p.name = name; p.setup == nil {
+		return push.Setup{}, push.ErrUnknown
+	}
+	return *p.setup, nil
+}
+
+func (p *phone) Add(_ context.Context, name string) error {
+	if p.err != nil {
+		return p.err
+	}
+	p.setup = &push.Setup{App: "Bark", Link: "bark://addServer?address=https%3A%2F%2Fmini", Address: "https://mini", Where: "Push Encryption", Settings: []push.Setting{{Name: "Mode", Value: "GCM"}}, Key: "secretkey"}
+	return nil
+}
+
+func (p *phone) Test(context.Context, string) error { return p.err }
+
+func (p *phone) Remove(context.Context, string) error {
+	p.setup = nil
+	return p.err
+}
+
 type world struct {
 	*testing.T
 	desks desks
 	*decisions
+	phone   phone
 	db      *store.DB
 	inbox   *Inbox
 	now     time.Time
@@ -90,7 +121,7 @@ func newWorld(t *testing.T) *world {
 	}
 	t.Cleanup(func() { db.Close() })
 	w := &world{T: t, db: db, decisions: new(decisions), now: time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)}
-	w.inbox = &Inbox{Flume: w.decisions, Triage: &w.desks, Store: db, Address: "http://mini:7420", Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }}
+	w.inbox = &Inbox{Flume: w.decisions, Triage: &w.desks, Messages: &w.phone, Store: db, Address: "http://mini:7420", Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }}
 	return w
 }
 
@@ -146,7 +177,7 @@ func TestTheWayIn(t *testing.T) {
 
 	link := strings.TrimPrefix(w.inbox.Invite("iphone"), "http://mini:7420")
 	for range 2 { // an app opens it for a preview, and then the user does
-		if code, page, _ := w.call("GET", link, nil); code != http.StatusOK || !strings.Contains(page, "iphone-browser") {
+		if code, page, _ := w.call("GET", link, nil); code != http.StatusOK || !strings.Contains(page, "iphone-browser") || !strings.Contains(page, `<path d="M4 4h1v1h-1z`) {
 			t.Errorf("the link: %d\n%s", code, page)
 		}
 	}
@@ -388,4 +419,65 @@ func TestARoute(t *testing.T) {
 	if strings.Contains(page, "Open the") {
 		t.Error("there is nothing to open")
 	}
+}
+
+func TestMessagesOnThisDevice(t *testing.T) {
+	w := newWorld(t)
+	if code, _, _ := w.call("POST", "/inbox/messages", nil); code != http.StatusUnauthorized || w.phone.setup != nil {
+		t.Errorf("a stranger: %d", code)
+	}
+	connect := func() string {
+		t.Helper()
+		_, _, header := w.call("POST", strings.TrimPrefix(w.inbox.Invite("iphone"), "http://mini:7420"), nil)
+		answer := http.Response{Header: header}
+		w.cookies = answer.Cookies()
+		return header.Get("Location")
+	}
+	if to := connect(); to != "/inbox/messages" {
+		t.Errorf("a new device comes to %q", to)
+	}
+	shows := func(method, path string, want int, has ...string) {
+		t.Helper()
+		code, page, _ := w.call(method, path, nil)
+		if code != want {
+			t.Errorf("%s %s: got %d, want %d", method, path, code, want)
+		}
+		for _, text := range has {
+			if !strings.Contains(page, text) {
+				t.Errorf("%s %s: no %q in\n%s", method, path, text, page)
+			}
+		}
+	}
+	shows("GET", "/inbox/messages", http.StatusOK, "Set it up", "Not now")
+	w.phone.err = push.ErrAway
+	shows("POST", "/inbox/messages", http.StatusConflict, "start it with --url")
+	w.phone.err = nil
+	shows("POST", "/inbox/messages", http.StatusSeeOther)
+	if w.phone.name != "iphone" {
+		t.Errorf("it is set up as %q", w.phone.name)
+	}
+	shows("GET", "/inbox/messages", http.StatusOK, `href="bark://addServer?address=https%3A%2F%2Fmini"`, `value="secretkey"`, "GCM", "data-waits")
+	w.phone.err = push.ErrNotYet
+	shows("POST", "/inbox/messages/test", http.StatusBadGateway, "has not connected yet", `value="secretkey"`)
+	w.phone.err = nil
+	w.phone.setup.Connected = true
+	code, _, header := w.call("POST", "/inbox/messages/test", nil)
+	if code != http.StatusSeeOther || header.Get("Location") != "/inbox/messages?sent" {
+		t.Errorf("the test: %d %v", code, header)
+	}
+	shows("GET", "/inbox/messages?sent", http.StatusOK, "It works", "Bark is connected")
+	if code, _, _ := w.call("POST", "/inbox/messages/test", nil, "Origin", "http://evil.example"); code != http.StatusForbidden {
+		t.Errorf("another page sends a test: %d", code)
+	}
+	w.phone.setup.Tested = true
+	if to := connect(); to != "/inbox/" {
+		t.Errorf("a device that gets messages comes to %q", to)
+	}
+	// Apple says that the app is gone, for example from an old phone.
+	w.phone.setup.Connected = false
+	if to := connect(); to != "/inbox/messages" {
+		t.Errorf("a device without its app comes to %q", to)
+	}
+	shows("POST", "/inbox/messages/stop", http.StatusSeeOther)
+	shows("GET", "/inbox/messages", http.StatusOK, "Set it up")
 }

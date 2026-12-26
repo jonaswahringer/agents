@@ -194,13 +194,13 @@ The agent then looks for work itself, and the next round updates the PR of the l
 | a unit that failed | try again, with a hint if you have one, or drop it |
 | a new report | open it, and it counts as read |
 
-You always accept exactly the version you saw, and an open page never changes under your finger: it says when there is something new. To connect a browser, open the link that this prints; on a phone, tap the message from `delta-flume push test` below. Each works once, for ten minutes:
+You always accept exactly the version you saw, and an open page never changes under your finger: it says when there is something new. To connect a browser, open the link that this prints on it, or scan the code. They are the same invite, which works once and for ten minutes:
 
 ```
-delta-flume inbox
+delta-flume inbox --name iphone
 ```
 
-A script or another website cannot decide for you: the inbox takes only browsers that you connected, and only its own page can send a decision. Whoever holds one of these browsers can decide as you do. A second browser on the same machine needs a name of its own, such as `delta-flume inbox --name macbook-work`; otherwise it takes the place of the first. Browsers show the inbox's cookie to every other server on the same host name, so run none there that you don't trust. `delta-flume token remove --name iphone-browser` shuts one out.
+A script or another website cannot decide for you: the inbox takes only browsers that you connected, and only its own page can send a decision. Whoever holds one of these browsers can decide as you do. Each browser needs a name of its own; a second one with the same name takes the place of the first. Browsers show the inbox's cookie to every other server on the same host name, so run none there that you don't trust. If you lose a phone, `delta-flume token remove --name iphone-browser` shuts it out, and `delta-flume push remove --name iphone` stops its messages.
 
 See the work and what it waits for in the terminal, and try failed work again:
 
@@ -209,12 +209,7 @@ flume queue
 flume retry --key maintenance/tiro/dependencies/lodash --note "the registry is back"
 ```
 
-**Your phone and computer tell you** when something waits. The first push service is [Bark](https://bark.day.app), an app for iPhone, iPad and Mac whose server you run yourself:
-
-```
-delta-flume push add --name iphone     # asks for the device's address in Bark
-delta-flume push test --name iphone    # once its key is set; then all that waits comes
-```
+**Your phone and computer tell you** when something waits. This works with [Bark](https://bark.day.app), an app for iPhone, iPad and Mac, and needs no other server. You set it up on the device itself, in its inbox under **Messages on this device**: a tap adds delta-flume to Bark, then you copy a key into it and send a test.
 
 | What happened | What you get |
 |---|---|
@@ -224,7 +219,7 @@ delta-flume push test --name iphone    # once its key is set; then all that wait
 | you have decided, answered, retried or read it, on any device | the push turns into "Handled" on all of them, without a sound |
 | a PR that waited for you got a new version | the push turns into "Checks run again", without a sound |
 
-Every push goes to all of your devices, and a tap opens the inbox. It is encrypted with a key that only your server and the device have, so neither Bark's server nor Apple can read it. If your devices reach the server at another address than `--listen`, such as an `https` one, name it with `delta-flume serve --url`. Tailscale encrypts what goes between your machines. On any other network, use `https` for the server and for Bark, or others there can read your login along.
+Every push goes to all of your devices, and a tap opens the inbox. It goes from your server through Apple, encrypted with a key that only your server and the device have, so Apple cannot read it. If your devices reach the server at another address than `--listen`, such as an `https` one, name it with `delta-flume serve --url`. Tailscale encrypts what goes between your machines. On any other network, use `https`, or others there can read your login along. `delta-flume push list`, `push test` and `push remove` do the rest in a terminal.
 
 **Which work starts first:** the highest priority, then what has waited longest. Every two weeks in the queue count as one step up, at most to high (`--raise-every` changes that). **Where it runs:** on any node that has room and what the instance `needs`. A unit goes back to the node it was on, unless that one takes no work or has been silent for two minutes. If a node disappears for good, `flume retry` gives its running work to another one.
 

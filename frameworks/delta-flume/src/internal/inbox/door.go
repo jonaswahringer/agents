@@ -3,12 +3,16 @@ package inbox
 import (
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
+	"rsc.io/qr"
+
 	"github.com/jonaswahringer/delta-flume/src/internal/access"
+	"github.com/jonaswahringer/delta-flume/src/internal/push"
 )
 
 // A browser gets in with an invite: a link that works once and for a short
@@ -40,9 +44,8 @@ func (i *Inbox) Invite(device string) string {
 
 // InvitePath is the part of an invite that comes after the server's address.
 func (i *Inbox) InvitePath(device string) string {
-	const suffix = "-browser"
-	name := strings.TrimSuffix(device, suffix)
-	secret := rand.Text() + rand.Text()
+	name := deviceOf(device)
+	secret := rand.Text() // short, so a phone can scan it from a small code
 	i.invites.add(secret, invite{name[:min(len(name), 50)] + suffix, i.Now().Add(inviteLasts)}, i.Now())
 	return Path + "connect/" + secret
 }
@@ -77,11 +80,16 @@ func (v *invites) find(secret string, now time.Time, use bool) (name string, ok 
 	return one.name, true
 }
 
+const suffix = "-browser"
+
+// deviceOf is the name of the device that a browser is on.
+func deviceOf(browser string) string { return strings.TrimSuffix(browser, suffix) }
+
 type message struct{ Title, Text string }
 
 var (
-	usedUp   = message{"This link no longer works", "It works once, and for ten minutes. Make a new one with: delta-flume inbox"}
-	notLetIn = message{"This browser is not connected", "On a computer that is, run: delta-flume inbox. For a phone, run: delta-flume push test, and tap the message."}
+	usedUp   = message{"This link no longer works", "It works once, and for ten minutes. Make a new one, for example with: delta-flume inbox --name iphone"}
+	notLetIn = message{"This browser is not connected", "On a computer that is, run: delta-flume inbox --name iphone. Use a name of its own for each device. Then open the link here, or scan the code."}
 )
 
 // askIn shows a button. Opening the link must not use it up, because apps open
@@ -92,7 +100,39 @@ func (i *Inbox) askIn(w http.ResponseWriter, r *http.Request) {
 		i.render(w, http.StatusGone, "message", usedUp)
 		return
 	}
-	i.render(w, http.StatusOK, "connect", name)
+	page := struct {
+		Name string
+		Code *code
+	}{Name: name}
+	if i.Address != "" {
+		page.Code = draw(i.Address + r.URL.Path)
+	}
+	i.render(w, http.StatusOK, "connect", page)
+}
+
+// code is an address as a picture that a phone can scan.
+type code struct {
+	Size int
+	// Path has a small square for each dark point, in the words of SVG.
+	Path string
+}
+
+// draw returns nil for an address that does not fit.
+func draw(address string) *code {
+	c, err := qr.Encode(address, qr.M)
+	if err != nil {
+		return nil
+	}
+	const edge = 4 // the empty border that a code needs
+	var path strings.Builder
+	for y := range c.Size {
+		for x := range c.Size {
+			if c.Black(x, y) {
+				fmt.Fprintf(&path, "M%d %dh1v1h-1z", x+edge, y+edge)
+			}
+		}
+	}
+	return &code{c.Size + 2*edge, path.String()}
 }
 
 func (i *Inbox) letIn(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +154,13 @@ func (i *Inbox) letIn(w http.ResponseWriter, r *http.Request) {
 		Name: cookie, Value: secret, Path: Path, MaxAge: keepsDays * 24 * 60 * 60,
 		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: strings.HasPrefix(i.Address, "https://"),
 	})
-	http.Redirect(w, r, Path, http.StatusSeeOther)
+	// A new device most likely wants messages too. The page says how to go on
+	// without them.
+	next := Path
+	if setup, err := i.Messages.Setup(r.Context(), deviceOf(name)); errors.Is(err, push.ErrUnknown) || err == nil && !(setup.Connected && setup.Tested) {
+		next = messagesPath
+	}
+	http.Redirect(w, r, next, http.StatusSeeOther)
 }
 
 const (

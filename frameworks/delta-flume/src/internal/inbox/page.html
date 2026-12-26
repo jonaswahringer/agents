@@ -18,8 +18,10 @@
 <title>Connect this browser</title>
 <main class="alone">
   <h1>Connect this browser?</h1>
-  <p>It can then see and decide on everything in your inbox. Its name will be {{.}}.</p>
-  <form method="post"><button class="main">Connect</button></form>
+  <p>It can then see and decide on everything in your inbox. Its name will be {{.Name}}.</p>
+  <form method="post"><div class="row"><button class="main">Connect</button></div></form>
+  {{with .Code}}<p class="scan">Not the right device? Scan this with the one you mean:</p>
+  <svg class="code" viewBox="0 0 {{.Size}} {{.Size}}" role="img" aria-label="This page's address as a QR code"><path d="{{.Path}}"/></svg>{{end}}
 </main>
 {{end}}
 
@@ -35,7 +37,7 @@
 <title>{{with .Waiting}}({{.}}) {{end}}Inbox</title>
 <script src="/inbox/page.js" defer></script>
 <main data-state="{{.State}}">
-  <h1>Inbox</h1>
+  <header class="top"><h1>Inbox</h1> <a class="quiet" href="/inbox/messages">Messages on this device</a></header>
   <p class="fresh" role="status" hidden>Something has changed. <a href="/inbox/">Show it</a></p>
 
   {{with .Notice}}{{if .Text}}<section class="notice" role="alert">

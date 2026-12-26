@@ -122,14 +122,6 @@ func (c *Client) RemoveToken(ctx context.Context, name string) error {
 	return c.call(ctx, quick, http.MethodDelete, api.Tokens+"/"+url.PathEscape(name), nil, nil)
 }
 
-// AddPushDevice lets a device get messages, and returns the key it needs to
-// read them.
-func (c *Client) AddPushDevice(ctx context.Context, name, address string) (key string, err error) {
-	var made api.Secret
-	err = c.call(ctx, quick, http.MethodPost, api.PushDevices, api.NewPushDevice{Name: name, Address: address}, &made)
-	return made.Secret, err
-}
-
 // PushDevices are the names of the devices that get messages.
 func (c *Client) PushDevices(ctx context.Context) (names []string, err error) {
 	return names, c.call(ctx, quick, http.MethodGet, api.PushDevices, nil, &names)

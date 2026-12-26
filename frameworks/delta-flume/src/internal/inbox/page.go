@@ -17,7 +17,7 @@ var templates = template.Must(template.New("").Funcs(template.FuncMap{
 	"kind": func(kind string) string { return strings.ReplaceAll(kind, "_", " ") },
 	// A commit's first characters are what other places show.
 	"short": func(version string) string { return version[:min(7, len(version))] },
-}).ParseFS(files, "page.html"))
+}).ParseFS(files, "page.html", "messages.html"))
 
 // page is everything on the inbox.
 type page struct {

@@ -40,12 +40,14 @@ type Server struct {
 	Flume    *flume.Flume
 	Push     *push.Pusher
 	Inbox    *inbox.Inbox
-	Log      *slog.Logger
-	Now      func() time.Time
+	// App answers the app that shows messages. See bark.App.
+	App http.Handler
+	Log *slog.Logger
+	Now func() time.Time
 }
 
 // Handler is the API as an HTTP handler, and the inbox. It says who may use each
-// path of the API; the inbox has a door of its own.
+// path of the API; the inbox and the app for messages have doors of their own.
 func (s *Server) Handler() http.Handler {
 	var (
 		device  = []access.Kind{access.Device}
@@ -70,11 +72,11 @@ func (s *Server) Handler() http.Handler {
 		"POST " + api.Tokens:                    s.only(device, s.addToken),
 		"DELETE " + api.Tokens + "/{name}":      s.only(device, s.removeToken),
 		"GET " + api.PushDevices:                s.only(device, s.pushDevices),
-		"POST " + api.PushDevices:               s.only(device, s.addPushDevice),
 		"DELETE " + api.PushDevices + "/{name}": s.only(device, s.removePushDevice),
 		"POST " + api.PushTest:                  s.only(device, s.testPush),
 		"POST " + api.Invites:                   s.only(device, s.invite),
 		inbox.Path:                              s.Inbox.Handler(),
+		push.AppPath:                            s.App,
 		"GET /{$}":                              http.RedirectHandler(inbox.Path, http.StatusSeeOther),
 	} {
 		mux.Handle(path, handler)
@@ -268,10 +270,9 @@ var codes = []struct {
 	{flume.ErrForeign, http.StatusBadRequest},
 	{flume.ErrRoute, http.StatusBadRequest},
 	{access.ErrName, http.StatusBadRequest},
-	{push.ErrAddress, http.StatusBadRequest},
 	{push.ErrUnknown, http.StatusNotFound},
-	{push.ErrTaken, http.StatusConflict},
 	{push.ErrNone, http.StatusConflict},
+	{push.ErrNotYet, http.StatusConflict},
 	{unit.ErrOldRun, http.StatusConflict},
 	{unit.ErrStatus, http.StatusConflict},
 	{access.ErrLast, http.StatusConflict},
