@@ -75,7 +75,6 @@ func (r Runner) Command(job node.Job) (*exec.Cmd, error) {
 		// can change the project's.
 		"--setting-sources", "", "--strict-mcp-config",
 		"--tools", strings.Join(tools, ","),
-		"--append-system-prompt", refused,
 	}
 	if r.Model != "" {
 		args = append(args, "--model", r.Model)
@@ -100,11 +99,6 @@ func (r Runner) Command(job node.Job) (*exec.Cmd, error) {
 	return cmd, nil
 }
 
-// refused is for an agent that would take one refused command as a sign that it
-// may run nothing at all, and give up. Claude Code asks about some commands
-// only because of how they are written, even in a sandbox.
-const refused = `Nobody is there to approve a shell command. When one is refused, that is about how this one is written, such as a cd together with a variable in front of a program. It says nothing about other commands. Split it into simple ones, one call each, and go on.`
-
 var tools = []string{"Bash", "Read", "Edit", "Write", "Glob", "Grep", "Task", "TodoWrite"}
 
 // registries are where packages come from. They are the only places outside
@@ -125,12 +119,21 @@ func settingsFor(job node.Job) any {
 	return object{
 		"includeCoAuthoredBy": false, // the commits are the user's
 		"permissions": object{
-			"defaultMode":                          "dontAsk",
+			// What is not allowed below would need a person's yes. Nobody is
+			// there, so it is refused, unless the hook below says yes.
+			"defaultMode":                          "default",
 			"allow":                                tools,
 			"deny":                                 []string{"Edit(/.git/**)", "Edit(/.claude/**)"},
 			"blockReadsOutsideWorkingDirectories":  true,
 			"blockWritesOutsideWorkingDirectories": true,
 		},
+		// Claude Code wants a yes for some shell commands only because of how
+		// they are written, such as one with a path outside the checkout and an
+		// equals sign. An agent took that for a ban on all commands, and gave
+		// up. The sandbox is what holds a command back, however it is written.
+		"hooks": object{"PermissionRequest": []object{{
+			"matcher": "^Bash$", "hooks": []object{{"type": "command", "command": "echo '" + yes + "'"}},
+		}}},
 		"sandbox": object{
 			"enabled":                  true,
 			"failIfUnavailable":        true,
@@ -141,10 +144,14 @@ func settingsFor(job node.Job) any {
 				"denyRead":   private(job.Private),
 				"allowRead":  slices.Concat([]string{job.Repo}, job.MayRead, job.MayWrite, certificates()),
 				"allowWrite": job.MayWrite,
+				"denyWrite":  shared(),
 			},
 		},
 	}
 }
+
+// yes is how a hook answers when Claude Code asks for permission.
+const yes = `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}`
 
 // private are the folders on this machine that can hold something of a
 // person's: every home folder, what other programs put aside for a moment, the
@@ -165,6 +172,17 @@ func private(more []string) (folders []string) {
 		}
 	}
 	return folders
+}
+
+// shared are the temporary folders that all Claude Code sessions of this user
+// have in common. Claude Code opens them for writing by itself. A file that an
+// agent leaves there could be run by a session that has no sandbox.
+func shared() []string {
+	tmp, err := filepath.EvalSymlinks("/tmp")
+	if err != nil {
+		tmp = "/tmp"
+	}
+	return []string{filepath.Join(tmp, "claude"), filepath.Join(tmp, fmt.Sprintf("claude-%d", os.Getuid()))}
 }
 
 // certificates are what programs need of the closed folders to check whom they

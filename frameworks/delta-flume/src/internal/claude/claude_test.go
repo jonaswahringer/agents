@@ -2,6 +2,7 @@ package claude
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -83,7 +84,7 @@ func TestTheWall(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := strings.Join(cmd.Args, "\x00")
-	for _, want := range []string{"--setting-sources\x00\x00", "--strict-mcp-config", "--tools\x00Bash,", "--append-system-prompt\x00" + refused} {
+	for _, want := range []string{"--setting-sources\x00\x00", "--strict-mcp-config", "--tools\x00Bash,"} {
 		if !strings.Contains(args, want) {
 			t.Errorf("%q is missing from %q", want, cmd.Args)
 		}
@@ -97,6 +98,9 @@ func TestTheWall(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got struct {
+		Hooks struct {
+			PermissionRequest []struct{ Matcher string }
+		}
 		Permissions struct {
 			DefaultMode string
 			Reads       bool `json:"blockReadsOutsideWorkingDirectories"`
@@ -107,16 +111,19 @@ func TestTheWall(t *testing.T) {
 			AllowUnsandboxedCommands   *bool
 			ExcludedCommands           []string
 			Network                    struct{ AllowedDomains []string }
-			Filesystem                 struct{ DenyRead, AllowRead, AllowWrite []string }
+			Filesystem                 struct{ DenyRead, AllowRead, AllowWrite, DenyWrite []string }
 		}
 	}
 	if err := json.Unmarshal(text, &got); err != nil {
 		t.Fatal(err)
 	}
 	s := got.Sandbox
-	if got.Permissions.DefaultMode != "dontAsk" || !got.Permissions.Reads || !got.Permissions.Writes ||
+	if got.Permissions.DefaultMode != "default" || !got.Permissions.Reads || !got.Permissions.Writes ||
 		!s.Enabled || !s.FailIfUnavailable || s.AllowUnsandboxedCommands == nil || *s.AllowUnsandboxedCommands || len(s.ExcludedCommands) > 0 {
 		t.Errorf("the wall has a hole: %s", text)
+	}
+	if asked := got.Hooks.PermissionRequest; len(asked) != 1 || asked[0].Matcher != "^Bash$" {
+		t.Errorf("it says yes to more than shell commands, which the sandbox holds back: %v", asked)
 	}
 	home, _ := filepath.EvalSymlinks(os.Getenv("HOME"))
 	own, _ := filepath.EvalSymlinks(j.Folder)
@@ -125,6 +132,9 @@ func TestTheWall(t *testing.T) {
 	}
 	if !slices.Equal(s.Filesystem.AllowWrite, j.MayWrite) || slices.Contains(s.Filesystem.AllowRead, j.Folder) {
 		t.Errorf("open: %+v", s.Filesystem)
+	}
+	if common := fmt.Sprintf("/tmp/claude-%d", os.Getuid()); !slices.ContainsFunc(s.Filesystem.DenyWrite, func(folder string) bool { return strings.HasSuffix(folder, common) }) {
+		t.Errorf("open for writing: %s, not in %v", common, s.Filesystem.DenyWrite)
 	}
 	if s.Network.AllowedDomains[0] != j.Reach[0] || slices.Contains(s.Network.AllowedDomains, "github.com") {
 		t.Errorf("reachable: %v", s.Network.AllowedDomains)

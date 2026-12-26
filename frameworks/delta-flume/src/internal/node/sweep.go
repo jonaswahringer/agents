@@ -59,14 +59,15 @@ func sweep(ctx context.Context, runs string, stay map[string]bool, since time.Ti
 		if err != nil {
 			continue // in use
 		}
-		// Go's module cache is read-only, and so cannot be removed as it is.
-		filepath.WalkDir(p.cache(), func(path string, d os.DirEntry, err error) error {
-			if err == nil && d.IsDir() {
-				os.Chmod(path, 0o700)
-			}
-			return nil
-		})
-		failed = append(failed, os.RemoveAll(p.folder), held.Close())
+		err = nil
+		if p.ownTmp() != nil {
+			err = remove(p.tmp())
+		}
+		// Without this folder, nobody would find the other one again.
+		if err == nil {
+			err = remove(p.folder)
+		}
+		failed = append(failed, err, held.Close())
 	}
 	return errors.Join(failed...)
 }
