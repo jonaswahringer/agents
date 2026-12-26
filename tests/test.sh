@@ -48,6 +48,10 @@ mkdir -p "$TEST_HOME/.claude" "$TEST_HOME/.codex"
 printf '<!-- Managed by agents. Run `agents configure` to regenerate this file. -->\n\nOld generated Claude config.\n' > "$TEST_HOME/.claude/CLAUDE.md"
 printf 'old local instructions\n' > "$TEST_HOME/.codex/AGENTS.md"
 
+# These would lead the installer out of the test home. GitHub's Linux runners
+# set the first one.
+unset XDG_CONFIG_HOME XDG_STATE_HOME XDG_CACHE_HOME AGENTS_CONFIG_DIR AGENTS_HOME \
+  AGENTS_BIN_DIR AGENTS_INSTALL_DIR CLAUDE_HOME CODEX_HOME
 export HOME="$TEST_HOME"
 export AGENTS_SOURCE_DIR="$ROOT"
 export AGENTS_PROFILE_ABOUT_ME="I build developer tools."
