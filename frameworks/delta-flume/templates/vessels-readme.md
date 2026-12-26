@@ -10,7 +10,7 @@ This project runs [delta-flume](https://github.com/jonaswahringer/delta-flume) v
 
 | Instance | Trigger | Runs on |
 |---|---|---|
-| [<type>/<instance>](<type>/<instance>.md) | <the schedule in its file, or what else brings work, for example a daily scan> | <machine and runtime, for example a scheduled task on the build server> |
+| [<type>/<instance>](<type>/<instance>.md) | <the schedule in its file, or what else brings work, for example a daily scan> | <machine, for example the node on the build server> |
 
 ## Secrets
 
