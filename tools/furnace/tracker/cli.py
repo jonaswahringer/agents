@@ -7,7 +7,7 @@ import sys
 
 from . import checkouts, keeper, report, server
 from .private import default_state
-from .store import EDIT_STATUSES, EDITABLE, STATUSES, Store
+from .store import EDIT_STATUSES, EDITABLE, STATUSES
 
 DESCRIPTION = "Private idea backlog, task claims, checkpoints, and review reports. Stdlib only."
 
@@ -44,11 +44,10 @@ def build_parser():
     p.add_argument("id")
     p.add_argument("--run", required=True)
     p.add_argument("--reviewed", action="store_true")
-    p = sub.add_parser("host", help="use the backlog of another machine over SSH")
+    p = sub.add_parser("host", help="use the backlog of another machine")
     choice = p.add_subparsers(dest="choice")
     q = choice.add_parser("set", help="use the backlog on this host")
-    q.add_argument("name", help="SSH name, for example from ~/.ssh/config")
-    q.add_argument("--command", help="where furnace is on the host, if not ~/.local/bin/furnace")
+    q.add_argument("address", help="for example https://mini.example.ts.net:8776")
     choice.add_parser("clear", help="go back to this machine's own backlog")
     p = sub.add_parser("sync", help="send ideas saved offline")
     p.add_argument("--discard", metavar="ID", help="delete one unsent idea instead")
@@ -58,7 +57,9 @@ def build_parser():
     choice = p.add_subparsers(dest="choice")
     for name in ("add", "remove"):
         choice.add_parser(name).add_argument("path")
-    sub.add_parser("serve", help="on the host: answer another machine (started through SSH)")
+    p = sub.add_parser("serve", help="on the host: answer other machines through Tailscale Serve")
+    p.add_argument("--allow", metavar="LOGIN", action="append", required=True, help="Tailscale login that may use this backlog; repeatable")
+    p.add_argument("--port", type=int, default=server.DEFAULT_PORT, help="loopback port, by default %(default)s")
     return parser
 
 
@@ -89,7 +90,7 @@ def run(args, backlog):
 
 def run_host(args):
     if args.choice == "set":
-        return keeper.set_host(args.state_dir, args.name, args.command, say)
+        return keeper.set_host(args.state_dir, args.address, say)
     return keeper.clear_host(args.state_dir, say) if args.choice == "clear" else keeper.show_host(args.state_dir)
 
 
@@ -103,16 +104,19 @@ def run_for_client(args):
 
 def run_on_host(args):
     """Commands that only make sense where the backlog is kept."""
-    keeper.require_own_backlog(args.state_dir)
-    with Store(args.state_dir) as store:
-        if args.action == "serve":
-            return server.serve(store, sys.stdin.buffer, sys.stdout.buffer)
+    with keeper.open_own_store(args.state_dir) as store:
         if args.choice == "add":
             return checkouts.register(store, args.path)
         return checkouts.unregister(store, args.path) if args.choice == "remove" else checkouts.known(store)
 
 
-SPECIAL = {"host": run_host, "sync": run_for_client, "import": run_for_client, "checkouts": run_on_host, "serve": run_on_host}
+def run_server(args):
+    # Opened once now, so a machine that can't be the host says so at the start.
+    keeper.open_own_store(args.state_dir).close()
+    server.serve(args.port, args.allow, lambda: keeper.open_own_store(args.state_dir))
+
+
+SPECIAL = {"host": run_host, "sync": run_for_client, "import": run_for_client, "checkouts": run_on_host, "serve": run_server}
 
 
 def main(argv=None):

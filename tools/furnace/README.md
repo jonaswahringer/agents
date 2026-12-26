@@ -37,28 +37,44 @@ preserved.
 
 ## Several machines
 
-One machine, the host, keeps the backlog and decides. On another machine the same
-commands work on the host's backlog over SSH. There is no second copy to merge, no
-service and no open port besides SSH. Without a host, Furnace works as before.
+One machine, the host, keeps the backlog and decides. It runs a small server, and on
+another machine the same commands work on the host's backlog. There is no second copy
+to merge. Without a host, Furnace works as before and needs no server.
 
 ```text
-laptop: furnace claim ...  --ssh-->  mini: furnace serve  -->  furnace.sqlite3
+laptop: furnace claim ...  --https-->  mini: Tailscale Serve  -->  furnace serve  -->  furnace.sqlite3
            |
            +-- host away: new ideas wait in inbox/, list and show use last-copy.json
 ```
 
-### Set up
+### Set up the host
 
-Both machines need this version (`agents update`), and `ssh mini` must work from the
-laptop without a password prompt. Accept the host's key once by hand first.
+1. Name the folders that hold your checkouts: `furnace checkouts add ~/code`. One
+   checkout works too.
+2. Keep `furnace serve --allow you@example.com` running. On a Mac, fill in
+   [`launchd.plist.example`](launchd.plist.example), save it as
+   `~/Library/LaunchAgents/local.furnace.plist` and run
+   `launchctl bootstrap gui/$UID ~/Library/LaunchAgents/local.furnace.plist`.
+3. Publish it to your tailnet: `tailscale serve --bg --https=8776 http://127.0.0.1:3777`.
+   Your tailnet policy must allow that port. Never use Tailscale Funnel for it.
 
-1. On the host, name the folders that hold your checkouts:
-   `furnace checkouts add ~/code`. One checkout works too.
-2. On the laptop: `furnace host set mini`. The name comes from `~/.ssh/config` or is
-   `user@machine`. It is saved only after the host has answered. Add
-   `--command /path/furnace` if Furnace isn't at `~/.local/bin/furnace` there.
-3. If the laptop has a backlog of its own, `furnace import` shows what would move and
+After `agents update` on the host, restart the server so it runs the new code:
+`launchctl kickstart -k gui/$UID/local.furnace`.
+
+### Set up another machine
+
+1. `furnace host set https://mini.example.ts.net:8776`. It is saved only after the host
+   has answered.
+2. If the machine has a backlog of its own, `furnace import` shows what would move and
    `furnace import --apply` moves it.
+
+### Who gets in
+
+Tailscale Serve adds the caller's login to each request, and the server accepts only the
+logins named with `--allow`. There is no password or token. Tagged devices have no login
+and are refused. The server listens on loopback only. Programs on the host itself could
+fake the login there, so run it on a machine whose programs and users you trust.
+`server.log` records who changed something and when, without titles or texts.
 
 ### When the host is away
 
@@ -105,18 +121,20 @@ made since then are lost.
 
 - `store.py`: the SQLite backlog. `local.py` and `remote.py` offer the same methods,
   and `keeper.py` picks one.
-- `ssh.py`, `protocol.py`, `server.py`: one connection, its messages, the host's side.
+- `connection.py`, `protocol.py`, `server.py`: the client's side, the messages, the HTTP
+  server. `operations.py` holds what a request may do, without knowing about HTTP.
 - `repos.py`, `checkouts.py`: the identity of a repository, and finding its checkout.
 - `client_files.py`, `importer.py`, `report.py`, `cli.py`: inbox and last copy, import,
   report, command line.
 
 Raise `VERSION` in `protocol.py` when a message changes in a way the other side would
-misread. The host greets first, so a mismatch is found before anything is sent.
+misread. The client asks for the greeting first, so a mismatch is found before anything
+is sent.
 
 ## Execution
 
 Use the `furnace` skill to work ready items through T3 Code. The tracker itself
-starts no agent, timer or service. The retired workflow and auto-resume
+starts no agent or timer, and a server only when you run `furnace serve`. The retired workflow and auto-resume
 implementations are on `archive/t3-runtime-tools`.
 
 Old continuation links remain visible in reports. Before releasing one, inspect
@@ -132,5 +150,5 @@ python3 -m unittest discover -s tools/furnace -p 'test_*.py' -v
 /bin/bash tests/test_furnace_install.sh
 ```
 
-Tests use temporary homes and a fake `ssh`, refuse to run against the real home, and
+Tests use temporary homes and a real server behind a fake Tailscale, refuse to run against the real home, and
 make no provider or GitHub calls.

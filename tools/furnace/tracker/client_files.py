@@ -1,4 +1,4 @@
-"""What a machine without its own backlog keeps: the host's name, unsent ideas and the last copy."""
+"""What a machine without its own backlog keeps: the host's address, unsent ideas and the last copy."""
 from . import private
 
 
@@ -10,8 +10,8 @@ class ClientFiles:
     def host(self):
         return private.read_json(self._host)
 
-    def set_host(self, name, command):
-        private.write_json(self._host, {"host": name, "command": command})
+    def set_host(self, address):
+        private.write_json(self._host, {"host": address})
 
     def clear_host(self):
         self._host.unlink()

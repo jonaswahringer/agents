@@ -2,7 +2,7 @@
 import uuid
 
 from . import importer, private, repos
-from .ssh import Connection, HostProblem, LostReply, Unreachable
+from .connection import Connection, HostProblem, LostReply, Unreachable, host_name
 
 
 def waiting_item(idea):
@@ -20,8 +20,8 @@ def waiting_item(idea):
 class RemoteBacklog:
     def __init__(self, files, say):
         self.files, self.say = files, say
-        settings = files.host()
-        self.host, self.command = settings["host"], settings["command"]
+        self.address = files.host()["host"]
+        self.host = host_name(self.address)
         self.source = "Recorded on " + self.host + "."
 
     def __enter__(self):
@@ -52,13 +52,13 @@ class RemoteBacklog:
     def _take_copy(self, connection):
         items = connection.request("snapshot")
         try:
-            self.files.save_copy(self.host, items)
+            self.files.save_copy(self.address, items)
         except OSError as error:
             self.say("could not save the copy for offline use: " + str(error))
         return items
 
     def _change(self, operation, **fields):
-        with Connection(self.host, self.command) as connection:
+        with Connection(self.address) as connection:
             self._send_waiting(connection)
             result = connection.request(operation, **fields)
             try:
@@ -82,11 +82,11 @@ class RemoteBacklog:
 
     def _read(self):
         try:
-            with Connection(self.host, self.command) as connection:
+            with Connection(self.address) as connection:
                 self._send_waiting(connection)
                 items = self._take_copy(connection)
         except (Unreachable, LostReply) as error:
-            copy = self.files.last_copy(self.host)
+            copy = self.files.last_copy(self.address)
             reason = str(error) or "no answer"
             if copy is None:
                 raise ValueError(self.host + " can't be reached (" + reason + "), and there is no copy of its backlog here yet")
@@ -120,7 +120,7 @@ class RemoteBacklog:
                 "priority": priority, "ready": ready, "repo": repos.describe(repo, self.files.state) if repo else None}
         self.files.keep(idea)
         try:
-            with Connection(self.host, self.command) as connection:
+            with Connection(self.address) as connection:
                 sent = self._send_waiting(connection)
                 try:
                     self._take_copy(connection)
@@ -166,13 +166,13 @@ class RemoteBacklog:
     def sync(self):
         """Send waiting ideas now and take a fresh copy."""
         try:
-            with Connection(self.host, self.command) as connection:
+            with Connection(self.address) as connection:
                 sent = self._send_waiting(connection)
                 items = self._take_copy(connection)
         except (Unreachable, LostReply) as error:
             raise ValueError(self.host + " can't be reached (" + (str(error) or "no answer") + "). "
                              + str(len(self.files.inbox())) + " ideas are waiting")
-        return {"host": self.host, "sent": sorted(sent), "waiting": [waiting_item(idea) for idea in self.files.inbox()],
+        return {"host": self.address, "sent": sorted(sent), "waiting": [waiting_item(idea) for idea in self.files.inbox()],
                 "items": len(items)}
 
     def discard(self, key):
@@ -192,4 +192,4 @@ class RemoteBacklog:
             raise ValueError(self._nothing_changed(error))
         except LostReply:
             raise ValueError("no answer from " + self.host + ". Run the import again; items that arrived are not added twice")
-        return dict(result, host=self.host, own_backup=backup)
+        return dict(result, host=self.address, own_backup=backup)

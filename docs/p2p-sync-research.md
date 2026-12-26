@@ -2,8 +2,9 @@
 
 Compiled 2026-10-04.
 
-> **What was built from this (2026-12-25):** option (c)(i), commands over SSH, plus an inbox for
-> new ideas while the host is away. Claims and checkpoints stay on the host. See
+> **What was built from this (2026-12-26):** a small HTTP server on the host behind Tailscale
+> Serve, plus an inbox for new ideas while the host is away. SSH, option (c)(i) below, was built
+> first and replaced. Claims and checkpoints stay on the host. See
 > [Furnace on several machines](../tools/furnace/README.md#several-machines). Paths, line numbers and
 > sizes of `furnace.py` below describe the version of October 2026; the store is now
 > `tools/furnace/tracker/store.py`. Project activity and star counts are from the same day.

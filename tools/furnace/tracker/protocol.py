@@ -1,12 +1,15 @@
-"""Messages between two machines: one JSON object per line, over any pair of streams.
+"""Messages between two machines: JSON over HTTP, always at one path.
 
-The host greets first. The other machine sends nothing before it has checked the
-greeting, so a failed connection or a version mismatch can't change anything.
+GET returns the greeting, POST carries one request. The other machine sends nothing
+before it has checked the greeting, so a failed connection or a version mismatch
+can't change anything.
 """
 import json
 
 VERSION = 1
-MAX_LINE = 64 * 1024 * 1024
+PATH = "/furnace"
+CONTENT_TYPE = "application/json"
+MAX_BODY = 64 * 1024 * 1024
 
 
 def greeting():
@@ -18,15 +21,12 @@ def is_greeting(message):
 
 
 def encode(message):
-    # ASCII only: the host's shell may run without a UTF-8 locale.
-    return (json.dumps(message, ensure_ascii=True) + "\n").encode("ascii")
+    return json.dumps(message, ensure_ascii=True).encode("ascii")
 
 
-def decode(line):
-    """Return the message, or None for a cut-off line or other output."""
-    if not line.endswith(b"\n"):
-        return None
+def decode(body):
+    """Return the message, or None for a cut-off body or something else."""
     try:
-        return json.loads(line)
+        return json.loads(body)
     except ValueError:
         return None

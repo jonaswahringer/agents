@@ -3,12 +3,13 @@ import json
 import os
 from pathlib import Path
 import pwd
-import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+
+from fake_tailscale import LOGIN, FakeTailscale
 
 CLI = Path(__file__).resolve().parent / "furnace.py"
 
@@ -51,41 +52,48 @@ def checkout(folder, remote=None):
 
 
 class TwoMachines(unittest.TestCase):
-    """A host and a second machine, each with its own temporary home, joined by a fake ssh."""
+    """A host with a running Furnace server and a second machine, each with its own temporary home."""
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="furnace machines ")
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
-        self.host_home, self.laptop_home, programs = self.root / "host-home", self.root / "laptop", self.root / "programs"
-        for folder in (self.host_home / ".local/bin", self.laptop_home, programs):
-            folder.mkdir(parents=True)
-        self._program(programs / "ssh", str(Path(__file__).with_name("fake_ssh.py")))
-        # The launcher runs `python3`; keep the version under test.
-        self._program(programs / "python3")
-        (self.host_home / ".local/bin/furnace").symlink_to(CLI.with_name("furnace"))
-        path = str(programs) + os.pathsep + os.environ["PATH"]
-        if shutil.which("ssh", path=path) != str(programs / "ssh"):
-            raise AssertionError("tests must not use the real ssh")
+        self.host_home, self.laptop_home = self.root / "host-home", self.root / "laptop"
         base = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
-        base.update(PATH=path, FAKE_SSH=str(self.root), GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
+        base.update(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
+        for home in (self.host_home, self.laptop_home):
+            home.mkdir()
         self.host_env, self.laptop_env = (dict(base, HOME=str(home), XDG_STATE_HOME=str(home / ".local/state"))
                                           for home in (self.host_home, self.laptop_home))
         self.host_state, self.laptop_state = (home / ".local/state/agents/furnace" for home in (self.host_home, self.laptop_home))
-        self.network("ok")
+        self.tailscale = FakeTailscale()
+        self.addCleanup(self.tailscale.stop)
+        self.address = self.tailscale.address
+        self.tailscale.furnace_port = self.start_server()
 
-    @staticmethod
-    def _program(path, *args):
-        path.write_text("#!/bin/sh\nexec " + " ".join(shlex.quote(word) for word in (sys.executable, *args)) + ' "$@"\n')
-        path.chmod(0o755)
+    def start_server(self):
+        """Run `furnace serve` on the host and return its port."""
+        refuse_real_state(self.host_env)
+        self.log = self.root / "server.log"
+        with open(self.log, "w") as log:
+            server = subprocess.Popen([sys.executable, str(CLI), "serve", "--allow", LOGIN, "--port", "0"], env=self.host_env,
+                                      stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+
+        def stop():
+            server.terminate()
+            server.wait(timeout=10)
+        self.addCleanup(stop)
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline and server.poll() is None:
+            first = self.log.read_text()
+            if first.endswith("\n"):
+                return int(first.splitlines()[0].rsplit(":", 1)[1])
+            time.sleep(0.01)
+        raise AssertionError("the server did not start: " + self.log.read_text())
 
     def network(self, *modes):
         """What happens to the next connections; the last mode stays."""
-        (self.root / "mode").write_text(json.dumps(modes))
-
-    def connections(self):
-        calls = self.root / "calls.jsonl"
-        return [json.loads(line) for line in calls.read_text().splitlines()] if calls.exists() else []
+        self.tailscale.modes = list(modes)
 
     def _run(self, env, args, ok):
         result = run_cli(env, *args)
@@ -101,7 +109,7 @@ class TwoMachines(unittest.TestCase):
         return self._run(self.laptop_env, args, ok)
 
     def join(self):
-        return self.laptop("host", "set", "mini")
+        return self.laptop("host", "set", self.address)
 
     def checkpoint_file(self, **result):
         path = self.laptop_home / "checkpoint.json"

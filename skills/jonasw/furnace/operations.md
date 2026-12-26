@@ -55,18 +55,21 @@ fields. A resumed session must use the same owned run and reread current state.
 
 ## Several machines
 
-One machine, the host, keeps the backlog. Others reach it over SSH with the same
-commands. Setup, import and going back are changes to the user's machines; run them
+One machine, the host, keeps the backlog. Others reach its Furnace server through
+Tailscale with the same commands. Setup, import and going back are changes to the user's machines; run them
 only when the user asks.
 
 ```sh
 furnace checkouts add ~/code   # on the host: where checkouts are looked up
-furnace host set mini          # on the other machine: use the backlog on mini
+furnace serve --allow LOGIN    # on the host: the server, normally kept running by launchd
+furnace host set https://mini.example.ts.net:8776   # on the other machine: use that backlog
 furnace import                 # there: what would move from its own backlog
 furnace import --apply         # move it, after a backup on both machines
 furnace sync                   # send ideas saved offline
 furnace host clear             # back to the machine's own backlog
 ```
+
+`agents update` on the host needs a restart of the server afterwards; ask before doing it.
 
 When the host can't be reached:
 

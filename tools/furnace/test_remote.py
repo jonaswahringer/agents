@@ -1,4 +1,5 @@
-"""One backlog on two machines, over a fake ssh. No real connection is made."""
+"""One backlog on two machines, with a real server behind a fake Tailscale. Nothing leaves this machine."""
+import http.client
 import json
 import os
 import pwd
@@ -7,8 +8,10 @@ import sys
 import threading
 import unittest
 
+from fake_tailscale import LOGIN
 from testsupport import CLI, TwoMachines, checkout, git, run_cli
-from tracker import checkouts
+from tracker import checkouts, protocol, server
+from tracker.connection import check_address
 from tracker.store import Store
 
 REMOTE = "git@github.com:example/garden.git"
@@ -48,7 +51,7 @@ class SharedBacklogTests(ReadyWork, TwoMachines):
         self.assertEqual(self.host("show", idea["id"]), self.laptop("show", idea["id"]))
         self.assertEqual(self.host("show", idea["id"])["result"]["checks"], "passed")
         host_report, laptop_report = (run_cli(env, "report").stdout for env in (self.host_env, self.laptop_env))
-        self.assertEqual(host_report.replace("Recorded on this machine.", "Recorded on mini."), laptop_report)
+        self.assertEqual(host_report.replace("Recorded on this machine.", "Recorded on 127.0.0.1."), laptop_report)
         self.assertFalse((self.laptop_state / "furnace.sqlite3").exists())
 
     def test_two_machines_claiming_one_repository_get_one_winner(self):
@@ -103,7 +106,7 @@ class OfflineTests(ReadyWork, TwoMachines):
         self.assertEqual(self.laptop("show", kept["id"])["history"][0]["event"], "added")
         self.assertIn("old, taken", self.laptop("show", kept["id"])["offline_copy"])
         report = run_cli(self.laptop_env, "report").stdout
-        self.assertIn("Last copy from mini, ", report)
+        self.assertIn("Last copy from 127.0.0.1, ", report)
         self.assertIn("(not sent yet)", report)
         self.assertIn("1 ideas are waiting", self.laptop("sync", ok=False))
         self.network("ok")
@@ -147,11 +150,11 @@ class OfflineTests(ReadyWork, TwoMachines):
         commands = (["claim", waiting["id"], "--owner", "x"], ["claim", "--owner", "x"], ["edit", waiting["id"], "--title", "x"],
                     ["checkpoint", active["id"], "--run", run, "--status", "done", "--file", file],
                     ["clear-resume", active["id"], "--run", run, "--reviewed"], ["import", "--apply"])
-        for mode in ("offline", "denied"):
+        for mode in ("offline", "no-server"):
             self.network(mode)
             for command in commands:
                 self.assertIn("nothing was changed", self.laptop(*command, ok=False), command)
-        self.assertIn("Permission denied", self.said)
+        self.assertIn("server there is not running", self.said)
         self.network("ok")
         self.assertEqual(self.laptop("sync")["sent"], [])
         self.assertEqual((self.host("list"), self.host("show", active["id"])), before)
@@ -213,9 +216,7 @@ class SafetyTests(TwoMachines):
             self.laptop("claim", "--owner=" + text, "--", text, ok=False)
         self.assertEqual([str(path) for path in self.root.rglob("PWNED")], [])
         self.assertFalse(os.path.exists("PWNED"))
-        # The shell on the host only ever sees this one text.
-        self.assertEqual({tuple(call[call.index("--"):]) for call in self.connections()},
-                         {("--", "mini", '"$HOME"/.local/bin/furnace serve')})
+        self.assertNotIn("PWNED", self.log.read_text())
 
     def test_the_host_checks_edits_itself(self):
         with Store(self.host_state) as store:
@@ -224,20 +225,68 @@ class SafetyTests(TwoMachines):
                 with self.assertRaisesRegex(ValueError, "can't change this"):
                     store.edit(key, changes)
 
-    def test_host_names_can_not_be_ssh_options_or_commands(self):
-        for name in ("-oProxyCommand=x", "a b", "mini;x", "$(x)", "me@-x", "", "ssh://mini"):
-            self.assertIn("plain SSH name", self.laptop("host", "set", "--", name, ok=False), name)
-        self.assertEqual(self.connections(), [])
+    def test_only_a_plain_secure_address_is_a_host(self):
+        for address in ("mini", "http://mini.example.ts.net:8776", "https://me:secret@mini", "https://mini/path", "https://mini?x=1",
+                        "https://mini:port", "https://", "file:///etc/passwd", "https://mi ni", "https://mini\nx", "-x", ""):
+            self.assertIn("host must be an address", self.laptop("host", "set", "--", address, ok=False), address)
+        self.assertEqual(self.tailscale.connections, 0)
+        self.assertEqual(check_address("https://Mini.example.ts.net:8776/"), "https://mini.example.ts.net:8776")
 
-    def test_a_command_path_is_quoted(self):
-        odd = self.host_home / "odd $(touch PWNED) 'folder"
-        odd.mkdir()
-        (odd / "furnace").symlink_to(self.host_home / ".local/bin/furnace")
-        for command in (str(odd / "furnace"), "~/" + odd.name + "/furnace"):
-            self.laptop("host", "set", "mini", "--command", command)
-            self.laptop("list")
-        self.assertIn("was not found", self.laptop("host", "set", "mini", "--command", "x; touch PWNED", ok=False))
-        self.assertEqual(list(self.root.rglob("PWNED")), [])
+    def test_only_allowed_logins_can_read_or_change_anything(self):
+        self.join()
+        self.host("add", "Secret plan")
+        for mode, reason in (("login:other@example.com", "other@example.com is not allowed"), ("tagged", "did not say who is calling")):
+            self.network(mode)
+            for command in (["list"], ["claim", "--owner", "x"], ["host", "set", self.address]):
+                error = self.laptop(*command, ok=False)
+                self.assertIn(reason, error)
+                self.assertNotIn("Secret plan", error)
+        self.network("login:" + LOGIN.upper())
+        self.assertEqual(len(self.laptop("list")), 1)
+
+    def direct(self, method, body=None, path=protocol.PATH, **headers):
+        """Ask the server itself, without the fake Tailscale."""
+        headers = {name.replace("_", "-"): value for name, value in headers.items()}
+        connection = http.client.HTTPConnection("127.0.0.1", self.tailscale.furnace_port, timeout=10)
+        self.addCleanup(connection.close)
+        connection.request(method, path, body, headers)
+        response = connection.getresponse()
+        return response.status, response.read()
+
+    def test_the_server_refuses_what_a_furnace_command_never_sends(self):
+        named = {"Tailscale_User_Login": LOGIN}
+        json_type = {"Content_Type": protocol.CONTENT_TYPE}
+        add = protocol.encode({"operation": "add", "fields": {"idea": {
+            "id": "a", "title": "Forged", "brief": "", "done_when": "", "priority": 0, "ready": False, "repo": None, "created": "2026"}}})
+        self.assertEqual(self.direct("GET")[0], 403)
+        self.assertEqual(self.direct("POST", add, **json_type)[0], 403)
+        # A web page can send this type to any address without asking.
+        self.assertEqual(self.direct("POST", add, Content_Type="text/plain", **named)[0], 415)
+        self.assertEqual(self.direct("OPTIONS", Origin="https://example.com", **named)[0], 501)
+        self.assertEqual(self.direct("GET", path="/", **named)[0], 404)
+        self.assertEqual(self.direct("POST", b"", Content_Length=str(protocol.MAX_BODY + 1), **json_type, **named)[0], 413)
+        self.assertEqual(self.direct("POST", b"", Content_Length="-1", **json_type, **named)[0], 411)
+        self.assertEqual(self.host("list"), [])
+        for body in (b"not json", b"[]", b"{}", b'{"operation": "close", "fields": {}}', b'{"operation": ["add"], "fields": {}}',
+                     b'{"operation": "snapshot", "fields": {"x": 1}}', b'{"operation": "claim", "fields": null}'):
+            status, reply = self.direct("POST", body, **json_type, **named)
+            self.assertEqual((status, json.loads(reply)["ok"]), (200, False), body)
+        self.assertEqual(self.direct("POST", add, **json_type, **named)[0], 200)
+        self.assertEqual(len(self.host("list")), 1)
+        self.assertNotIn("Traceback", self.log.read_text())
+
+    def test_the_server_only_listens_on_loopback(self):
+        self.assertEqual(server.ADDRESS, "127.0.0.1")
+        self.assertIn("answering on http://127.0.0.1:", self.log.read_text())
+
+    def test_the_log_names_the_change_but_no_texts(self):
+        self.join()
+        self.laptop("add", "Private title")
+        self.laptop("claim", "nope", "--owner", "x", ok=False)
+        log = self.log.read_text()
+        self.assertIn(LOGIN + " add ok", log)
+        self.assertIn(LOGIN + " claim refused", log)
+        self.assertNotIn("Private title", log)
 
     def test_private_files_are_only_readable_by_the_user(self):
         self.join()
@@ -252,12 +301,28 @@ class SafetyTests(TwoMachines):
 class ConnectionTests(TwoMachines):
     def test_setup_is_saved_only_after_the_host_answered(self):
         self.network("offline")
-        self.assertIn("nothing was changed", self.laptop("host", "set", "mini", ok=False))
+        self.assertIn("nothing was changed", self.laptop("host", "set", self.address, ok=False))
         self.assertIsNone(self.laptop("host")["host"])
         self.assertIn("no host is set", self.laptop("sync", ok=False))
-        self.network("noisy")
+        self.network("elsewhere")
+        self.assertIn("no Furnace server answers", self.laptop("host", "set", self.address, ok=False))
+        self.assertIsNone(self.laptop("host")["host"])
+        self.network("ok")
         self.join()
-        self.assertEqual(self.laptop("host")["host"], "mini")
+        self.assertEqual(self.laptop("host")["host"], self.address)
+
+    def test_one_command_uses_one_connection(self):
+        self.join()
+        before = self.tailscale.connections, len(self.tailscale.requests)
+        self.laptop("add", "Idea")
+        self.assertEqual((self.tailscale.connections - before[0], len(self.tailscale.requests) - before[1]), (1, 2))
+
+    def test_the_server_keeps_no_backlog_in_memory(self):
+        self.join()
+        self.host("add", "Made on the host")
+        self.assertEqual(len(self.laptop("list")), 1)
+        self.tailscale.furnace_port = self.start_server()
+        self.assertEqual(len(self.laptop("list")), 1)
 
     def test_a_different_protocol_names_the_machine_to_update_and_sends_nothing(self):
         self.join()
@@ -270,19 +335,9 @@ class ConnectionTests(TwoMachines):
         self.laptop("sync")
         self.assertEqual(self.host("list")[0]["title"], "Kept")
 
-    def test_a_host_without_a_usable_furnace_is_explained(self):
-        command = self.host_home / ".local/bin/furnace"
-        command.unlink()
-        self.assertIn("was not found on mini", self.laptop("host", "set", "mini", ok=False))
-        command.write_text("#!/bin/sh\necho \"furnace.py: error: argument action: invalid choice: 'serve'\" >&2\nexit 2\n")
-        command.chmod(0o755)
-        self.assertIn("too old", self.laptop("host", "set", "mini", ok=False))
-        command.write_text("#!/bin/sh\necho broken >&2\nexit 3\n")
-        self.assertIn("did not start: broken", self.laptop("host", "set", "mini", ok=False))
-
     def test_a_machine_that_uses_a_host_does_not_serve_others(self):
         self.join()
-        self.assertIn("uses the backlog on mini", self.laptop("serve", ok=False))
+        self.assertIn("uses the backlog on " + self.address, self.laptop("serve", "--allow", LOGIN, "--port", "0", ok=False))
         self.assertIn("run this command there", self.laptop("checkouts", ok=False))
 
     def test_going_back_keeps_the_own_backlog_and_unsent_ideas(self):
@@ -438,7 +493,7 @@ class GuardTests(TwoMachines):
         real = pwd.getpwuid(os.getuid()).pw_dir
         with self.assertRaises(AssertionError):
             run_cli(dict(self.laptop_env, HOME=real), "host")
-        self.assertTrue(json.dumps(self.connections()) == "[]")
+        self.assertEqual(self.tailscale.connections, 0)
 
 
 if __name__ == "__main__":

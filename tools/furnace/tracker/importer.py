@@ -1,8 +1,7 @@
 """Move a machine's own backlog into the host's, once and repeatably."""
 from pathlib import Path
-import sqlite3
 
-from . import checkouts, private, repos
+from . import checkouts, repos
 from .store import ACTIVE, DATABASE, Store, back_up
 
 
