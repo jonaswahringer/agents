@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Keeps the Furnace server running on a Mac. Replace HOME_FOLDER and TAILSCALE_LOGIN. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>local.furnace</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>HOME_FOLDER/.local/bin/furnace</string>
+    <string>serve</string>
+    <string>--allow</string>
+    <string>TAILSCALE_LOGIN</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>StandardOutPath</key><string>HOME_FOLDER/.local/state/agents/furnace/server.log</string>
+  <key>StandardErrorPath</key><string>HOME_FOLDER/.local/state/agents/furnace/server.log</string>
+</dict>
+</plist>
