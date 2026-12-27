@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -18,15 +19,23 @@ func New(s Submission, now time.Time) Unit {
 	return u
 }
 
+// also is between two messages that both count.
+const also = "\n\nAnd also:\n\n"
+
 // Receive takes another submission for the unit's key. It reports false and
-// changes nothing when the message is the one the unit already has. While an
-// agent runs, a new message waits until the run ends.
+// changes nothing when the unit already has the message. A new message replaces
+// one that no agent has read, but not one that Stands: that one counts until the
+// unit is over. While an agent runs, a new message waits until the run ends.
 func (u *Unit) Receive(s Submission, now time.Time) (bool, error) {
 	if s.Key != u.Key {
 		return false, fmt.Errorf("%s: got a submission for %s", u.Key, s.Key)
 	}
-	if s.Message == u.Message {
+	if s.Message == u.Message || slices.Contains(strings.Split(u.Message, also), s.Message) {
 		return false, nil
+	}
+	over := u.Status == Landed || u.Status == Closed
+	if u.Stands && !over || s.Stands && u.Unread {
+		s.Message, s.Stands, s.Priority = u.Message+also+s.Message, true, max(s.Priority, u.Priority)
 	}
 	u.Submission, u.Unread, u.Returned, u.UpdatedAt = s, true, 0, now
 	switch u.Status {
@@ -40,7 +49,7 @@ func (u *Unit) Receive(s Submission, now time.Time) (bool, error) {
 	return true, nil
 }
 
-// Start: a node started the unit's agent.
+// Start: a node started the unit's agent. Routes that wait are gone then.
 func (u *Unit) Start(node string, terms Terms, now time.Time) error {
 	if err := u.must("start", Queued); err != nil {
 		return err
@@ -50,6 +59,8 @@ func (u *Unit) Start(node string, terms Terms, now time.Time) error {
 	if u.Branch == "" {
 		u.Branch = u.Key.Branch(u.Run)
 	}
+	// The agent has another look, and proposes again what still stands.
+	u.Outputs = slices.DeleteFunc(slices.Clone(u.Outputs), func(o Output) bool { return o.Route != Route{} && o.Decision == Waiting })
 	u.Unread, u.StartedAt = false, now
 	u.set(Running, now)
 	return nil
@@ -84,17 +95,27 @@ func (u *Unit) Fail(now time.Time) error {
 // whether a human has to decide on it. An output with the same URL as an
 // earlier one is a new version of it, which needs a new decision.
 func (u *Unit) HandIn(kind, url string, needsDecision bool, now time.Time) error {
-	if err := u.must("hand in an output of", Running); err != nil {
-		return err
-	}
-	if kind == "" || url == "" {
-		return fmt.Errorf("%s: an output needs a kind and a URL, got %q and %q", u.Key, kind, url)
-	}
 	o := Output{Kind: kind, URL: url, Decision: NotNeeded}
 	if needsDecision {
 		o.Decision = Waiting
 	}
-	if i := u.output(url); i >= 0 {
+	return u.handIn(o, now)
+}
+
+// Propose: the agent proposes where work should go, and goes on. A human
+// always decides on it.
+func (u *Unit) Propose(kind string, to Route, now time.Time) error {
+	return u.handIn(Output{Kind: kind, URL: "route:" + to.Key.String(), Route: to, Decision: Waiting}, now)
+}
+
+func (u *Unit) handIn(o Output, now time.Time) error {
+	if err := u.must("hand in an output of", Running); err != nil {
+		return err
+	}
+	if o.Kind == "" || o.URL == "" {
+		return fmt.Errorf("%s: an output needs a kind and a URL, got %q and %q", u.Key, o.Kind, o.URL)
+	}
+	if i := u.output(o.URL); i >= 0 {
 		u.setOutput(i, o)
 	} else {
 		u.Outputs = append(slices.Clone(u.Outputs), o)

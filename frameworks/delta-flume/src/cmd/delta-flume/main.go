@@ -45,6 +45,8 @@ var commands = []command{
 	{"flume", "retry", "try failed work again", retry},
 	{"flume", "pr", "for agents: hand in a change as a pull request", pr},
 	{"flume", "report", "for agents: hand in a report", report},
+	{"flume", "vessels", "for triage agents: show where work can go", showVessels},
+	{"flume", "propose", "for triage agents: propose where work should go", propose},
 	{"flume", "done", "for agents: say that you are finished", done},
 	{"flume", "ask", "for agents: ask a human something, and stop", ask},
 	{whole, "inbox", "open the inbox in a browser: what waits for you", openInbox},

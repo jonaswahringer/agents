@@ -37,14 +37,14 @@ func (s *service) Explain(context.Context, string) (string, error) {
 	return "all about: " + s.is.Problem, s.err
 }
 
-func (s *service) Accept(_ context.Context, _, version string) error {
-	if s.err == nil && version == s.is.Version && !s.queues {
+func (s *service) Accept(_ context.Context, o unit.Output) error {
+	if s.err == nil && o.Version == s.is.Version && !s.queues {
 		s.is.State = output.Accepted
 	}
 	return s.err
 }
 
-func (s *service) TurnDown(context.Context, string) error {
+func (s *service) TurnDown(context.Context, unit.Output) error {
 	if s.err == nil {
 		s.is.State = output.TurnedDown
 	}

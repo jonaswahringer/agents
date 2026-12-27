@@ -59,6 +59,8 @@ func (projects) Add(_ context.Context, p project.Project) error {
 	return nil
 }
 
+func (projects) Instances(context.Context) ([]project.Instance, error) { return nil, nil }
+
 func (projects) List(context.Context) ([]project.Project, error) {
 	return []project.Project{{Name: "tiro", Repo: "x"}}, nil
 }
@@ -209,6 +211,7 @@ func TestWhoMayDoWhat(t *testing.T) {
 		{"POST", "/units/done", `{"key":"maintenance/tiro/dependencies/running","run":1}`, []access.Kind{node}},
 		{"POST", "/units/ask", `{"key":"maintenance/tiro/dependencies/running","run":1,"question":"x"}`, []access.Kind{node}},
 		{"POST", "/units/output", `{"key":"maintenance/tiro/dependencies/running","run":1,"kind":"report","url":"https://example.com/x"}`, []access.Kind{node}},
+		{"GET", "/vessels", "", []access.Kind{node}},
 		{"GET", "/projects", "", []access.Kind{device}},
 		{"POST", "/projects", `{"name":"new","repo":"x"}`, []access.Kind{device}},
 		{"GET", "/tokens", "", []access.Kind{device}},

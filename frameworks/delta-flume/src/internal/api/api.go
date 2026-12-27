@@ -27,6 +27,8 @@ const (
 	Ask  = "/units/ask"
 	// Output: POST a HandedIn, from the node that has the run.
 	Output = "/units/output"
+	// Vessels: GET every Vessel, for an agent that sends work to them.
+	Vessels = "/vessels"
 	// PushDevices: GET their names; POST a NewPushDevice, get a Secret; DELETE
 	// PushDevices/<name>. PushTest: POST a PushTested to send a message.
 	PushDevices = "/push/devices"
@@ -84,7 +86,28 @@ type Retried struct {
 type HandedIn struct {
 	Run
 	Kind string `json:"kind"`
-	URL  string `json:"url"`
+	URL  string `json:"url,omitempty"`
+	// Route is for an output that is one, in place of the URL.
+	Route unit.Route `json:"route,omitzero"`
+}
+
+// Vessel is a vessel type, and its instances in every project.
+type Vessel struct {
+	// Type is its name and version, such as maintenance@1.
+	Type string `json:"type"`
+	// Outputs are the kinds of output it produces.
+	Outputs   []string   `json:"outputs"`
+	Rules     string     `json:"rules"`
+	Instances []Instance `json:"instances"`
+}
+
+// Instance is one vessel in one project.
+type Instance struct {
+	// Path is what the keys of its units start with, such as
+	// maintenance/tiro/docs.
+	Path   string `json:"path"`
+	Paused bool   `json:"paused"`
+	Text   string `json:"text"`
 }
 
 // Report is what a node says about itself, every few seconds.

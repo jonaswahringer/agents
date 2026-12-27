@@ -34,7 +34,7 @@ func (p *Pusher) news(units []unit.Unit, reports []unit.Report) (all []news) {
 		}
 		url := p.Inbox.Unit(u.Key)
 		if url == "" && u.Status == unit.InReview {
-			url = waits[0].URL
+			url = where(waits[0])
 		}
 		what, body := asks(u)
 		marks := []string{mark(u.Run, what, body)}
@@ -62,6 +62,14 @@ func mark(run int, what ...string) string {
 	return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%d %q", run, what)))[:16]
 }
 
+// where opens an output. A route is nowhere yet.
+func where(o unit.Output) string {
+	if o.Route != (unit.Route{}) {
+		return ""
+	}
+	return o.URL
+}
+
 func tell(topic string, k unit.Key, m Message, marks ...string) news {
 	about := fmt.Sprintf("%s (%s)", cut(k.Subject, 60), k.Project)
 	m.Title, m.Body = m.Title+": "+about, cut(m.Body, 600)
@@ -79,6 +87,9 @@ func asks(u unit.Unit) (what, body string) {
 	for _, o := range u.With(unit.Waiting) {
 		if o.Problem != "" {
 			return "Review", "Not in order: " + o.Problem
+		}
+		if to := o.Route; to != (unit.Route{}) {
+			return "Review", fmt.Sprintf("Hand it to %s, priority %s? %s", to.Key, to.Priority, to.Message)
 		}
 	}
 	return "Review", u.Message
