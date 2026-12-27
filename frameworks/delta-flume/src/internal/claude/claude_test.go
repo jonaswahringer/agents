@@ -83,6 +83,10 @@ func TestTheWall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Otherwise the watcher takes an agent that waits for one that hangs.
+	if !slices.Contains(cmd.Env, "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1") {
+		t.Errorf("the agent can wait in silence for a command in the background: %v", cmd.Env)
+	}
 	args := strings.Join(cmd.Args, "\x00")
 	for _, want := range []string{"--setting-sources\x00\x00", "--strict-mcp-config", "--tools\x00Bash,"} {
 		if !strings.Contains(args, want) {
