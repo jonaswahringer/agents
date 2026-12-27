@@ -4,15 +4,21 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jonaswahringer/delta-flume/src/internal/store"
+	"github.com/jonaswahringer/delta-flume/src/internal/unit"
 )
 
 // world is a server's machine and a repository with one vessel instance.
@@ -216,6 +222,58 @@ func TestLostTokens(t *testing.T) {
 	if got := w.must(w.home, "", "dfl token list"); strings.Count(got, "device") != 1 {
 		t.Errorf("tokens: %q", got)
 	}
+}
+
+func TestPushDevices(t *testing.T) {
+	w := newWorld(t)
+	stop := w.start()
+	got := make(chan string, 10)
+	bark := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		var m map[string]string
+		json.NewDecoder(r.Body).Decode(&m)
+		got <- m["device_key"]
+	}))
+	defer bark.Close()
+	w.fails(w.home, "no device yet", "", "dfl push test")
+	w.fails(w.home, "no address was given", "\n", "dfl push add --name iphone")
+	w.fails(w.home, "copy it from the Bark app", "iphone\n", "dfl push add --name iphone")
+	if out := w.must(w.home, bark.URL+"/secret\n", "dfl push add --name iphone"); !strings.Contains(out, "AES256") || !strings.Contains(out, "\n  key ") {
+		t.Errorf("add: %q", out)
+	}
+	w.fails(w.home, "no such device", "", "dfl push test --name mac")
+	w.must(w.home, "", "dfl push test --name iphone")
+	if len(got) != 1 || <-got != "secret" {
+		t.Error("Bark did not get one message for the device")
+	}
+	stop()
+
+	// While the server is off, a unit begins to wait. It tells so by itself.
+	db, err := store.Open(t.Context(), home(w.home).database())
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := unit.Key{Vessel: "maintenance", Project: "tiro", Instance: "dependencies", Subject: "lodash"}
+	err = db.Change(t.Context(), key, func(*unit.Unit) (*unit.Unit, string, error) {
+		u := unit.New(unit.Submission{Key: key, Message: "x", Priority: unit.Low, TriggerName: "scan"}, time.Now())
+		return &u, "which one?", errors.Join(u.Start("mac", unit.Terms{VesselVersion: 1, Allowance: 60}, time.Now()), u.Ask(time.Now()))
+	})
+	if err := errors.Join(err, db.Close()); err != nil {
+		t.Fatal(err)
+	}
+	defer w.start()()
+	select {
+	case device := <-got:
+		if device != "secret" {
+			t.Errorf("the question went to %q", device)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("nothing tells that a unit waits")
+	}
+	if out := w.must(w.home, "", "dfl push list"); out != "iphone\n" {
+		t.Errorf("list: %q", out)
+	}
+	w.must(w.home, "", "dfl push remove --name iphone")
+	w.fails(w.home, "no such device", "", "dfl push remove --name iphone")
 }
 
 func TestConnectCanBeStopped(t *testing.T) {

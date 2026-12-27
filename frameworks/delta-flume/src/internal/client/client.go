@@ -117,6 +117,29 @@ func (c *Client) RemoveToken(ctx context.Context, name string) error {
 	return c.call(ctx, quick, http.MethodDelete, api.Tokens+"/"+url.PathEscape(name), nil, nil)
 }
 
+// AddPushDevice lets a device get messages, and returns the key it needs to
+// read them.
+func (c *Client) AddPushDevice(ctx context.Context, name, address string) (key string, err error) {
+	var made api.Secret
+	err = c.call(ctx, quick, http.MethodPost, api.PushDevices, api.NewPushDevice{Name: name, Address: address}, &made)
+	return made.Secret, err
+}
+
+// PushDevices are the names of the devices that get messages.
+func (c *Client) PushDevices(ctx context.Context) (names []string, err error) {
+	return names, c.call(ctx, quick, http.MethodGet, api.PushDevices, nil, &names)
+}
+
+// RemovePushDevice makes a device get no more messages.
+func (c *Client) RemovePushDevice(ctx context.Context, name string) error {
+	return c.call(ctx, quick, http.MethodDelete, api.PushDevices+"/"+url.PathEscape(name), nil, nil)
+}
+
+// TestPush sends a message to one device, or to all of them without a name.
+func (c *Client) TestPush(ctx context.Context, name string) error {
+	return c.call(ctx, quick, http.MethodPost, api.PushTest, api.PushTested{Name: name}, nil)
+}
+
 // Me is the token this client uses.
 func (c *Client) Me(ctx context.Context) (token access.Token, err error) {
 	return token, c.call(ctx, quick, http.MethodGet, api.Me, nil, &token)

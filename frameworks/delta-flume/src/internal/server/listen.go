@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/netip"
 	"time"
+
+	"github.com/jonaswahringer/delta-flume/src/internal/network"
 )
 
 // Listen opens the address the API is on. It refuses an address that the
@@ -17,15 +19,11 @@ func Listen(address string) (net.Listener, error) {
 	if err != nil {
 		return nil, fmt.Errorf("listen on %q: want an IP address and a port, such as 127.0.0.1:7420", address)
 	}
-	if ip := at.Addr().Unmap(); !ip.IsLoopback() && !ip.IsPrivate() && !tailscale.Contains(ip) {
-		return nil, fmt.Errorf("listen on %s: that is not an address in a private network", ip)
+	if !network.Private(at.Addr()) {
+		return nil, fmt.Errorf("listen on %s: that is not an address in a private network", at.Addr())
 	}
 	return net.Listen("tcp", at.String())
 }
-
-// tailscale is the range that Tailscale gives its machines. It is shared
-// address space, which no router on the internet passes on.
-var tailscale = netip.MustParsePrefix("100.64.0.0/10")
 
 // Serve answers requests until ctx ends, and then finishes the ones it has.
 func Serve(ctx context.Context, listener net.Listener, handler http.Handler) error {

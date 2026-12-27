@@ -18,6 +18,7 @@ import (
 	"github.com/jonaswahringer/delta-flume/src/internal/access"
 	"github.com/jonaswahringer/delta-flume/src/internal/flume"
 	"github.com/jonaswahringer/delta-flume/src/internal/project"
+	"github.com/jonaswahringer/delta-flume/src/internal/push"
 	"github.com/jonaswahringer/delta-flume/src/internal/store"
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
 	"github.com/jonaswahringer/delta-flume/src/internal/vessel"
@@ -60,6 +61,12 @@ func (projects) List(context.Context) ([]project.Project, error) {
 	return []project.Project{{Name: "tiro", Repo: "x"}}, nil
 }
 
+// pushes gets every message to its device.
+type pushes struct{}
+
+func (pushes) Check(string) error                                    { return nil }
+func (pushes) Send(context.Context, push.Device, push.Message) error { return nil }
+
 // caller is someone who calls the server with a token of one kind.
 type caller struct {
 	t      *testing.T
@@ -79,7 +86,10 @@ func newServer(t *testing.T) (*store.DB, map[access.Kind]caller) {
 	log, clock := slog.New(slog.DiscardHandler), func() time.Time { return now }
 	s := &Server{Store: db, Projects: projects{}, Log: log, Now: clock, Flume: flume.New(flume.Config{
 		Store: db, Projects: projects{}, Types: vessels.Files, Log: log, Now: clock,
-	})}
+	}), Push: &push.Pusher{Store: db, Service: pushes{}, Log: log, Now: clock}}
+	if _, err := s.Push.Add(t.Context(), "iphone", "https://bark.example/secret"); err != nil {
+		t.Fatal(err)
+	}
 	callers := map[access.Kind]caller{"": {t, s.Handler(), ""}}
 	for _, kind := range []access.Kind{access.Device, access.Script, access.Node} {
 		token, secret, err := access.New(string(kind), kind, now)
@@ -199,6 +209,10 @@ func TestWhoMayDoWhat(t *testing.T) {
 		{"GET", "/tokens", "", []access.Kind{device}},
 		{"POST", "/tokens", `{"name":"new","kind":"node"}`, []access.Kind{device}},
 		{"DELETE", "/tokens/script", "", []access.Kind{device}},
+		{"GET", "/push/devices", "", []access.Kind{device}},
+		{"POST", "/push/devices", `{"name":"mac","address":"https://bark.example/key"}`, []access.Kind{device}},
+		{"DELETE", "/push/devices/iphone", "", []access.Kind{device}},
+		{"POST", "/push/test", `{"name":""}`, []access.Kind{device}},
 	}
 	for _, p := range paths {
 		for kind := range map[access.Kind]bool{"": true, device: true, script: true, node: true} {
@@ -331,5 +345,29 @@ func TestAddProjectTwice(t *testing.T) {
 	_, callers := newServer(t)
 	if code, answer := callers[access.Device].call("POST", "/projects", `{"name":"tiro","repo":"y"}`); code != http.StatusConflict {
 		t.Errorf("got %d %v", code, answer)
+	}
+}
+
+func TestPushDevices(t *testing.T) {
+	_, callers := newServer(t)
+	device := callers[access.Device]
+	code, answer := device.call("POST", "/push/devices", `{"name":"mac","address":"https://bark.example/other"}`)
+	if code != http.StatusOK || len(field(answer, "secret")) != 32 {
+		t.Errorf("got %d %v, want a key of 32 characters", code, answer)
+	}
+	// Nothing that is secret comes out again.
+	if _, answer := device.call("GET", "/push/devices", ""); fmt.Sprint(answer) != "[iphone mac]" {
+		t.Errorf("devices: %v", answer)
+	}
+	for body, want := range map[string]int{
+		`{"name":"mac","address":"https://bark.example/other"}`:  http.StatusConflict,
+		`{"name":"My Mac","address":"https://bark.example/key"}`: http.StatusBadRequest,
+	} {
+		if code, answer := device.call("POST", "/push/devices", body); code != want {
+			t.Errorf("%s: got %d %v, want %d", body, code, answer, want)
+		}
+	}
+	if code, _ := device.call("DELETE", "/push/devices/watch", ""); code != http.StatusNotFound {
+		t.Errorf("an unknown device: got %d", code)
 	}
 }

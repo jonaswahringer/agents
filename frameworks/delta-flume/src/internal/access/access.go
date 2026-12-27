@@ -56,10 +56,21 @@ var (
 	ErrLast = errors.New("this is the last device token, and without one nobody can manage the server")
 )
 
+// ErrName: a name has something in it that it cannot have.
+var ErrName = errors.New("a name has small letters, digits and . _ - in it, such as macbook-2")
+
+// CheckName returns nil when a machine can have this name.
+func CheckName(name string) error {
+	if !nameRE.MatchString(name) {
+		return fmt.Errorf("name %q: %w", name, ErrName)
+	}
+	return nil
+}
+
 // New makes a token. The secret is shown once and stored nowhere.
 func New(name string, kind Kind, now time.Time) (token Token, secret string, err error) {
-	if !nameRE.MatchString(name) {
-		return token, "", fmt.Errorf("name %q must match %s", name, nameRE)
+	if err := CheckName(name); err != nil {
+		return token, "", err
 	}
 	secret = start(kind) + base64.RawURLEncoding.EncodeToString(random())
 	return Token{Name: name, Kind: kind, CreatedAt: now, Hash: Hash(secret)}, secret, nil

@@ -12,11 +12,13 @@ import (
 	"time"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/access"
+	"github.com/jonaswahringer/delta-flume/src/internal/bark"
 	"github.com/jonaswahringer/delta-flume/src/internal/flume"
 	"github.com/jonaswahringer/delta-flume/src/internal/github"
 	"github.com/jonaswahringer/delta-flume/src/internal/lock"
 	"github.com/jonaswahringer/delta-flume/src/internal/output"
 	"github.com/jonaswahringer/delta-flume/src/internal/project"
+	"github.com/jonaswahringer/delta-flume/src/internal/push"
 	"github.com/jonaswahringer/delta-flume/src/internal/server"
 	"github.com/jonaswahringer/delta-flume/src/internal/store"
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
@@ -83,7 +85,9 @@ func serve(ctx context.Context, c call) (err error) {
 		Services: services,
 	})
 	go flow.KeepChecking(ctx, time.Minute)
-	api := &server.Server{Store: db, Projects: projects, Flume: flow, Log: log, Now: time.Now}
+	pusher := &push.Pusher{Store: db, Service: bark.New(), Log: log, Now: time.Now}
+	go pusher.Keep(ctx, 5*time.Second)
+	api := &server.Server{Store: db, Projects: projects, Flume: flow, Push: pusher, Log: log, Now: time.Now}
 	go projects.KeepFresh(ctx, 2*time.Minute, func(err error) {
 		if ctx.Err() == nil {
 			log.Warn("cannot fetch", "error", err)
