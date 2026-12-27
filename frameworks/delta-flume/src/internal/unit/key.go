@@ -21,6 +21,10 @@ type Key struct {
 
 var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
 
+// ValidName says whether a vessel, project, instance or trigger can have this
+// name.
+func ValidName(s string) bool { return nameRE.MatchString(s) }
+
 // ParseKey reads a key and rejects one that is not in the framework's form.
 func ParseKey(s string) (Key, error) {
 	parts := strings.SplitN(s, "/", 4)

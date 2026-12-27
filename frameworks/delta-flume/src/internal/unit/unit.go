@@ -38,7 +38,7 @@ const (
 	Failed Status = "failed"
 )
 
-// Unit is one piece of work as flume remembers it. There is one per key.
+// Unit is one piece of work as the server remembers it. There is one per key.
 type Unit struct {
 	// Submission is the newest one for the key.
 	Submission
