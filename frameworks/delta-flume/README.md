@@ -167,6 +167,14 @@ delta trigger --key maintenance/tiro/dependencies/lodash \
 
 The answer is `queued`, `updated` (a new message for a known key) or `dropped` (nothing new). A project or instance that doesn't exist, or whose file has a mistake, is refused. A newly merged instance is found at once; any other change to one counts within about two minutes. A script without a home folder sets `DELTA_FLUME_SERVER` and `DELTA_FLUME_TOKEN`, or sends the same four fields as JSON to `POST /triggers`.
 
+**A schedule needs no script.** One line in the front matter of an instance file sends its agent on a round:
+
+```
+schedule: every sunday at 05:00      # or: every day at …, every month at …
+```
+
+The agent then looks for work itself, and the next round updates the PR of the last one while it is open. Until that round is over, you cannot accept the PR in your inbox. The time is the server's local one. A new schedule waits for its first time, a round that was missed while the server was off starts late, and none starts while the last one is still queued, running or asking you something.
+
 **Your inbox** is a web page on the server, at `/inbox/`. It shows what waits for you, and you decide right there, on a phone or a computer:
 
 | What waits | What you can do |

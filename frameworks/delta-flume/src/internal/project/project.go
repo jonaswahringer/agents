@@ -162,8 +162,57 @@ func (p *Projects) Instance(ctx context.Context, key unit.Key) (i vessel.Instanc
 	return c.instance(ctx, key)
 }
 
+// Instance is a vessel instance and where it is.
+type Instance struct {
+	// Project and Name are its project, and its own name such as dependencies.
+	Project, Name string
+	vessel.Instance
+}
+
+// Key is the key of one of the instance's units.
+func (i Instance) Key(subject string) unit.Key {
+	return unit.Key{Vessel: i.Vessel.Type, Project: i.Project, Instance: i.Name, Subject: subject}
+}
+
+// Instances reads every vessel instance of every project, as last fetched. The
+// ones it can read come back even with an error about the others.
+func (p *Projects) Instances(ctx context.Context) (all []Instance, err error) {
+	projects, err := p.store.Projects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var failed []error
+	for _, one := range projects {
+		c := p.clone(one)
+		names, err := c.List(ctx, vesselFolder)
+		if err != nil {
+			failed = append(failed, fmt.Errorf("list the vessel instances of project %s: %w", one.Name, err))
+		}
+		for _, name := range names {
+			parts := strings.Split(strings.TrimPrefix(name, vesselFolder+"/"), "/")
+			if len(parts) != 2 || !strings.HasSuffix(name, ".md") {
+				continue // such as the README next to the types
+			}
+			key := unit.Key{Vessel: parts[0], Project: one.Name, Instance: strings.TrimSuffix(parts[1], ".md")}
+			i, err := c.instance(ctx, key)
+			if err == nil && !unit.ValidName(key.Instance) {
+				err = fmt.Errorf("%w: %s in project %s: its name must be lower case, such as docs.md", ErrInstance, name, one.Name)
+			}
+			if err != nil {
+				failed = append(failed, err)
+				continue
+			}
+			all = append(all, Instance{one.Name, key.Instance, i})
+		}
+	}
+	return all, errors.Join(failed...)
+}
+
+// vesselFolder is where a project keeps its vessel instances.
+const vesselFolder = ".delta-flume/vessels"
+
 func instanceFile(key unit.Key) string {
-	return ".delta-flume/vessels/" + key.Vessel + "/" + key.Instance + ".md"
+	return vesselFolder + "/" + key.Vessel + "/" + key.Instance + ".md"
 }
 
 func (c *clone) instance(ctx context.Context, key unit.Key) (i vessel.Instance, err error) {
@@ -186,10 +235,29 @@ func (c *clone) instance(ctx context.Context, key unit.Key) (i vessel.Instance, 
 	return i, nil
 }
 
+// Refresh fetches every project once.
+func (p *Projects) Refresh(ctx context.Context) error {
+	all, err := p.store.Projects(ctx)
+	failed := make([]error, len(all))
+	var fetches sync.WaitGroup
+	for i, one := range all {
+		fetches.Go(func() {
+			c := p.clone(one)
+			c.refreshing.Lock()
+			defer c.refreshing.Unlock()
+			failed[i] = c.Refresh(ctx)
+		})
+	}
+	fetches.Wait()
+	return errors.Join(append(failed, err)...)
+}
+
 // KeepFresh fetches every project again and again until ctx ends, so that
 // what was merged since counts. A slow project does not hold up the others.
 // It tells failed about every fetch that did not work.
 func (p *Projects) KeepFresh(ctx context.Context, every time.Duration, failed func(error)) {
+	var fetches sync.WaitGroup
+	defer fetches.Wait()
 	for {
 		all, err := p.store.Projects(ctx)
 		if err != nil {
@@ -197,12 +265,12 @@ func (p *Projects) KeepFresh(ctx context.Context, every time.Duration, failed fu
 		}
 		for _, one := range all {
 			if c := p.clone(one); c.refreshing.TryLock() {
-				go func() {
+				fetches.Go(func() {
 					defer c.refreshing.Unlock()
 					if err := c.Refresh(ctx); err != nil {
 						failed(fmt.Errorf("fetch project %s: %w", one.Name, err))
 					}
-				}()
+				})
 			}
 		}
 		select {

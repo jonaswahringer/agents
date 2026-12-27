@@ -103,6 +103,12 @@ CREATE TABLE reports (
   read_at INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX reports_by_time ON reports (read_at > 0, at);
+`, `
+CREATE TABLE schedules (
+  key       TEXT PRIMARY KEY, -- of the unit that the schedule starts
+  schedule  TEXT NOT NULL,
+  looked_at INTEGER NOT NULL
+) STRICT;
 `}
 
 // Entry is one line of the log: a step a unit took.

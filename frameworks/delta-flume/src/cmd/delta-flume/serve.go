@@ -15,6 +15,7 @@ import (
 
 	"github.com/jonaswahringer/delta-flume/src/internal/access"
 	"github.com/jonaswahringer/delta-flume/src/internal/bark"
+	"github.com/jonaswahringer/delta-flume/src/internal/delta"
 	"github.com/jonaswahringer/delta-flume/src/internal/flume"
 	"github.com/jonaswahringer/delta-flume/src/internal/github"
 	"github.com/jonaswahringer/delta-flume/src/internal/inbox"
@@ -22,6 +23,7 @@ import (
 	"github.com/jonaswahringer/delta-flume/src/internal/output"
 	"github.com/jonaswahringer/delta-flume/src/internal/project"
 	"github.com/jonaswahringer/delta-flume/src/internal/push"
+	"github.com/jonaswahringer/delta-flume/src/internal/schedule"
 	"github.com/jonaswahringer/delta-flume/src/internal/server"
 	"github.com/jonaswahringer/delta-flume/src/internal/store"
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
@@ -101,7 +103,15 @@ func serve(ctx context.Context, c call) (err error) {
 	box := &inbox.Inbox{Flume: flow, Store: db, Address: strings.TrimSuffix(*reach, "/"), Log: log, Now: time.Now}
 	pusher := &push.Pusher{Store: db, Service: bark.New(), Inbox: box, Log: log, Now: time.Now}
 	go pusher.Keep(ctx, 5*time.Second)
-	api := &server.Server{Store: db, Projects: projects, Flume: flow, Push: pusher, Inbox: box, Log: log, Now: time.Now}
+	intake := &delta.Intake{Store: db, Vessels: flow, Log: log, Now: time.Now}
+	clock := &schedule.Clock{Projects: projects, Store: db, Intake: intake, Log: log, Now: time.Now}
+	go func() {
+		// While the server was off, someone can have paused an instance or
+		// changed its schedule. KeepFresh tells about what cannot be fetched.
+		projects.Refresh(ctx)
+		clock.Keep(ctx, 30*time.Second)
+	}()
+	api := &server.Server{Store: db, Projects: projects, Intake: intake, Flume: flow, Push: pusher, Inbox: box, Log: log, Now: time.Now}
 	go projects.KeepFresh(ctx, 2*time.Minute, func(err error) {
 		if ctx.Err() == nil {
 			log.Warn("cannot fetch", "error", err)

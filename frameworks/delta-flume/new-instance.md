@@ -67,6 +67,7 @@ Ask in one round, with the user-input tool if there is one. Ask:
 | Scope | Where would a correct change still hurt, because the code is fragile, owned elsewhere, or about to be rewritten? |
 | Overrides | What would you reject even with every check green? |
 | Allowance | How many minutes should one unit take? |
+| Schedule | Should the agent look for work itself, and when? Or does something else bring it, such as a scan? |
 | Runtime check | What do you do by hand to convince yourself a change works? |
 | Secrets | Which credential must never reach an agent, even if the work needs it? |
 | Status | Start active, or paused until you've seen a first unit? |
@@ -84,6 +85,7 @@ Done when every instance section and every finding has an answer.
 ## 5. Check
 
 - `vessel` names an existing type and version and matches the instance's folder, `status` is `active` or `paused`, and `allowance_minutes` is a number.
+- `schedule`, if it is there, is like `every sunday at 05:00`, and no scan brings the same work.
 - The scope claims no subject that another instance of the same type covers.
 - `.delta-flume/vessels/README.md` lists the instance with its trigger and where it runs, and no placeholder is left.
 - Every command, script and path in AGENTS.md and `.delta-flume/vessels/README.md` exists.
