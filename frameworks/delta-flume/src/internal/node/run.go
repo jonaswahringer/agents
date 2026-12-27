@@ -87,7 +87,8 @@ func (n *Node) work(ctx context.Context, a *agent, place place, held *os.File) (
 	read, write := n.folders(a, place)
 	cmd, err := n.Runner.Command(Job{
 		Folder: place.folder, Repo: place.repo(), Task: a.Task, Update: a.Update,
-		Env: n.env(a, place), Temp: place.tmp(), MayRead: read, MayWrite: write, Private: n.Private, Reach: []string{n.address, n.packages},
+		Env: n.env(a, place), Temp: place.tmp(), MayRead: read, MayWrite: write, Private: n.Private,
+		Reach: []string{n.address, n.packages}, ReadsWeb: a.ReadsWeb,
 	})
 	if err != nil {
 		return nil, err

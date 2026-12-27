@@ -109,6 +109,8 @@ func TestTheWall(t *testing.T) {
 			DefaultMode string
 			Reads       bool `json:"blockReadsOutsideWorkingDirectories"`
 			Writes      bool `json:"blockWritesOutsideWorkingDirectories"`
+
+			AdditionalDirectories []string
 		}
 		Sandbox struct {
 			Enabled, FailIfUnavailable bool
@@ -129,6 +131,9 @@ func TestTheWall(t *testing.T) {
 	if asked := got.Hooks.PermissionRequest; len(asked) != 1 || asked[0].Matcher != "^Bash$" {
 		t.Errorf("it says yes to more than shell commands, which the sandbox holds back: %v", asked)
 	}
+	if also := got.Permissions.AdditionalDirectories; j.Temp == "" || !slices.Equal(also, []string{j.Temp}) {
+		t.Errorf("besides the checkout, Claude Code's own tools get into %q, want only %q", also, j.Temp)
+	}
 	home, _ := filepath.EvalSymlinks(os.Getenv("HOME"))
 	own, _ := filepath.EvalSymlinks(j.Folder)
 	if !slices.Contains(s.Filesystem.DenyRead, home) || !slices.Contains(s.Filesystem.DenyRead, own) || slices.Contains(s.Filesystem.DenyRead, "/tmp") && isLink("/tmp") {
@@ -142,6 +147,39 @@ func TestTheWall(t *testing.T) {
 	}
 	if s.Network.AllowedDomains[0] != j.Reach[0] || slices.Contains(s.Network.AllowedDomains, "github.com") {
 		t.Errorf("reachable: %v", s.Network.AllowedDomains)
+	}
+}
+
+func TestOnlySomeReadTheWeb(t *testing.T) {
+	j := job(t)
+	for _, reads := range []bool{false, true} {
+		j.ReadsWeb = reads
+		cmd, err := Runner{Program: "/bin/claude"}.Command(j)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, err := os.ReadFile(filepath.Join(j.Folder, "claude.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got struct {
+			Permissions struct{ Allow []string }
+			Hooks       struct {
+				PreToolUse []struct {
+					Matcher string
+					Hooks   []struct{ Command string }
+				}
+			}
+		}
+		if err := json.Unmarshal(text, &got); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(strings.Join(cmd.Args, " "), "WebFetch") != reads || slices.Contains(got.Permissions.Allow, "WebFetch") != reads {
+			t.Errorf("reads the web: %v; got %q and %s", reads, cmd.Args, text)
+		}
+		if h := got.Hooks.PreToolUse; len(h) != 1 || h[0].Matcher != "WebFetch" || !strings.HasSuffix(h[0].Hooks[0].Command, "check-web || exit 2") {
+			t.Errorf("nothing checks the pages: %s", text)
+		}
 	}
 }
 
