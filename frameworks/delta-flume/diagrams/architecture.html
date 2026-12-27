@@ -1,0 +1,309 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>delta-flume Architecture</title>
+<style>:root{color-scheme:light dark;--c-fg:var(--foreground,#1c1c21);--c-muted:var(--muted-foreground,#6e6e78);--c-card:var(--card,#fff);--c-border:var(--border,#dcdce2);--c-soft:var(--secondary,#eeeef2);--c-blue:var(--info,#2f6fde);--c-r:var(--radius,8px)}
+@media (prefers-color-scheme:dark){:root{--c-fg:var(--foreground,#ececf1);--c-muted:var(--muted-foreground,#9a9aa6);--c-card:var(--card,#17171c);--c-border:var(--border,#2e2e36);--c-soft:var(--secondary,#24242c)}}
+body{font-family:var(--font-sans,system-ui,sans-serif);color:var(--c-fg);margin:0;font-size:14px;line-height:1.45}
+main{max-width:1000px;margin:0 auto}
+nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+nav button{font:inherit;font-size:13px;color:var(--c-fg);background:none;border:1px solid var(--c-border);border-radius:999px;padding:5px 12px;cursor:pointer}
+nav button[aria-current]{border-color:var(--c-blue);background:color-mix(in srgb,var(--c-blue) 16%,transparent);font-weight:650}
+.lead{margin:0 0 12px;color:var(--c-muted)} h3{font-size:14px;margin:18px 0 8px}
+.scroll{overflow-x:auto} svg{width:100%;min-width:640px;height:auto;display:block}
+svg text{font-family:var(--font-sans,system-ui,sans-serif);fill:var(--c-fg)}
+.t{font-size:16px;font-weight:650}.s,.e{font-size:13px;fill:var(--c-muted)!important}.e{font-weight:600}
+.b{stroke-width:1.4;fill:var(--c-card);stroke:var(--c-muted)}
+.b.in{stroke:var(--c-blue);stroke-width:2;fill:color-mix(in srgb,var(--c-blue) 16%,var(--c-card))}
+.frame{fill:none;stroke:var(--c-blue);stroke-width:1.6;opacity:.7}.frame-t{font-size:15px;font-weight:700;fill:var(--c-blue)!important}
+.mach{fill:var(--c-soft);fill-opacity:.45;stroke:var(--c-muted);stroke-width:1.2}.mach-t{font-size:14px;font-weight:700}
+.edge{stroke:var(--c-muted);stroke-width:1.6;fill:none;marker-end:url(#arr)}
+.n circle{fill:var(--c-blue)}.n text{font-size:12.5px;font-weight:800;fill:#fff!important}
+.go{cursor:pointer;outline:none}.go:hover .b,.go:focus-visible .b{stroke-width:3.4}
+.zoom circle{fill:none;stroke:var(--c-blue);stroke-width:1.4}.zoom path{stroke:var(--c-blue);stroke-width:1.6}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;margin:12px 0;font-size:12.5px;color:var(--c-muted)}.key span{display:inline-flex;align-items:center;gap:7px}
+.k{width:22px;height:14px;border-radius:4px;box-sizing:border-box;border:1.4px solid var(--c-muted);background:var(--c-card);font-style:normal}
+.k.in{border:2px solid var(--c-blue);background:color-mix(in srgb,var(--c-blue) 16%,var(--c-card))}
+.k.zk{width:17px;height:17px;border-radius:50%;display:inline-grid;place-items:center;font-size:11px;font-weight:800}.k.zk{border-color:var(--c-blue);color:var(--c-blue);background:none}
+.rows{border:1px solid var(--c-border);border-radius:var(--c-r);margin:14px 0 0;padding:8px 14px;display:grid;grid-template-columns:max-content 1fr;gap:9px 16px}
+.rows dt{font-weight:650}.rows dd{margin:0}
+.num{display:inline-grid;place-items:center;width:21px;height:21px;border-radius:50%;color:#fff;font-size:12px;font-weight:800;background:var(--c-blue);text-decoration:none}
+.tw{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:13.5px}th{text-align:left;color:var(--c-muted);font-weight:600;font-size:12.5px}th,td{padding:7px 10px 7px 0;border-bottom:1px solid var(--c-border);vertical-align:top}
+code{font-family:var(--font-mono,ui-monospace,monospace);font-size:12.5px}
+@media(max-width:560px){.rows:not(.nums){grid-template-columns:1fr;gap:2px}.rows:not(.nums) dd{margin-bottom:8px}}
+td:first-child{width:205px}</style></head>
+<body>
+<svg width="0" height="0" style="position:absolute;min-width:0" aria-hidden="true"><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="var(--c-muted)"/></marker></defs>
+</svg>
+<main>
+<nav aria-label="Views">
+<button type="button" data-go="one">Big picture</button>
+<button type="button" data-go="delta">Inside delta</button>
+<button type="button" data-go="flume">Inside flume</button>
+<button type="button" data-go="where">Where it runs</button>
+<button type="button" data-go="cmds">Commands</button></nav>
+<section id="v-one">
+<p class="lead">delta routes the work, flume does it.</p>
+<div class="scroll">
+<svg viewBox="0 0 900 520" role="img" aria-label="delta routes the work, flume does it. A push tells you when something needs you, and you answer.">
+<rect class="frame" x="205" y="180" width="460" height="190" rx="16"/>
+<text class="frame-t" x="221" y="205">delta-flume</text>
+<path class="edge" d="M345,62 V178"/>
+<text class="e" x="335" y="115" text-anchor="end">accept, turn down,</text>
+<text class="e" x="335" y="132" text-anchor="end">approve, answer</text>
+<path class="edge" d="M540,180 V157"/>
+<path class="edge" d="M540,105 V72"/>
+<path class="edge" d="M150,245 H228"/>
+<path class="edge" d="M150,325 H228"/>
+<path class="edge" d="M400,285 H473"/>
+<text class="e" x="436" y="276" text-anchor="middle">units</text>
+<path class="edge" d="M642,285 H718" marker-start="url(#arr)"/>
+<text class="e" x="692" y="260" text-anchor="middle">starts,</text>
+<text class="e" x="692" y="276" text-anchor="middle">results</text>
+<path class="edge" d="M520,355 V433"/>
+<text class="e" x="510" y="403" text-anchor="end">opens PRs, merges when you accept</text>
+<path class="edge" d="M600,355 V400 H760 V433"/>
+<text class="e" x="680" y="392" text-anchor="middle">reports</text>
+<rect class="b out" x="240" y="20" width="390" height="50" rx="9"/>
+<text class="t" x="435.0" y="50.5" text-anchor="middle">You</text>
+<rect class="b out" x="465" y="107" width="150" height="48" rx="9"/>
+<text class="t" x="540.0" y="128.5" text-anchor="middle">Push service</text>
+<text class="s" x="540.0" y="145.5" text-anchor="middle">like Bark</text>
+<text class="e" x="625" y="128" text-anchor="start">results, questions,</text>
+<text class="e" x="625" y="145" text-anchor="start">failures</text>
+<rect class="b out" x="10" y="215" width="140" height="60" rx="9"/>
+<text class="t" x="80.0" y="242.5" text-anchor="middle">Typed triggers</text>
+<text class="s" x="80.0" y="259.5" text-anchor="middle">schedule, CI, your go</text>
+<rect class="b out" x="10" y="295" width="140" height="60" rx="9"/>
+<text class="t" x="80.0" y="322.5" text-anchor="middle">Loose triggers</text>
+<text class="s" x="80.0" y="339.5" text-anchor="middle">ideas, later email</text>
+<g class="go" role="button" tabindex="0" data-go="delta" aria-label="Open delta">
+<rect class="b in" x="230" y="217" width="170" height="138" rx="9"/>
+<text class="t" x="315.0" y="267.5" text-anchor="middle">delta</text>
+<text class="s" x="315.0" y="284.5" text-anchor="middle">routes the work:</text>
+<text class="s" x="315.0" y="300.5" text-anchor="middle">finds the right</text>
+<text class="s" x="315.0" y="316.5" text-anchor="middle">vessel</text>
+<g class="zoom" transform="translate(386,231)">
+<circle r="8"/>
+<path d="M-3.5,0H3.5M0,-3.5V3.5"/>
+</g>
+</g>
+<g class="go" role="button" tabindex="0" data-go="flume" aria-label="Open flume">
+<rect class="b in" x="475" y="217" width="165" height="138" rx="9"/>
+<text class="t" x="557.5" y="267.5" text-anchor="middle">flume</text>
+<text class="s" x="557.5" y="284.5" text-anchor="middle">does the work:</text>
+<text class="s" x="557.5" y="300.5" text-anchor="middle">queue, agent,</text>
+<text class="s" x="557.5" y="316.5" text-anchor="middle">checks</text>
+<g class="zoom" transform="translate(626,231)">
+<circle r="8"/>
+<path d="M-3.5,0H3.5M0,-3.5V3.5"/>
+</g>
+</g>
+<rect class="b out" x="720" y="250" width="175" height="70" rx="9"/>
+<text class="t" x="807.5" y="282.5" text-anchor="middle">Agent or orchestrator</text>
+<text class="s" x="807.5" y="299.5" text-anchor="middle">like Claude, or T3 Code</text>
+<rect class="b out" x="440" y="435" width="180" height="58" rx="9"/>
+<text class="t" x="530.0" y="461.5" text-anchor="middle">VCS</text>
+<text class="s" x="530.0" y="478.5" text-anchor="middle">Git provider, like GitHub</text>
+<rect class="b out" x="670" y="435" width="180" height="58" rx="9"/>
+<text class="t" x="760.0" y="461.5" text-anchor="middle">Report store</text>
+<text class="s" x="760.0" y="478.5" text-anchor="middle">like comms or Notion</text>
+</svg></div>
+<div class="key"><span><i class="k in"></i>part of delta-flume</span><span><i class="k out"></i>outside delta-flume</span><span><i class="k zk">+</i>click to look inside</span></div>
+</section>
+<section id="v-delta" hidden>
+<p class="lead">How a trigger becomes a unit.</p>
+<div class="scroll">
+<svg viewBox="0 0 900 300" role="img" aria-label="Typed triggers go through intake to flume. For a loose trigger, triage has flume run an agent that proposes a vessel. Once you approve, it goes through intake too.">
+<rect class="frame" x="255" y="15" width="370" height="270" rx="16"/>
+<text class="frame-t" x="271" y="40">delta</text>
+<path class="edge" d="M185,87 H308"/>
+<path class="edge" d="M185,227 H308"/>
+<path class="edge" d="M572,75 H713"/>
+<text class="e" x="668" y="66" text-anchor="middle">a unit</text>
+<path class="edge" d="M440,197 V119"/>
+<text class="e" x="450" y="163" text-anchor="start">once you approve</text>
+<path class="edge" d="M572,214 H655 V101 H713"/>
+<text class="e" x="665" y="163" text-anchor="start">a triage unit</text>
+<path class="edge" d="M822,119 V195"/>
+<text class="e" x="831" y="163" text-anchor="start">a proposal</text>
+<path class="edge" d="M715,238 H574"/>
+<text class="e" x="668" y="257" text-anchor="middle">your OK</text>
+<rect class="b out" x="10" y="57" width="175" height="60" rx="9"/>
+<text class="t" x="97.5" y="84.5" text-anchor="middle">Typed triggers</text>
+<text class="s" x="97.5" y="101.5" text-anchor="middle">schedule, CI, your go</text>
+<rect class="b out" x="10" y="197" width="175" height="60" rx="9"/>
+<text class="t" x="97.5" y="224.5" text-anchor="middle">Loose triggers</text>
+<text class="s" x="97.5" y="241.5" text-anchor="middle">your ideas, later email</text>
+<rect class="b in" x="310" y="57" width="260" height="60" rx="9"/>
+<text class="t" x="440.0" y="84.5" text-anchor="middle">Intake</text>
+<text class="s" x="440.0" y="101.5" text-anchor="middle">checks that the vessel exists</text>
+<rect class="b in" x="310" y="197" width="260" height="60" rx="9"/>
+<text class="t" x="440.0" y="224.5" text-anchor="middle">Triage</text>
+<text class="s" x="440.0" y="241.5" text-anchor="middle">has an agent propose a vessel</text>
+<rect class="b out" x="715" y="57" width="175" height="60" rx="9"/>
+<text class="t" x="802.5" y="92.5" text-anchor="middle">flume</text>
+<rect class="b out" x="715" y="197" width="175" height="60" rx="9"/>
+<text class="t" x="802.5" y="232.5" text-anchor="middle">You</text>
+</svg></div>
+<div class="key"><span><i class="k in"></i>part of delta-flume</span><span><i class="k out"></i>outside delta</span></div>
+<dl class="rows">
+<dt>Triggers</dt><dd><b>Typed</b> ones know their vessel and bring a key, a message and a priority. <b>Loose</b> ones bring only their text. Scripts hand in typed ones with <code>delta trigger</code>, and the schedule in an instance file does it by itself. Ideas go into the box in the inbox.</dd>
+<dt>Intake</dt><dd>Refuses a project or vessel that doesn’t exist. Everything else becomes a unit and goes to flume.</dd>
+<dt>Triage</dt><dd>Hands your text to flume as a unit of the <code>triage</code> vessel. An agent proposes a vessel, a priority and the words for its agent. Nothing moves on without your OK. If no vessel fits, it asks you.</dd></dl>
+</section>
+<section id="v-flume" hidden>
+<p class="lead">What happens to a unit, from the queue to your decision.</p>
+<div class="scroll">
+<svg viewBox="0 0 900 385" role="img" aria-label="The queue hands a unit to a node, which starts the agent. A watcher watches the agent. Outputs go to you and the VCS.">
+<rect class="frame" x="215" y="15" width="430" height="355" rx="16"/>
+<text class="frame-t" x="231" y="40">flume</text>
+<path class="edge" d="M150,87 H243"/>
+<path class="edge" d="M405,87 H448"/>
+<path class="edge" d="M610,87 H738"/>
+<text class="e" x="692" y="78" text-anchor="middle">starts</text>
+<path class="edge" d="M610,197 H770 V119"/>
+<text class="e" x="692" y="188" text-anchor="middle">watches</text>
+<path class="edge" d="M850,117 V245 H672 V298 H612"/>
+<text class="e" x="760" y="236" text-anchor="middle">hands in</text>
+<path class="edge" d="M612,325 H738" marker-start="url(#arr)"/>
+<text class="e" x="692" y="344" text-anchor="middle">sends on,</text>
+<text class="e" x="692" y="361" text-anchor="middle">reads checks</text>
+<path class="edge" d="M450,325 H152"/>
+<text class="e" x="290" y="344" text-anchor="middle">results, questions</text>
+<path class="edge" d="M450,197 H385 V302 H152"/>
+<text class="e" x="395" y="262" text-anchor="start">stuck</text>
+<path class="edge" d="M80,280 V240 H325 V119"/>
+<text class="e" x="170" y="231" text-anchor="middle">your answer</text>
+<rect class="b out" x="10" y="57" width="140" height="60" rx="9"/>
+<text class="t" x="80.0" y="92.5" text-anchor="middle">delta</text>
+<rect class="b out" x="10" y="282" width="140" height="60" rx="9"/>
+<text class="t" x="80.0" y="317.5" text-anchor="middle">You</text>
+<rect class="b in" x="245" y="57" width="160" height="60" rx="9"/>
+<text class="t" x="325.0" y="84.5" text-anchor="middle">Queue</text>
+<text class="s" x="325.0" y="101.5" text-anchor="middle">picks what runs next</text>
+<rect class="b in" x="450" y="57" width="160" height="60" rx="9"/>
+<text class="t" x="530.0" y="84.5" text-anchor="middle">Node</text>
+<text class="s" x="530.0" y="101.5" text-anchor="middle">one per machine</text>
+<rect class="b in" x="450" y="167" width="160" height="60" rx="9"/>
+<text class="t" x="530.0" y="194.5" text-anchor="middle">Watcher</text>
+<text class="s" x="530.0" y="211.5" text-anchor="middle">one per running unit</text>
+<rect class="b in" x="450" y="282" width="160" height="60" rx="9"/>
+<text class="t" x="530.0" y="309.5" text-anchor="middle">Outputs</text>
+<text class="s" x="530.0" y="326.5" text-anchor="middle">checks every result</text>
+<rect class="b out" x="740" y="57" width="150" height="60" rx="9"/>
+<text class="t" x="815.0" y="84.5" text-anchor="middle">Agent</text>
+<text class="s" x="815.0" y="101.5" text-anchor="middle">or orchestrator</text>
+<rect class="b out" x="740" y="295" width="150" height="60" rx="9"/>
+<text class="t" x="815.0" y="322.5" text-anchor="middle">VCS</text>
+<text class="s" x="815.0" y="339.5" text-anchor="middle">or report store</text>
+</svg></div>
+<div class="key"><span><i class="k in"></i>part of delta-flume</span><span><i class="k out"></i>outside flume</span></div>
+<dl class="rows">
+<dt>Queue</dt><dd>Highest priority first, then longest waiting, on a machine that fits. The same unit is never queued twice. A unit goes back to the machine it was on, unless that one is away. If a machine disappears for good, a retry gives its units to another one.</dd>
+<dt>Node</dt><dd>Makes a checkout and a sandbox for each unit, and starts the agent. The vessel type says what that agent may reach and hand in: research may read any public page, but hands in only reports. The node stops whatever the server no longer lists.</dd>
+<dt>Watcher</dt><dd>Stops an agent after 20 minutes of silence, or 1.5 times the allowed time. Then you decide; a retry can carry a note to the agent.</dd>
+<dt>Outputs</dt><dd>The agent hands in a PR, a report or a question. It goes out only if the unit still belongs to that agent. You hear about a PR once its checks are green. A red check or a merge conflict goes back to the agent, at most twice; after that, you decide. A PR you accept gets merged.</dd></dl>
+</section>
+<section id="v-where" hidden>
+<p class="lead">Three roles. One machine can have more than one, such as a Mac mini that is server and node. The numbers are the kinds of access.</p>
+<div class="scroll">
+<svg viewBox="0 0 900 352" role="img" aria-label="Three roles. Personal: the inbox and commands on your own devices. Server: the server, the push service and scripts. Nodes: a node and its agents on each machine that runs agents.">
+<rect class="mach" x="10" y="30" width="225" height="285" rx="16"/>
+<text class="mach-t" x="26" y="55">Personal</text>
+<text class="s" x="26" y="73">your computer, your phone</text>
+<rect class="mach" x="330" y="30" width="240" height="285" rx="16"/>
+<text class="mach-t" x="346" y="55">Server</text>
+<text class="s" x="346" y="73">one machine, always on</text>
+<rect class="mach" x="665" y="30" width="225" height="285" rx="16"/>
+<text class="mach-t" x="681" y="55">Nodes</text>
+<text class="s" x="681" y="73">every machine that runs agents</text>
+<text class="e" x="450" y="16" text-anchor="middle">one private network, like Tailscale</text>
+<path class="edge" d="M215,122 H348"/>
+<g class="n">
+<circle cx="282" cy="122" r="10.5"/>
+<text x="282" y="126.6" text-anchor="middle">1</text>
+</g>
+<path class="edge" d="M215,242 H290 V168 H348"/>
+<g class="n">
+<circle cx="256" cy="242" r="10.5"/>
+<text x="256" y="246.6" text-anchor="middle">1</text>
+</g>
+<path class="edge" d="M685,122 H552"/>
+<g class="n">
+<circle cx="618" cy="122" r="10.5"/>
+<text x="618" y="126.6" text-anchor="middle">3</text>
+</g>
+<path class="edge" d="M777,152 V213" marker-start="url(#arr)"/>
+<g class="n"><circle cx="777" cy="182" r="10.5"/><text x="777" y="186.6" text-anchor="middle">4</text></g>
+<path class="edge" d="M397,188 V228"/>
+<path class="edge" d="M503,230 V190"/>
+<g class="n">
+<circle cx="503" cy="209" r="10.5"/>
+<text x="503" y="213.6" text-anchor="middle">2</text>
+</g>
+<path class="edge" d="M397,285 V338 H122 V317"/>
+<text class="e" x="260" y="331" text-anchor="middle">push</text>
+<rect class="b in" x="30" y="94" width="185" height="56" rx="9"/>
+<text class="t" x="122.5" y="119.5" text-anchor="middle">Inbox</text>
+<text class="s" x="122.5" y="136.5" text-anchor="middle">decide, answer, add ideas</text>
+<rect class="b in" x="30" y="215" width="185" height="55" rx="9"/>
+<text class="t" x="122.5" y="240.0" text-anchor="middle">Commands</text>
+<text class="s" x="122.5" y="257.0" text-anchor="middle">hand in, look, retry</text>
+<rect class="b in" x="350" y="94" width="200" height="94" rx="9"/>
+<text class="t" x="450.0" y="130.5" text-anchor="middle">Server</text>
+<text class="s" x="450.0" y="147.5" text-anchor="middle">delta, the queue, the</text>
+<text class="s" x="450.0" y="163.5" text-anchor="middle">inbox and the database</text>
+<rect class="b out" x="350" y="230" width="95" height="55" rx="9"/>
+<text class="t" x="397.5" y="255.0" text-anchor="middle">Push</text>
+<text class="s" x="397.5" y="272.0" text-anchor="middle">like Bark</text>
+<rect class="b out" x="455" y="230" width="95" height="55" rx="9"/>
+<text class="t" x="502.5" y="255.0" text-anchor="middle">Scripts</text>
+<text class="s" x="502.5" y="272.0" text-anchor="middle">hand in</text>
+<rect class="b in" x="685" y="94" width="185" height="56" rx="9"/>
+<text class="t" x="777.5" y="119.5" text-anchor="middle">Node</text>
+<text class="s" x="777.5" y="136.5" text-anchor="middle">starts, watches</text>
+<rect class="b out" x="685" y="215" width="185" height="55" rx="9"/>
+<text class="t" x="777.5" y="240.0" text-anchor="middle">Agents</text>
+<text class="s" x="777.5" y="257.0" text-anchor="middle">hand in</text>
+</svg></div>
+<div class="key"><span><i class="k in"></i>part of delta-flume</span><span><i class="k out"></i>not part of delta-flume</span></div>
+<dl class="rows">
+<dt>Inbox</dt><dd>A web page the server shows on any of your devices. It lists what waits for you: proposals for your ideas, PRs, questions and failed units. New reports are there too. A box at the top takes new ideas.</dd>
+<dt>Push</dt><dd>Tells you about every result, question and failure, on all your devices at once. It makes a sound only if something waits for you. A tap opens the inbox. Once it is handled on one device, all of them quietly show “Handled” instead.</dd>
+<dt><span class="num">1</span> Your devices</dt><dd>A computer gets a token, and a browser a link that works once. You can cut off a lost one by itself. Commands hand in work, show the queue and retry. Approving and accepting work only in the inbox.</dd>
+<dt><span class="num">2</span> Scripts</dt><dd>Their token can only hand in work, from any machine.</dd>
+<dt><span class="num">3</span> Nodes</dt><dd>Their token gets work and reports on it. They call the server, never the other way round.</dd>
+<dt><span class="num">4</span> Agents</dt><dd>They get a pass for one unit, which ends with the run. They call only their node, and it hands in for them.</dd></dl>
+</section>
+<section id="v-cmds" hidden>
+<p class="lead">One program with three names, one for each half and one for the whole.</p>
+<h3>delta: routes the work</h3>
+<div class="tw"><table><tbody>
+<tr><td><code>delta trigger</code></td><td>hands in work for a vessel</td></tr></tbody></table></div>
+<h3>flume: does the work</h3>
+<div class="tw"><table><tbody>
+<tr><td><code>flume queue</code></td><td>shows what waits, what runs and what needs you</td></tr>
+<tr><td><code>flume retry</code></td><td>puts a failed unit back in the line, with a note if you like</td></tr></tbody></table></div>
+<h3>flume, for agents only</h3>
+<div class="tw"><table><tbody>
+<tr><td><code>flume pr</code></td><td>checks the branch, then opens or updates the PR</td></tr>
+<tr><td><code>flume report</code></td><td>hands in a report</td></tr>
+<tr><td><code>flume vessels</code></td><td>shows a triage agent where work can go</td></tr>
+<tr><td><code>flume propose</code></td><td>proposes where an idea should go</td></tr>
+<tr><td><code>flume ask</code></td><td>asks you, and stops until you answer</td></tr>
+<tr><td><code>flume done</code></td><td>says that the unit is finished</td></tr></tbody></table></div>
+<h3>delta-flume: the whole system</h3>
+<div class="tw"><table><tbody>
+<tr><td><code>delta-flume serve</code></td><td>runs the server</td></tr>
+<tr><td><code>delta-flume node</code></td><td>runs agents on this machine</td></tr>
+<tr><td><code>delta-flume inbox</code></td><td>opens the inbox in a browser</td></tr>
+<tr><td><code>delta-flume project</code></td><td>lets the server work in a project</td></tr>
+<tr><td><code>delta-flume token</code></td><td>makes and removes the access of machines, scripts and browsers</td></tr>
+<tr><td><code>delta-flume connect</code></td><td>uses a token on the machine it is for</td></tr>
+<tr><td><code>delta-flume push</code></td><td>sets up the devices that get messages</td></tr></tbody></table></div>
+<p class="lead" style="margin-top:14px">The alias <code>dfl</code> works in front of every command, for example <code>dfl trigger</code> or <code>dfl queue</code>.</p>
+</section></main>
+<script>const show=id=>{document.querySelectorAll('main>section').forEach(s=>s.hidden=s.id!=='v-'+id);document.querySelectorAll('nav button').forEach(b=>b.dataset.go===id?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'))};
+document.addEventListener('click',e=>{const t=e.target.closest('[data-go]');if(t){e.preventDefault();show(t.dataset.go)}});
+document.addEventListener('keydown',e=>{const t=e.target.closest('g[data-go]');if(t&&(e.key==='Enter'||e.key===' ')){e.preventDefault();show(t.dataset.go)}});
+show('one');
+</script></body></html>

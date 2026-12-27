@@ -96,6 +96,8 @@ To set up vessels in a project, follow [setup.md](setup.md). An agent looks thro
 
 One program runs the fixed parts, under three names: **`delta`** routes the work, **`flume`** does it, and **`delta-flume`** manages the whole. `dfl` is short for each of them. **So far it takes work in, runs agents on it, and brings you what they made to decide on.** The code is in [src/](src/).
 
+[diagrams/architecture.html](diagrams/architecture.html) draws it, from the big picture down to what runs on which machine.
+
 On the machine that is always on:
 
 ```
