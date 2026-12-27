@@ -16,6 +16,12 @@ const (
 	// Tokens: GET every token; POST a NewToken, get a Secret; DELETE
 	// Tokens/<name>.
 	Tokens = "/tokens"
+	// Units: GET every Unit that is not finished, or with ?all=1 every one.
+	Units = "/units"
+	// Retry: POST a Retried to queue a failed unit again.
+	Retry = "/units/retry"
+	// Sync: POST a Report from a node, get the Work it should be doing.
+	Sync = "/nodes/sync"
 	// Me: GET the token the caller is using.
 	Me = "/me"
 )
@@ -46,6 +52,56 @@ const (
 	// Dropped: the unit already has this message, so nothing changed.
 	Dropped Result = "dropped"
 )
+
+// Unit is a unit, and what keeps it from going on.
+type Unit struct {
+	unit.Unit
+	// Waits says what a queued unit waits for, when it is more than its turn,
+	// or that a running one's node has gone quiet.
+	Waits string `json:"waits,omitempty"`
+}
+
+// Retried asks for a failed unit to be tried again.
+type Retried struct {
+	Key unit.Key `json:"key"`
+	// Note goes to the agent. It can be empty.
+	Note string `json:"note"`
+}
+
+// Report is what a node says about itself, every few seconds.
+type Report struct {
+	// Capacity is how many agents it runs at the same time.
+	Capacity int `json:"capacity"`
+	// Has is what an instance can need of a machine, such as macos.
+	Has []string `json:"has"`
+	// Ended are the runs that stopped without the agent saying it was
+	// finished. A node repeats one until the server has answered.
+	Ended []Ended `json:"ended"`
+}
+
+// Ended is a run that stopped, and why.
+type Ended struct {
+	Key    unit.Key `json:"key"`
+	Run    int      `json:"run"`
+	Reason string   `json:"reason"`
+}
+
+// Work is one unit that a node should be running. The answer to a Report has
+// all of them: the node starts what is new, and stops what is not in it.
+type Work struct {
+	Key unit.Key `json:"key"`
+	Run int      `json:"run"`
+	// Repo is where to clone the project from, and Branch where to work.
+	Repo   string `json:"repo"`
+	Branch string `json:"branch"`
+	// Allowance is how many minutes the unit should take.
+	Allowance int `json:"allowance_minutes"`
+	// Task is everything a new agent needs to know. It is empty while the
+	// server cannot read the vessel's files; the node then waits with a start.
+	Task string `json:"task"`
+	// Update is only what is new, for the agent that had the unit before.
+	Update string `json:"update"`
+}
 
 // NewToken asks for a token.
 type NewToken struct {

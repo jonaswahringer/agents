@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
+	"github.com/jonaswahringer/delta-flume/src/internal/vessel"
 )
 
 // Project is a repository that delta-flume works in.
@@ -56,6 +57,19 @@ type clone struct {
 	// fetched is when the last fetch began, and failed is how it went.
 	fetched time.Time
 	failed  error
+
+	// files are the ones read since the last fetch, by name.
+	reading sync.Mutex
+	files   map[string]file
+
+	// refreshing is held by the one refresh that a clone has at a time.
+	refreshing sync.Mutex
+}
+
+// file is what reading one gave.
+type file struct {
+	text []byte
+	err  error
 }
 
 // New returns the projects in a store, with their clones in a folder.
@@ -71,6 +85,8 @@ var (
 	ErrTaken = errors.New("taken")
 	// ErrInvalid is in the error for a project that cannot be added.
 	ErrInvalid = errors.New("invalid project")
+	// ErrInstance is in the error for an instance file with a mistake in it.
+	ErrInstance = errors.New("invalid vessel instance")
 )
 
 // Add clones a project and remembers it. A project that is there already is
@@ -130,33 +146,96 @@ func holdsSecret(repo string) bool {
 // List returns every project, ordered by name.
 func (p *Projects) List(ctx context.Context) ([]Project, error) { return p.store.Projects(ctx) }
 
-// Find returns nil when the instance that owns the key exists. When it is not
-// there it fetches once, because it may have been merged since.
-func (p *Projects) Find(ctx context.Context, key unit.Key) error {
+// Find reads the vessel instance that owns a key. When it cannot, it
+// fetches once, because a new version may have been merged since.
+func (p *Projects) Find(ctx context.Context, key unit.Key) (i vessel.Instance, err error) {
 	c, err := p.known(ctx, key.Project)
 	if err != nil {
-		return err
+		return i, err
 	}
 	if err := c.ready(ctx); err != nil {
-		return fmt.Errorf("clone project %s: %w", key.Project, err)
+		return i, fmt.Errorf("clone project %s: %w", key.Project, err)
 	}
-	file := ".delta-flume/vessels/" + key.Vessel + "/" + key.Instance + ".md"
-	// An error here can mean that the default branch is not known, which the
-	// fetch finds out again.
-	if found, err := c.has(ctx, file); err == nil && found {
-		return nil
+	// After any error a fetch can help: the file may be new, or corrected, and
+	// git finds the default branch again if it had lost it.
+	if i, err = c.instance(ctx, key); err == nil {
+		return i, nil
 	}
 	failed := c.fetch(ctx)
 	// A fetch can fail over some other branch and still bring this one.
-	found, err := c.has(ctx, file)
-	if found {
-		return nil
+	i, err = c.instance(ctx, key)
+	if err != nil && failed != nil {
+		return i, fmt.Errorf("look for a new %s in project %s: %w", instanceFile(key), key.Project, failed)
 	}
-	if failed = errors.Join(failed, err); failed != nil {
-		return fmt.Errorf("look for a new %s in project %s: %w", file, key.Project, failed)
+	return i, err
+}
+
+// Instance reads the vessel instance that owns a key, as last fetched. It
+// never waits for origin.
+func (p *Projects) Instance(ctx context.Context, key unit.Key) (i vessel.Instance, err error) {
+	c, err := p.known(ctx, key.Project)
+	if err != nil {
+		return i, err
 	}
-	return fmt.Errorf("%w vessel instance %s/%s: project %s has no %s on its default branch",
-		ErrUnknown, key.Vessel, key.Instance, key.Project, file)
+	return c.instance(ctx, key)
+}
+
+func instanceFile(key unit.Key) string {
+	return ".delta-flume/vessels/" + key.Vessel + "/" + key.Instance + ".md"
+}
+
+func (c *clone) instance(ctx context.Context, key unit.Key) (i vessel.Instance, err error) {
+	name := instanceFile(key)
+	file, err := c.read(ctx, name)
+	if errors.Is(err, os.ErrNotExist) {
+		return i, fmt.Errorf("%w vessel instance %s/%s: project %s has no %s on its default branch",
+			ErrUnknown, key.Vessel, key.Instance, key.Project, name)
+	}
+	if err != nil {
+		return i, err
+	}
+	i, err = vessel.ParseInstance(file)
+	if err == nil && i.Vessel.Type != key.Vessel {
+		err = fmt.Errorf("it says vessel %s, and its folder says %s", i.Vessel, key.Vessel)
+	}
+	if err != nil {
+		return i, fmt.Errorf("%w: %s in project %s: %w", ErrInstance, name, key.Project, err)
+	}
+	return i, nil
+}
+
+// KeepFresh fetches every project again and again until ctx ends, so that
+// what was merged since counts. A slow project does not hold up the others.
+// It tells failed about every fetch that did not work.
+func (p *Projects) KeepFresh(ctx context.Context, every time.Duration, failed func(error)) {
+	for {
+		all, err := p.store.Projects(ctx)
+		if err != nil {
+			failed(err)
+		}
+		for _, one := range all {
+			if c := p.clone(one); c.refreshing.TryLock() {
+				go func() {
+					defer c.refreshing.Unlock()
+					if err := c.refresh(ctx); err != nil {
+						failed(fmt.Errorf("fetch project %s: %w", one.Name, err))
+					}
+				}()
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every):
+		}
+	}
+}
+
+func (c *clone) refresh(ctx context.Context) error {
+	if err := c.ready(ctx); err != nil {
+		return err
+	}
+	return c.fetch(ctx)
 }
 
 // known is the clone of a project that has been added.
@@ -179,7 +258,7 @@ func (p *Projects) clone(one Project) *clone {
 	defer p.mu.Unlock()
 	c, ok := p.clones[one.Name]
 	if !ok || c.repo != one.Repo {
-		c = &clone{repo: one.Repo, folder: filepath.Join(p.folder, one.Name+".git")}
+		c = &clone{repo: one.Repo, folder: filepath.Join(p.folder, one.Name+".git"), files: map[string]file{}}
 		p.clones[one.Name] = c
 	}
 	return c
@@ -228,10 +307,31 @@ func (c *clone) ready(ctx context.Context) error {
 	return os.Rename(half, c.folder)
 }
 
-// has says whether a file is on the default branch, as last fetched.
-func (c *clone) has(ctx context.Context, file string) (bool, error) {
-	out, err := git(ctx, c.folder, quick, "ls-tree", "--full-tree", "--name-only", defaultBranch, "--", file)
-	return strings.TrimSpace(out) != "", err
+// read returns a file from the default branch, as last fetched. It returns
+// os.ErrNotExist when the branch does not have it.
+func (c *clone) read(ctx context.Context, name string) ([]byte, error) {
+	c.reading.Lock()
+	defer c.reading.Unlock()
+	known, ok := c.files[name]
+	if !ok {
+		known.text, known.err = c.show(ctx, name)
+		if ctx.Err() == nil { // or it may only have failed because the caller left
+			c.files[name] = known
+		}
+	}
+	return known.text, known.err
+}
+
+func (c *clone) show(ctx context.Context, name string) ([]byte, error) {
+	found, err := git(ctx, c.folder, quick, "ls-tree", "--full-tree", "--name-only", defaultBranch, "--", name)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(found) == "" {
+		return nil, os.ErrNotExist
+	}
+	text, err := git(ctx, c.folder, quick, "show", defaultBranch+":"+name)
+	return []byte(text), err
 }
 
 // fetch gets what is new on origin. Callers that wait here together share one
@@ -244,6 +344,9 @@ func (c *clone) fetch(ctx context.Context) error {
 		c.fetched = time.Now()
 		// It goes on when this caller hangs up, because others wait for it.
 		c.failed = update(context.WithoutCancel(ctx), c.folder, quick)
+		c.reading.Lock()
+		clear(c.files)
+		c.reading.Unlock()
 	}
 	return c.failed
 }

@@ -14,8 +14,10 @@ import (
 
 	"github.com/jonaswahringer/delta-flume/src/internal/access"
 	"github.com/jonaswahringer/delta-flume/src/internal/api"
+	"github.com/jonaswahringer/delta-flume/src/internal/flume"
 	"github.com/jonaswahringer/delta-flume/src/internal/project"
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
+	"github.com/jonaswahringer/delta-flume/src/internal/vessel"
 )
 
 // Store keeps the units and the tokens. See store.DB.
@@ -24,10 +26,8 @@ type Store interface {
 	Tokens
 }
 
-// Projects says which projects there are, and whether the vessel instance that
-// owns a key exists. See project.Projects.
+// Projects says which projects there are. See project.Projects.
 type Projects interface {
-	Find(ctx context.Context, key unit.Key) error
 	Add(ctx context.Context, p project.Project) error
 	List(ctx context.Context) ([]project.Project, error)
 }
@@ -36,6 +36,7 @@ type Projects interface {
 type Server struct {
 	Store    Store
 	Projects Projects
+	Flume    *flume.Flume
 	Log      *slog.Logger
 	Now      func() time.Time
 }
@@ -44,6 +45,7 @@ type Server struct {
 func (s *Server) Handler() http.Handler {
 	var (
 		device  = []access.Kind{access.Device}
+		node    = []access.Kind{access.Node}
 		handsIn = []access.Kind{access.Device, access.Script}
 		anyone  = []access.Kind{access.Device, access.Script, access.Node}
 	)
@@ -51,6 +53,9 @@ func (s *Server) Handler() http.Handler {
 	for path, handler := range map[string]http.Handler{
 		"GET " + api.Me:                    s.only(anyone, s.me),
 		"POST " + api.Triggers:             s.only(handsIn, s.trigger),
+		"GET " + api.Units:                 s.only(device, s.units),
+		"POST " + api.Retry:                s.only(device, s.retry),
+		"POST " + api.Sync:                 s.only(node, s.sync),
 		"GET " + api.Projects:              s.only(device, s.projects),
 		"POST " + api.Projects:             s.only(device, s.addProject),
 		"GET " + api.Tokens:                s.only(device, s.tokens),
@@ -89,7 +94,7 @@ func (s *Server) takeIn(ctx context.Context, in unit.Submission, now time.Time) 
 	if err := in.Check(); err != nil {
 		return receipt, invalid(err)
 	}
-	if err := s.Projects.Find(ctx, in.Key); err != nil {
+	if err := s.Flume.Check(ctx, in.Key); err != nil {
 		return receipt, err
 	}
 	err = s.Store.Change(ctx, in.Key, func(old *unit.Unit) (*unit.Unit, string, error) {
@@ -110,6 +115,33 @@ func (s *Server) takeIn(ctx context.Context, in unit.Submission, now time.Time) 
 		return old, "new message, from " + in.TriggerName, nil
 	})
 	return receipt, err
+}
+
+// unfinished are the statuses of a unit that still has something ahead of it.
+var unfinished = []unit.Status{unit.Queued, unit.Running, unit.InputRequired, unit.InReview, unit.Failed}
+
+func (s *Server) units(_ http.ResponseWriter, r *http.Request, _ access.Token) (any, error) {
+	if r.URL.Query().Has("all") {
+		return s.Flume.Units(r.Context())
+	}
+	return s.Flume.Units(r.Context(), unfinished...)
+}
+
+func (s *Server) retry(w http.ResponseWriter, r *http.Request, caller access.Token) (any, error) {
+	var in api.Retried
+	if err := read(w, r, &in); err != nil {
+		return nil, err
+	}
+	return struct{}{}, s.Flume.Retry(r.Context(), in.Key, in.Note, caller.Name)
+}
+
+func (s *Server) sync(w http.ResponseWriter, r *http.Request, caller access.Token) (any, error) {
+	var in api.Report
+	if err := read(w, r, &in); err != nil {
+		return nil, err
+	}
+	// What the node reports has happened, whether or not it hears the answer.
+	return s.Flume.Sync(context.WithoutCancel(r.Context()), caller.Name, in)
 }
 
 func (s *Server) projects(_ http.ResponseWriter, r *http.Request, _ access.Token) (any, error) {
@@ -193,10 +225,14 @@ var codes = []struct {
 	{errKind, http.StatusForbidden},
 	{errInvalid, http.StatusBadRequest},
 	{project.ErrInvalid, http.StatusBadRequest},
+	{project.ErrInstance, http.StatusBadRequest},
+	{vessel.ErrNoType, http.StatusBadRequest},
 	{project.ErrUnknown, http.StatusNotFound},
+	{flume.ErrUnknown, http.StatusNotFound},
 	{access.ErrUnknown, http.StatusNotFound},
 	{project.ErrTaken, http.StatusConflict},
 	{access.ErrTaken, http.StatusConflict},
+	{unit.ErrStatus, http.StatusConflict},
 	{access.ErrLast, http.StatusConflict},
 }
 

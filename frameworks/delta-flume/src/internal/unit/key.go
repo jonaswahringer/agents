@@ -1,6 +1,7 @@
 package unit
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"regexp"
 	"strings"
@@ -67,4 +68,23 @@ func (k *Key) UnmarshalText(text []byte) error {
 	}
 	*k = parsed
 	return nil
+}
+
+// Branch is where an agent works on the unit, for example
+// vessel/maintenance/dependencies/lodash-1f0c9a3e-3. The middle part tells
+// units apart whose subjects look the same once they are safe for git. The
+// number is the run the work began in: once it is merged or turned down, new
+// work gets a new branch.
+func (k Key) Branch(run int) string {
+	sum := sha256.Sum256([]byte(k.String()))
+	return fmt.Sprintf("vessel/%s/%s/%s-%x-%d", refPart(k.Vessel), refPart(k.Instance), refPart(k.Subject), sum[:4], run)
+}
+
+var notForRefs = regexp.MustCompile(`[^a-z0-9]+`)
+
+// refPart is a readable part of a branch name that every git and every file
+// system takes.
+func refPart(s string) string {
+	s = notForRefs.ReplaceAllString(strings.ToLower(s), "-")
+	return strings.Trim(s[:min(len(s), 40)], "-")
 }

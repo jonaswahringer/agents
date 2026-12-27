@@ -27,7 +27,7 @@ func newWorld(t *testing.T) *world {
 	script := `
 set -e
 git init -q -b main origin && cd origin
-mkdir -p .delta-flume/vessels/maintenance && echo x > .delta-flume/vessels/maintenance/dependencies.md
+mkdir -p .delta-flume/vessels/maintenance && printf -- '---\nvessel: maintenance@1\nstatus: active\n---\nKeep packages new.\n' > .delta-flume/vessels/maintenance/dependencies.md
 git add . && git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -qm x`
 	cmd := exec.Command("sh", "-c", script)
 	cmd.Dir = dir
@@ -142,6 +142,10 @@ func TestFromFirstStartToATriggerFromAnotherMachine(t *testing.T) {
 	if got := w.must(laptop, "", "dfl "+lodash, "two"); got != "updated maintenance/tiro/dependencies/lodash\n" {
 		t.Errorf("a trigger from the laptop: %q", got)
 	}
+	if got := w.must(laptop, "", "flume queue"); !strings.Contains(got, "queued  low  maintenance/tiro/dependencies/lodash  0m  no node is there") {
+		t.Errorf("queue: %q", got)
+	}
+	w.fails(laptop, "cannot retry a unit that is queued", "", "flume retry --key maintenance/tiro/dependencies/lodash")
 	stop()
 	w.fails(laptop, "no server answers", "", "dfl "+lodash, "two")
 
