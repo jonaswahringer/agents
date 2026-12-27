@@ -17,6 +17,7 @@ import (
 	"github.com/jonaswahringer/delta-flume/src/internal/access"
 	"github.com/jonaswahringer/delta-flume/src/internal/api"
 	"github.com/jonaswahringer/delta-flume/src/internal/flume"
+	"github.com/jonaswahringer/delta-flume/src/internal/inbox"
 	"github.com/jonaswahringer/delta-flume/src/internal/project"
 	"github.com/jonaswahringer/delta-flume/src/internal/push"
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
@@ -41,11 +42,13 @@ type Server struct {
 	Projects Projects
 	Flume    *flume.Flume
 	Push     *push.Pusher
+	Inbox    *inbox.Inbox
 	Log      *slog.Logger
 	Now      func() time.Time
 }
 
-// Handler is the API as an HTTP handler. It says who may use each path.
+// Handler is the API as an HTTP handler, and the inbox. It says who may use each
+// path of the API; the inbox has a door of its own.
 func (s *Server) Handler() http.Handler {
 	var (
 		device  = []access.Kind{access.Device}
@@ -72,6 +75,9 @@ func (s *Server) Handler() http.Handler {
 		"POST " + api.PushDevices:               s.only(device, s.addPushDevice),
 		"DELETE " + api.PushDevices + "/{name}": s.only(device, s.removePushDevice),
 		"POST " + api.PushTest:                  s.only(device, s.testPush),
+		"POST " + api.Invites:                   s.only(device, s.invite),
+		inbox.Path:                              s.Inbox.Handler(),
+		"GET /{$}":                              http.RedirectHandler(inbox.Path, http.StatusSeeOther),
 	} {
 		mux.Handle(path, handler)
 	}
@@ -80,6 +86,24 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) me(_ http.ResponseWriter, _ *http.Request, caller access.Token) (any, error) {
 	return caller, nil
+}
+
+func (s *Server) invite(w http.ResponseWriter, r *http.Request, caller access.Token) (any, error) {
+	var in api.NewInvite
+	if err := read(w, r, &in); err != nil {
+		return nil, err
+	}
+	if in.Name == "" {
+		in.Name = caller.Name
+	}
+	if err := access.CheckName(in.Name); err != nil {
+		return nil, err
+	}
+	link := s.Inbox.Invite(in.Name)
+	if link == "" {
+		link = s.Inbox.InvitePath(in.Name)
+	}
+	return api.Invite{Link: link}, nil
 }
 
 func (s *Server) trigger(w http.ResponseWriter, r *http.Request, caller access.Token) (any, error) {
@@ -271,6 +295,7 @@ var codes = []struct {
 	{project.ErrTaken, http.StatusConflict},
 	{access.ErrTaken, http.StatusConflict},
 	{flume.ErrKind, http.StatusBadRequest},
+	{flume.ErrForeign, http.StatusBadRequest},
 	{access.ErrName, http.StatusBadRequest},
 	{push.ErrAddress, http.StatusBadRequest},
 	{push.ErrUnknown, http.StatusNotFound},

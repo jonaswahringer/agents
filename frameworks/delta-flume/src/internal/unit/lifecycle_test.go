@@ -24,15 +24,18 @@ var chart = []string{
 	"running > queued: done",
 	"input_required > queued: answer",
 	"input_required > queued: message",
+	"input_required > closed: drop",
 	"in_review > landed: accept",
 	"in_review > landed: turn down", // another output was accepted
 	"in_review > closed: turn down",
 	"in_review > queued: message",
 	"in_review > queued: return",
+	"in_review > queued: revise",
 	"landed > queued: message",
 	"closed > queued: message",
 	"failed > queued: message",
 	"failed > queued: retry",
+	"failed > closed: drop",
 }
 
 var at = time.Date(2026, 12, 23, 7, 0, 0, 0, time.UTC)
@@ -80,7 +83,9 @@ func TestLifecycleMatchesTheChart(t *testing.T) {
 		"done":                func(s *state) error { return s.unit.Done(at) },
 		"retry":               func(s *state) error { return s.unit.Retry("skip the slow test", at) },
 		"return":              func(s *state) error { return s.unit.Return("a check failed", at) },
-		"present":             func(s *state) error { return s.unit.Present("pr", "v1", "", at) },
+		"revise":              func(s *state) error { return s.unit.Revise("shorter, please", at) },
+		"drop":                func(s *state) error { return s.unit.Drop(at) },
+		"present":             func(s *state) error { return s.unit.Present("pr", "v1", "", false, at) },
 		"withdraw":            func(s *state) error { return s.unit.Withdraw("pr", at) },
 		// What follows the colon is not part of the arrow's name.
 		"accept: PR":           func(s *state) error { return s.unit.Accept("pr", at) },
@@ -156,10 +161,6 @@ func brokenRule(u Unit, sent, read int) string {
 		return "finished, and an output still waits for a decision"
 	case u.Status == Landed && !has(Accepted) && !has(NotNeeded):
 		return "landed without an output that counts"
-	case u.Status == Closed && has(Accepted):
-		return "closed with an accepted output"
-	case u.Status == Closed && has(NotNeeded) && !has(TurnedDown):
-		return "closed with an output nobody turned down"
 	case u.Status != Running && u.Status != Queued && u.Status != Failed && read != sent:
 		return "stopped before an agent got the newest message"
 	case u.Unread != (read != sent):

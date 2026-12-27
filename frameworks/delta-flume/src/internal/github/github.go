@@ -109,8 +109,64 @@ func (g GitHub) Status(ctx context.Context, url string) (s output.Status, err er
 		s.State = output.Pending
 		return s, nil
 	}
-	s.State = output.Good
+	s.State, s.Unchecked = output.Good, !slices.ContainsFunc(pr.StatusCheckRollup, run.succeeded)
 	return s, nil
+}
+
+// Accept merges a pull request the way its repository merges by default. It
+// refuses when someone has pushed since version.
+func (g GitHub) Accept(ctx context.Context, url, version string) error {
+	repo := pull.FindStringSubmatch(url)
+	if repo == nil {
+		return fmt.Errorf("%s is not a pull request on GitHub", url)
+	}
+	if version == "" {
+		return errors.New("nobody knows which version this would merge; look again in a moment")
+	}
+	method, err := g.run(ctx, "", "repo", "view", repo[1], "--json", "viewerDefaultMergeMethod", "--jq", ".viewerDefaultMergeMethod")
+	if err != nil {
+		return err
+	}
+	how, ok := map[string]string{"MERGE": "--merge", "SQUASH": "--squash", "REBASE": "--rebase"}[method]
+	if !ok {
+		return fmt.Errorf("gh names a way to merge that this program does not know: %q", method)
+	}
+	// From here on it has to end well, even when nobody waits for the answer.
+	ctx = context.WithoutCancel(ctx)
+	_, failed := g.run(ctx, "", "pr", "merge", url, how, "--match-head-commit", version)
+	// Where something is still missing, such as a review, gh tells GitHub to
+	// merge later. That would take any newer version as well. It can have done
+	// so even when its answer got lost.
+	later, asked := g.run(ctx, "", "pr", "view", url, "--json", "autoMergeRequest", "--jq", ".autoMergeRequest != null")
+	if asked == nil && later != "true" {
+		return failed
+	}
+	_, still := g.run(ctx, "", "pr", "merge", url, "--disable-auto")
+	if err := errors.Join(failed, asked, still); err != nil {
+		return err
+	}
+	return errors.New("GitHub does not merge this yet, because its repository asks for more, such as a review; accept it again after that")
+}
+
+// Belongs says whether a pull request is in the repository that a project is
+// cloned from. That one can have another name by now.
+func (g GitHub) Belongs(ctx context.Context, origin, url string) (bool, error) {
+	parts := pull.FindStringSubmatch(url)
+	repo, err := name(origin)
+	if parts == nil || err != nil {
+		return false, nil
+	}
+	if strings.EqualFold(parts[1], repo) {
+		return true, nil
+	}
+	now, err := g.run(ctx, "", "repo", "view", repo, "--json", "nameWithOwner", "--jq", ".nameWithOwner")
+	return strings.EqualFold(parts[1], now), err
+}
+
+// TurnDown closes a pull request.
+func (g GitHub) TurnDown(ctx context.Context, url string) error {
+	_, err := g.run(ctx, "", "pr", "close", url)
+	return err
 }
 
 const conflict = "It conflicts with the default branch."
@@ -126,6 +182,9 @@ type view struct {
 // run is a check run, which has a status and a conclusion, or the older commit
 // status, which has a state.
 type run struct{ Status, Conclusion, State string }
+
+// succeeded is false for a check that was skipped: it has not looked.
+func (r run) succeeded() bool { return r.Conclusion == "SUCCESS" || r.State == "SUCCESS" }
 
 func (g GitHub) view(ctx context.Context, url string) (v view, err error) {
 	text, err := g.run(ctx, "", "pr", "view", url, "--json", "state,headRefOid,mergeable,statusCheckRollup")

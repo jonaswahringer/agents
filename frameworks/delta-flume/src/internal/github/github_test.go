@@ -93,6 +93,8 @@ func TestStatus(t *testing.T) {
 		"green":                {"OPEN", "MERGEABLE", good + "," + skip, "", output.Good, ""},
 		"one never ended":      {"OPEN", "MERGEABLE", `{"status":"COMPLETED","conclusion":"STALE"}`, "", output.Pending, ""},
 		"no checks":            {"OPEN", "MERGEABLE", "", "", output.Good, ""},
+		"only a skipped one":   {"OPEN", "MERGEABLE", skip, "", output.Good, ""},
+		"an old one is green":  {"OPEN", "MERGEABLE", `{"context":"old","state":"SUCCESS"}`, "", output.Good, ""},
 		"one runs":             {"OPEN", "MERGEABLE", good + "," + runs, "", output.Pending, ""},
 		"an old one runs":      {"OPEN", "MERGEABLE", queued, "", output.Pending, ""},
 		"not known yet":        {"OPEN", "UNKNOWN", good, "", output.Pending, ""},
@@ -114,12 +116,44 @@ func TestStatus(t *testing.T) {
 		}
 		g, calls := fake(t, answers)
 		s, err := g.Status(t.Context(), pr1)
-		if want := (output.Status{State: tc.want, Version: "abc", Problem: tc.problem}); err != nil || s != want {
+		unchecked := name == "no checks" || name == "only a skipped one"
+		if want := (output.Status{State: tc.want, Version: "abc", Problem: tc.problem, Unchecked: unchecked}); err != nil || s != want {
 			t.Errorf("%s: got %+v, %v; want %+v", name, s, err, want)
 		}
 		if strings.Contains(calls(), "run view") {
 			t.Errorf("%s: it reads logs, although nobody asked why", name)
 		}
+	}
+}
+
+func TestDeciding(t *testing.T) {
+	for method, how := range map[string]string{"SQUASH": "--squash", "MERGE": "--merge", "REBASE": "--rebase"} {
+		g, calls := fake(t, map[string]string{"repo-view": method, "pr-merge": "", "pr-view": "false"})
+		if err := g.Accept(t.Context(), pr1, "abc"); err != nil || !strings.Contains(calls(), "pr merge "+pr1+" "+how+" --match-head-commit abc") {
+			t.Errorf("%s: %v, gh was called with:\n%s", method, err, calls())
+		}
+	}
+	g, calls := fake(t, map[string]string{"repo-view": "MERGE", "pr-merge": "", "pr-view": "true"})
+	if err := g.Accept(t.Context(), pr1, "abc"); err == nil || !strings.Contains(calls(), "pr merge "+pr1+" --disable-auto") {
+		t.Errorf("GitHub would merge whatever comes: %v, gh was called with:\n%s", err, calls())
+	}
+	g, calls = fake(t, map[string]string{"repo-view": "MERGE", "pr-merge": ""})
+	if err := g.Accept(t.Context(), pr1, "abc"); err == nil || !strings.Contains(calls(), "pr merge "+pr1+" --disable-auto") {
+		t.Errorf("nobody knows whether GitHub would merge whatever comes: %v, gh was called with:\n%s", err, calls())
+	}
+	g, calls = fake(t, map[string]string{"repo-view": "MERGE", "pr-view": "true"})
+	if err := g.Accept(t.Context(), pr1, "abc"); err == nil || !strings.Contains(calls(), "pr merge "+pr1+" --disable-auto") {
+		t.Errorf("the answer to the merge got lost: %v, gh was called with:\n%s", err, calls())
+	}
+	g, calls = fake(t, map[string]string{"repo-view": "MERGE", "pr-close": ""})
+	if err := g.Accept(t.Context(), pr1, ""); err == nil || calls() != "" {
+		t.Errorf("without a version: %v, gh was called with:\n%s", err, calls())
+	}
+	if err := g.Accept(t.Context(), pr1, "abc"); err == nil || !strings.Contains(err.Error(), "no answer to pr merge") {
+		t.Errorf("GitHub refuses: %v", err)
+	}
+	if err := g.TurnDown(t.Context(), pr1); err != nil || !strings.Contains(calls(), "pr close "+pr1) {
+		t.Errorf("turning down: %v, gh was called with:\n%s", err, calls())
 	}
 }
 
@@ -167,5 +201,23 @@ func TestExplain(t *testing.T) {
 	text, calls := explain("MERGEABLE", many...)
 	if n := strings.Count(calls, "run view"); n != maxLogs || len(text) > maxLogs*maxLog+maxChecks*200 {
 		t.Errorf("50 red checks: %d logs, %d bytes", n, len(text))
+	}
+}
+
+func TestBelongs(t *testing.T) {
+	g, calls := fake(t, map[string]string{"repo-view": "me/new-name"})
+	for _, tc := range []struct {
+		origin, url string
+		want        bool
+	}{
+		{"git@github.com:me/tiro.git", "https://github.com/Me/tiro/pull/1", true},
+		{"git@github.com:me/old-name.git", "https://github.com/me/new-name/pull/1", true},
+		{"git@github.com:me/tiro.git", "https://github.com/someone/else/pull/1", false},
+		{"git@github.com:me/tiro.git", "https://github.com/me/tiro/issues/1", false},
+		{"/srv/tiro.git", "https://github.com/me/tiro/pull/1", false},
+	} {
+		if got, err := g.Belongs(t.Context(), tc.origin, tc.url); err != nil || got != tc.want {
+			t.Errorf("%s in %s: got %v, %v\n%s", tc.url, tc.origin, got, err, calls())
+		}
 	}
 }

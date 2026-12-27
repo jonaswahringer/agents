@@ -20,6 +20,8 @@ type service struct {
 	explained int
 	// meanwhile happens while the service is asked.
 	meanwhile func()
+	// queues makes it accept later, and not at once.
+	queues bool
 }
 
 func (s *service) Status(context.Context, string) (output.Status, error) {
@@ -33,6 +35,24 @@ func (s *service) Status(context.Context, string) (output.Status, error) {
 func (s *service) Explain(context.Context, string) (string, error) {
 	s.explained++
 	return "all about: " + s.is.Problem, s.err
+}
+
+func (s *service) Accept(_ context.Context, _, version string) error {
+	if s.err == nil && version == s.is.Version && !s.queues {
+		s.is.State = output.Accepted
+	}
+	return s.err
+}
+
+func (s *service) TurnDown(context.Context, string) error {
+	if s.err == nil {
+		s.is.State = output.TurnedDown
+	}
+	return s.err
+}
+
+func (s *service) Belongs(_ context.Context, origin, url string) (bool, error) {
+	return origin == "origin" && !strings.HasPrefix(url, "https://foreign"), nil
 }
 
 const url = "https://pr/1"
@@ -97,10 +117,17 @@ func TestAGreenPullRequest(t *testing.T) {
 
 func TestNoChecks(t *testing.T) {
 	w, s, is := reviewed(t)
-	s.is = output.Status{State: output.Good, Version: "v1"}
+	s.is = output.Status{State: output.Good, Version: "v1", Unchecked: true}
 	is(unit.InReview, false) // they may only not be there yet
 	w.now = w.now.Add(settle)
-	is(unit.InReview, true)
+	if u := is(unit.InReview, true); !u.Outputs[0].Unchecked {
+		t.Error("a human does not hear that nothing has tested it")
+	}
+	w.now = w.now.Add(later)
+	s.is.Unchecked = false
+	if u := is(unit.InReview, true); u.Outputs[0].Unchecked {
+		t.Error("a check has passed since, and it still says that none ran")
+	}
 }
 
 func TestANewVersion(t *testing.T) {
