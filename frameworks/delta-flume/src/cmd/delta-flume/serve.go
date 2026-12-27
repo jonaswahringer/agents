@@ -13,7 +13,9 @@ import (
 
 	"github.com/jonaswahringer/delta-flume/src/internal/access"
 	"github.com/jonaswahringer/delta-flume/src/internal/flume"
+	"github.com/jonaswahringer/delta-flume/src/internal/github"
 	"github.com/jonaswahringer/delta-flume/src/internal/lock"
+	"github.com/jonaswahringer/delta-flume/src/internal/output"
 	"github.com/jonaswahringer/delta-flume/src/internal/project"
 	"github.com/jonaswahringer/delta-flume/src/internal/server"
 	"github.com/jonaswahringer/delta-flume/src/internal/store"
@@ -70,9 +72,18 @@ func serve(ctx context.Context, c call) (err error) {
 	}
 	log.Info("serving", "address", at)
 	projects := project.New(home.clones(), db)
-	api := &server.Server{Store: db, Projects: projects, Log: log, Now: time.Now, Flume: flume.New(flume.Config{
+	services := map[string]flume.Service{}
+	if gh, err := github.Find(); err == nil {
+		services[output.PullRequest] = gh
+	} else {
+		log.Warn("nobody waits for the checks of a pull request, or notices that it was merged", "reason", err)
+	}
+	flow := flume.New(flume.Config{
 		Store: db, Projects: projects, Types: vessels.Files, Log: log, Now: time.Now, RaiseEvery: *raise,
-	})}
+		Services: services,
+	})
+	go flow.KeepChecking(ctx, time.Minute)
+	api := &server.Server{Store: db, Projects: projects, Flume: flow, Log: log, Now: time.Now}
 	go projects.KeepFresh(ctx, 2*time.Minute, func(err error) {
 		if ctx.Err() == nil {
 			log.Warn("cannot fetch", "error", err)

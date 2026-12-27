@@ -85,6 +85,11 @@ func (c *Client) Ask(ctx context.Context, asked api.Asked) error {
 	return c.call(ctx, quick, http.MethodPost, api.Ask, asked, nil)
 }
 
+// HandIn records an output of a run on this node.
+func (c *Client) HandIn(ctx context.Context, o api.HandedIn) error {
+	return c.call(ctx, quick, http.MethodPost, api.Output, o, nil)
+}
+
 // AddProject lets the server work in a project.
 func (c *Client) AddProject(ctx context.Context, p project.Project) error {
 	return c.call(ctx, slow, http.MethodPost, api.Projects, p, nil)
@@ -117,7 +122,7 @@ func (c *Client) Me(ctx context.Context) (token access.Token, err error) {
 	return token, c.call(ctx, quick, http.MethodGet, api.Me, nil, &token)
 }
 
-// Refused is the error when the server answered, and the answer was no.
+// Refused is the error when the server answered no, and would again.
 type Refused struct{ why string }
 
 func (r *Refused) Error() string { return r.why }
@@ -155,6 +160,11 @@ func (c *Client) call(ctx context.Context, limit time.Duration, method, path str
 		var refused api.Error
 		if err := json.NewDecoder(answer.Body).Decode(&refused); err != nil || refused.Error == "" {
 			return fmt.Errorf("%s answered %s", c.server, answer.Status)
+		}
+		// The server's own trouble can pass, and so can a token that it does
+		// not know. Neither is an answer.
+		if answer.StatusCode >= 500 || answer.StatusCode == http.StatusUnauthorized {
+			return errors.New(refused.Error)
 		}
 		return &Refused{refused.Error}
 	}

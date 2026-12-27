@@ -93,6 +93,10 @@ type Instance struct {
 	Allowance time.Duration
 	// Needs is what a machine must have to run its units, such as macos.
 	Needs []string
+	// MayChangeCI: its agents may change what runs in the project's CI. That
+	// runs with the project's secrets as soon as it is pushed, before a human
+	// has seen it.
+	MayChangeCI bool
 	// Text is the file without its front matter. The agent gets it.
 	Text string
 }
@@ -107,6 +111,7 @@ func ParseInstance(file []byte) (i Instance, err error) {
 		Status    string `yaml:"status"`
 		Allowance int    `yaml:"allowance_minutes"`
 		Needs     words  `yaml:"needs"`
+		CI        bool   `yaml:"may_change_ci"`
 	}{Allowance: int(DefaultAllowance / time.Minute)}
 	i.Text, err = split(file, &head)
 	if err != nil {
@@ -126,7 +131,7 @@ func ParseInstance(file []byte) (i Instance, err error) {
 			return i, fmt.Errorf("needs has %q, want words such as macos, or a list of them: [macos, docker]", need)
 		}
 	}
-	i.Vessel, i.Paused, i.Needs = *head.Vessel, head.Status == "paused", head.Needs
+	i.Vessel, i.Paused, i.Needs, i.MayChangeCI = *head.Vessel, head.Status == "paused", head.Needs, head.CI
 	i.Allowance = time.Duration(head.Allowance) * time.Minute
 	return i, nil
 }

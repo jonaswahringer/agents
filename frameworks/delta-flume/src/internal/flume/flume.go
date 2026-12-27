@@ -41,6 +41,9 @@ type Config struct {
 	Types fs.FS
 	Log   *slog.Logger
 	Now   func() time.Time
+	// Services know how the outputs of a kind are doing. A human can decide on
+	// the others at once.
+	Services map[string]Service
 	// RaiseEvery is how long a unit waits for each step up in the queue.
 	RaiseEvery time.Duration
 }
@@ -53,6 +56,8 @@ type Flume struct {
 	// mu makes the nodes take their turns, so that two never get one unit.
 	mu    sync.Mutex
 	nodes map[string]node
+
+	checks checks
 }
 
 // node is what a node said about itself last.
@@ -64,7 +69,7 @@ type node struct {
 
 // New returns a Flume that has not heard from any node yet.
 func New(c Config) *Flume {
-	return &Flume{Config: c, began: c.Now(), nodes: map[string]node{}}
+	return &Flume{Config: c, began: c.Now(), nodes: map[string]node{}, checks: checks{}}
 }
 
 // quiet is after how long without a report a node counts as gone.
@@ -144,6 +149,24 @@ func (f *Flume) ended(ctx context.Context, node string, e api.Ended) error {
 func (f *Flume) Done(ctx context.Context, node string, run api.Run) error {
 	return f.inRun(ctx, node, run, func(u *unit.Unit) (string, error) { return "the agent is done", u.Done(f.Now()) })
 }
+
+// HandIn records an output of a run.
+func (f *Flume) HandIn(ctx context.Context, node string, o api.HandedIn) error {
+	return f.inRun(ctx, node, o.Run, func(u *unit.Unit) (string, error) {
+		rules, err := vessel.ReadType(f.Types, vessel.Ref{Type: u.Key.Vessel, Version: u.VesselVersion})
+		if err != nil {
+			return "", err
+		}
+		decision, ok := rules.Outputs[o.Kind]
+		if !ok {
+			return "", fmt.Errorf("%w: %s has no output %q", ErrKind, rules.Ref, o.Kind)
+		}
+		return "handed in " + o.URL, u.HandIn(o.Kind, o.URL, decision == vessel.NeedsDecision, f.Now())
+	})
+}
+
+// ErrKind: the vessel type has no output of this kind.
+var ErrKind = errors.New("not an output of this vessel")
 
 // Ask takes in a question that ends a run.
 func (f *Flume) Ask(ctx context.Context, node string, asked api.Asked) error {
@@ -240,6 +263,18 @@ func (f *Flume) Units(ctx context.Context, statuses ...unit.Status) ([]api.Unit,
 // waits says what keeps a unit from going on, or "" when nothing unusual does.
 func (f *Flume) waits(ctx context.Context, u unit.Unit) string {
 	switch u.Status {
+	case unit.InReview:
+		for _, o := range u.Outputs {
+			switch {
+			case o.Decision == unit.Waiting && !o.Ready:
+				return "waits for the checks of " + o.URL
+			case o.Decision == unit.Waiting:
+				if o.Problem != "" {
+					return "waits for your decision on " + o.URL + ", which is not in order: " + strings.Join(strings.Fields(o.Problem), " ")
+				}
+				return "waits for your decision on " + o.URL
+			}
+		}
 	case unit.Running:
 		switch {
 		case f.gone(u.RoutedTo):

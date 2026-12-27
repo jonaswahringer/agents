@@ -4,17 +4,92 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
 
+	"github.com/jonaswahringer/delta-flume/src/internal/api"
 	"github.com/jonaswahringer/delta-flume/src/internal/client"
+	"github.com/jonaswahringer/delta-flume/src/internal/repo"
 )
 
 // The commands here are the ones an agent uses. They talk to the node that
 // started it.
 
+const prUsage = `flume pr pushes your branch and opens its pull request, or updates the open one.
+
+  --title      what changes, in one line
+  --body-file  a file with the description in Markdown; - reads it from the input
+`
+
+func pr(ctx context.Context, c call) error {
+	flags := c.flags(prUsage)
+	title, file := flags.String("title", "", ""), flags.String("body-file", "", "")
+	if done, err := c.parse(flags, "title", "body-file"); done {
+		return err
+	}
+	body, err := c.read(*file)
+	if err != nil {
+		return err
+	}
+	node, err := client.NewAgent()
+	if err != nil {
+		return err
+	}
+	pack, err := repo.Pack(ctx, ".")
+	if err != nil {
+		return err
+	}
+	url, err := node.PR(ctx, api.Change{Title: *title, Body: body, Pack: pack})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(c.stdout, url)
+	return nil
+}
+
+const reportUsage = `flume report hands in a report. The same file name again is a new version of it.
+
+  --file  one HTML file that needs no other file
+`
+
+func report(ctx context.Context, c call) error {
+	flags := c.flags(reportUsage)
+	file := flags.String("file", "", "")
+	if done, err := c.parse(flags, "file"); done {
+		return err
+	}
+	text, err := c.read(*file)
+	if err != nil {
+		return err
+	}
+	node, err := client.NewAgent()
+	if err != nil {
+		return err
+	}
+	url, err := node.Report(ctx, api.Document{Name: filepath.Base(*file), Text: text})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(c.stdout, url)
+	return nil
+}
+
+// read returns what is in a file, or in the input when its name is -.
+func (c call) read(file string) (string, error) {
+	if file == "-" {
+		text, err := io.ReadAll(c.stdin)
+		return string(text), err
+	}
+	text, err := os.ReadFile(file)
+	return string(text), err
+}
+
 const doneUsage = `flume done says that you are finished with your unit, and ends your work.
 
-Commit first. What is not committed is not handed in.
+Hand in what you have first, with flume pr or flume report. If there was nothing
+to do, there is nothing to hand in.
 `
 
 func done(ctx context.Context, c call) error {

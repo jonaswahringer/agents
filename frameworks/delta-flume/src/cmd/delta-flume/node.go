@@ -10,8 +10,10 @@ import (
 
 	"github.com/jonaswahringer/delta-flume/src/internal/claude"
 	"github.com/jonaswahringer/delta-flume/src/internal/client"
+	"github.com/jonaswahringer/delta-flume/src/internal/github"
 	"github.com/jonaswahringer/delta-flume/src/internal/lock"
 	"github.com/jonaswahringer/delta-flume/src/internal/node"
+	"github.com/jonaswahringer/delta-flume/src/internal/reports"
 )
 
 const nodeUsage = `delta-flume node runs agents on this machine until you stop it. Its agents stop
@@ -20,8 +22,12 @@ with it, and go on where they were after the next start.
   --capacity  how many agents run at the same time (default 2)
   --has       what this machine has besides its system, such as docker; vessel
               instances ask for it under needs. Separate several with commas.
+  --report-command
+              the command that publishes a report. It gets the path of an HTML
+              file as its last argument, and prints the report's address.
   --model     the model the agents use (default: the one Claude Code uses)
 
+Pull requests are opened with GitHub's gh, which must be logged in here.
 Connect it first, with a token of the kind node: delta-flume connect
 `
 
@@ -29,6 +35,7 @@ func runNode(ctx context.Context, c call) error {
 	flags := c.flags(nodeUsage)
 	capacity := flags.Int("capacity", 2, "")
 	has := flags.String("has", "", "")
+	store := flags.String("report-command", "", "")
 	model := flags.String("model", "", "")
 	if done, err := c.parse(flags); done {
 		return err
@@ -64,10 +71,19 @@ func runNode(ctx context.Context, c call) error {
 		return err
 	}
 	defer held.Close()
-	return node.Run(ctx, node.Config{
+	config := node.Config{
 		Server: server, Runner: runner, Folder: home.nodeFolder(), Private: []string{string(home)}, Capacity: *capacity, Has: machineHas(*has),
 		Log: slog.New(slog.NewTextHandler(c.stderr, nil)), Every: 5 * time.Second,
-	})
+	}
+	if gh, err := github.Find(); err == nil {
+		config.PullRequests = gh
+	} else {
+		config.Log.Warn("agents here cannot open pull requests", "reason", err)
+	}
+	if command := strings.Fields(*store); len(command) > 0 {
+		config.Reports = reports.Command(command)
+	}
+	return node.Run(ctx, config)
 }
 
 // machineHas is what vessel instances can need of this machine.

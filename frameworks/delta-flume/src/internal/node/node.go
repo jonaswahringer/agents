@@ -15,6 +15,7 @@ import (
 
 	"github.com/jonaswahringer/delta-flume/src/internal/api"
 	"github.com/jonaswahringer/delta-flume/src/internal/client"
+	"github.com/jonaswahringer/delta-flume/src/internal/output"
 )
 
 // Server is what the node needs of the server. See client.Client.
@@ -22,12 +23,26 @@ type Server interface {
 	Sync(ctx context.Context, report api.Report) (api.Plan, error)
 	Done(ctx context.Context, run api.Run) error
 	Ask(ctx context.Context, asked api.Asked) error
+	HandIn(ctx context.Context, o api.HandedIn) error
+}
+
+// PullRequests is where changes are proposed. See github.GitHub.
+type PullRequests interface {
+	Propose(ctx context.Context, p output.Proposal) (url string, err error)
+}
+
+// Reports is where reports are kept. See reports.Command.
+type Reports interface {
+	Publish(ctx context.Context, path string) (url string, err error)
 }
 
 // Config is how a node works.
 type Config struct {
 	Server Server
 	Runner Runner
+	// PullRequests and Reports are nil when this machine has none.
+	PullRequests PullRequests
+	Reports      Reports
 	// Folder is the node's own.
 	Folder string
 	// Private are folders that no agent may read, besides those that hold
@@ -72,33 +87,45 @@ type agent struct {
 	reason string
 
 	mu sync.Mutex
-	// last tells the server how the agent says that its run ended. It is nil
-	// until the agent has said so.
-	last func(context.Context) error
-	// told is set once the server has answered that.
-	told bool
+	// unsent is what the agent has said and the server has not heard yet, in
+	// order.
+	unsent []statement
+	// said is set once the agent has said how its run ended.
+	said bool
 }
 
-// says takes in how the agent ends its run. When the server is away, the agent
-// need not wait for it: tell brings it there later.
-func (a *agent) says(ctx context.Context, last func(context.Context) error) error {
+// statement tells the server something that an agent has said.
+type statement func(context.Context) error
+
+var errSaid = errors.New("you have already said how this run ended")
+
+// says takes in something that the agent says, and nothing more after the
+// last. When the server is away, the agent need not wait for it: tell brings it
+// there later.
+func (a *agent) says(ctx context.Context, s statement, last bool) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.last != nil {
-		return errors.New("you have already said how this run ended")
+	if a.said {
+		return errSaid
 	}
-	err := last(ctx)
+	err := a.send(ctx)
+	if err == nil {
+		err = s(ctx)
+	}
 	if isRefusal(err) {
 		return err // so the agent can put it right
 	}
-	a.last, a.told = last, err == nil
+	if err != nil {
+		a.unsent = append(a.unsent, s)
+	}
+	a.said = last
 	return nil
 }
 
 func (a *agent) hasSaid() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.last != nil
+	return a.said
 }
 
 // tell brings the server what the agent has said, unless it knows. It fails
@@ -106,13 +133,18 @@ func (a *agent) hasSaid() bool {
 func (a *agent) tell(ctx context.Context) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.last == nil || a.told {
-		return nil
+	return a.send(ctx)
+}
+
+func (a *agent) send(ctx context.Context) error {
+	for len(a.unsent) > 0 {
+		// A refusal is the end of it too: the agent is no longer there to
+		// put it right, and the server has a reason.
+		if err := a.unsent[0](ctx); err != nil && !isRefusal(err) {
+			return err
+		}
+		a.unsent = a.unsent[1:]
 	}
-	if err := a.last(ctx); err != nil && !isRefusal(err) {
-		return err
-	}
-	a.told = true
 	return nil
 }
 

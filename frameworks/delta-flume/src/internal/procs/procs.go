@@ -23,6 +23,9 @@ var ErrLeft = errors.New("a process in the folder does not end")
 // Clear ends every process of this user that is in the folder, or reads or
 // prints to a file there. It finds those that have left their group, too. A
 // process in a terminal stays, because a person is using it.
+//
+// It is for what is left by accident. A process that wants to stay can leave the
+// folder and close its files; it is still in its sandbox then.
 func Clear(folder string) error {
 	folder, err := filepath.EvalSymlinks(folder)
 	if err != nil {
