@@ -245,7 +245,7 @@ func TestKeepFresh(t *testing.T) {
 	run(t, origin, "init", "-q", "-b", "main")
 	merge(t, origin, "maintenance/dependencies")
 	projects, _ := with(t, map[string]string{"tiro": origin, "gone": origin})
-	projects.clone(Project{"gone", origin}).folder = "/dev/null/x"
+	projects.clone(Project{"gone", origin}).Folder = "/dev/null/x"
 	failed := make(chan error, 1000)
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
@@ -275,21 +275,5 @@ func TestKeepFresh(t *testing.T) {
 	change(strings.Replace(example, "maintenance@1", "testing@1", 1), invalid)
 	if err := <-failed; !strings.Contains(err.Error(), "gone") {
 		t.Errorf("the project that cannot be fetched: %v", err)
-	}
-}
-
-func TestTimeLimit(t *testing.T) {
-	origin := t.TempDir()
-	run(t, origin, "init", "-q", "-b", "main")
-	merge(t, origin, "maintenance/dependencies")
-	_, folder := with(t, map[string]string{"tiro": origin})
-	clone := filepath.Join(folder, "tiro.git")
-	run(t, clone, "config", "remote.origin.uploadpack", "exec sleep 5;")
-	start := time.Now()
-	if err := update(t.Context(), clone, 300*time.Millisecond); err == nil || !strings.Contains(err.Error(), "too long") {
-		t.Errorf("got %v", err)
-	}
-	if took := time.Since(start); took > 3*time.Second {
-		t.Errorf("a limit of 0.3 s took %s", took)
 	}
 }

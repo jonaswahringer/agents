@@ -176,11 +176,11 @@ func TestServeKeepsAConnectionToAnotherServer(t *testing.T) {
 	w := newWorld(t)
 	t.Setenv("DELTA_FLUME_HOME", w.home)
 	other := connection{"http://100.64.0.9:7420", "dfl_device_x"}
-	if err := home(w.home).writeConnection(other); err != nil {
+	if err := writeConnection(home(w.home).connectionFile(), other); err != nil {
 		t.Fatal(err)
 	}
 	w.fails(w.home, "is connected to http://100.64.0.9:7420", "", "dfl serve --listen "+w.address)
-	if got, err := home(w.home).readConnection(); err != nil || got != other {
+	if got, err := readConnection(home(w.home).connectionFile()); err != nil || got != other {
 		t.Errorf("the connection is now %v, %v", got, err)
 	}
 }
@@ -190,7 +190,7 @@ func TestLostTokens(t *testing.T) {
 	w := newWorld(t)
 	file := home(w.home).connectionFile()
 	w.start()()
-	first, err := home(w.home).readConnection()
+	first, err := readConnection(home(w.home).connectionFile())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestLostTokens(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(w.home, "server")); err != nil {
 		t.Fatal(err)
 	}
-	if err := home(w.home).writeConnection(first); err != nil {
+	if err := writeConnection(home(w.home).connectionFile(), first); err != nil {
 		t.Fatal(err)
 	}
 	defer w.start()()

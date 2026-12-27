@@ -1,0 +1,461 @@
+package node
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/jonaswahringer/delta-flume/src/internal/api"
+	"github.com/jonaswahringer/delta-flume/src/internal/client"
+	"github.com/jonaswahringer/delta-flume/src/internal/unit"
+)
+
+// TestMain makes this program the flume command when an agent calls it.
+func TestMain(m *testing.M) {
+	if filepath.Base(os.Args[0]) != "flume" {
+		grace = 200 * time.Millisecond
+		os.Setenv("A_SECRET", "x") // which no agent may see
+		var err error
+		if temps, err = os.MkdirTemp(temps, "dfl-test-"); err != nil {
+			panic(err)
+		}
+		code := m.Run()
+		remove(temps)
+		os.Exit(code)
+	}
+	a, err := client.NewAgent()
+	if err == nil && os.Args[1] == "done" {
+		err = a.Done(context.Background())
+	} else if err == nil {
+		err = a.Ask(context.Background(), os.Args[2])
+	}
+	if err != nil {
+		fmt.Println(err)
+		os.Exit(1)
+	}
+}
+
+// server gives the node one piece of work until it hears that it ended.
+type server struct {
+	mu    sync.Mutex
+	work  []api.Work
+	heard []string
+	away  int // how many more calls fail
+}
+
+func (s *server) Sync(_ context.Context, r api.Report) (api.Plan, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.away > 0 {
+		s.away--
+		return api.Plan{}, errors.New("no server answers")
+	}
+	for _, e := range r.Ended {
+		s.end(e.Run, "ended: "+e.Reason)
+	}
+	return api.Plan{Work: slices.Clone(s.work)}, nil
+}
+
+func (s *server) Done(_ context.Context, run api.Run) error { return s.said(run, "done") }
+
+func (s *server) Ask(_ context.Context, a api.Asked) error {
+	return s.said(a.Run, "asked: "+a.Question)
+}
+
+func (s *server) said(run api.Run, what string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.away > 0 {
+		s.away--
+		return errors.New("no server answers")
+	}
+	if !s.end(run, what) {
+		return new(client.Refused)
+	}
+	return nil
+}
+
+func (s *server) end(run api.Run, what string) bool {
+	i := slices.IndexFunc(s.work, func(w api.Work) bool { return w.Run == run })
+	if i >= 0 {
+		s.work = slices.Delete(s.work, i, i+1)
+		s.heard = append(s.heard, what)
+	}
+	return i >= 0
+}
+
+func (s *server) list(w ...api.Work) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.work = w
+}
+
+// shell is a runner whose agents are shell scripts. The task is the script,
+// and an agent that goes on gets the update as a script.
+type shell struct{}
+
+func (shell) Command(job Job) (*exec.Cmd, error) {
+	script := job.Task
+	session := filepath.Join(job.Folder, "session")
+	if _, err := os.Stat(session); err == nil {
+		script = job.Update
+	}
+	cmd := exec.Command("sh", "-c", script)
+	cmd.Dir, cmd.Env = job.Repo, job.Env
+	return cmd, os.WriteFile(session, nil, 0o600)
+}
+
+func (shell) Problem(output []byte) string {
+	_, problem, _ := strings.Cut(string(output), "problem: ")
+	return strings.TrimSpace(problem)
+}
+
+type world struct {
+	*testing.T
+	*server
+	folder, origin string
+	stop           func()
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	w := &world{T: t, server: new(server), folder: t.TempDir(), origin: t.TempDir()}
+	w.sh("git init -q -b main && echo one > a && git add a && git commit -qm x")
+	w.start()
+	t.Cleanup(func() { w.stop() })
+	return w
+}
+
+// sh runs a script in the project's origin.
+func (w *world) sh(script string) string {
+	w.Helper()
+	cmd := exec.Command("sh", "-ec", script)
+	cmd.Dir = w.origin
+	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com", "GIT_CONFIG_GLOBAL=/dev/null")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		w.Fatalf("%s: %v\n%s", script, err, out)
+	}
+	return string(out)
+}
+
+func (w *world) start() {
+	ctx, cancel := context.WithCancel(context.Background())
+	ended := make(chan error, 1)
+	go func() {
+		ended <- Run(ctx, Config{Server: w.server, Runner: shell{}, Folder: w.folder, Capacity: 2, Every: 20 * time.Millisecond, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	}()
+	w.stop = sync.OnceFunc(func() {
+		cancel()
+		if err := <-ended; err != nil {
+			w.Errorf("the node ended: %v", err)
+		}
+	})
+}
+
+func (w *world) one(subject string, run int, task, update string) api.Work {
+	k := unit.Key{Vessel: "maintenance", Project: "tiro", Instance: "dependencies", Subject: subject}
+	return api.Work{Run: api.Run{Key: k, Run: run}, Repo: w.origin, Branch: k.Branch(1), Allowance: 60, Task: task, Update: update}
+}
+
+// hears waits until the server has heard all of this, in any order.
+func (w *world) hears(want ...string) {
+	w.Helper()
+	slices.Sort(want)
+	var got []string
+	if !w.until(func() bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		got = slices.Sorted(slices.Values(w.heard))
+		return len(got) >= len(want)
+	}) || !slices.Equal(got, want) {
+		w.Fatalf("the server heard %q, want %q", got, want)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.heard = nil
+}
+
+func (w *world) until(is func() bool) bool {
+	for range 1500 {
+		if is() {
+			return true
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return false
+}
+
+// file waits until an agent has written a file, and returns what is in it.
+func (w *world) file(path string) string {
+	w.Helper()
+	var text []byte
+	if !w.until(func() bool { text, _ = os.ReadFile(path); return len(text) > 0 }) {
+		w.Fatalf("%s was not written", path)
+	}
+	return strings.TrimSpace(string(text))
+}
+
+func TestHowRunsEnd(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.away = 5 // the node tells it later
+	w.list(w.one("a", 1, `flume done`, ""), w.one("b", 1, `flume ask "MIT or GPL?"; sleep 100`, ""))
+	w.hears("done", "asked: MIT or GPL?")
+	w.list(w.one("c", 1, `echo "problem: no login"; exit 1`, ""), w.one("d", 1, `exit 0`, ""))
+	w.hears("ended: the agent stopped: no login", "ended: the agent stopped without saying that it was finished")
+	w.list(w.one("e", 1, `exit 3`, ""))
+	w.hears("ended: the agent stopped: exit status 3")
+	w.list(w.one("f", 1, `echo "problem: $(head -c 2000000 /dev/zero | tr '\0' x)"`, ""))
+	w.hears("ended: " + short("the agent stopped: "+strings.Repeat("x", 600)))
+}
+
+func TestTheCheckout(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	out := filepath.Join(t.TempDir(), "out")
+	branch := w.one("a", 1, "", "").Branch
+	say := func(what string) string { return "{ " + what + "; } > '" + out + "' 2>&1; flume done" }
+
+	w.list(w.one("a", 1, `git commit -q --allow-empty -m mine; `+say(`git branch --show-current; cat a; git log -1 --format=%an; env | cut -d= -f1`), ""))
+	w.hears("done")
+	got := strings.Fields(w.file(out))
+	if got[0] != branch || got[1] != "one" {
+		t.Errorf("the checkout: got %v", got)
+	}
+	for _, name := range got {
+		if strings.Contains(name, "SECRET") {
+			t.Errorf("the agent has the node's environment: %v", got)
+		}
+	}
+
+	// The next run finds its commit again, and what is new on origin.
+	w.sh("echo two > a && git commit -qam two")
+	os.Remove(out)
+	w.list(w.one("a", 2, "exit 1", `git fetch -q origin; `+say(`git log -1 --format=%s; git show origin/HEAD:a`)))
+	w.hears("done")
+	if got := w.file(out); got != "mine\ntwo" {
+		t.Errorf("the second run: got %q", got)
+	}
+
+	// A unit that another node has pushed goes on from there.
+	other := w.one("b", 1, say("cat b"), "")
+	w.sh("git checkout -q -b '" + other.Branch + "' && echo theirs > b && git add b && git commit -qm b && git checkout -q main")
+	os.Remove(out)
+	w.list(other)
+	w.hears("done")
+	if got := w.file(out); got != "theirs" {
+		t.Errorf("a branch from another node: got %q", got)
+	}
+
+	w.list(func() api.Work {
+		x := w.one("c", 1, "exit 0", "")
+		x.Key.Project, x.Repo = "gone", "/does/not/exist"
+		return x
+	}())
+	time.Sleep(50 * time.Millisecond) // and it is given time, not reported at once
+	w.mu.Lock()
+	if len(w.heard) > 0 {
+		t.Errorf("one failed try ended the run: %v", w.heard)
+	}
+	w.mu.Unlock()
+}
+
+// TestStopping: an agent and what it has started are gone after the server
+// takes its unit away, and after the node stops.
+func TestStopping(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	mark := filepath.Join(t.TempDir(), "mark")
+	// With -m, what it starts leaves its group, as with Claude Code.
+	busy := `trap "" TERM; set -m; (while :; do echo x >> '` + mark + `'; sleep 0.05; done) & echo first > '` + mark + `.on'; wait`
+	quiet := func(when string) {
+		t.Helper()
+		size := func() int64 { info, _ := os.Stat(mark); return info.Size() }
+		before := size()
+		time.Sleep(300 * time.Millisecond)
+		if size() != before {
+			t.Errorf("%s: something of the agent goes on", when)
+		}
+	}
+	w.list(w.one("a", 1, busy, ""))
+	w.file(mark)
+	w.list()
+	var folder = place{filepath.Join(w.folder, "runs", strings.ReplaceAll(strings.TrimPrefix(w.one("a", 1, "", "").Branch, "vessel/"), "/", "_"))}
+	gone := func() bool {
+		held, err := folder.claim(context.Background())
+		if err == nil {
+			held.Close()
+		}
+		return err == nil
+	}
+	time.Sleep(500 * time.Millisecond)
+	if !gone() {
+		t.Error("the folder is still in use")
+	}
+	quiet("taken away")
+
+	// After a restart of the node, the same run goes on with its session.
+	w.list(w.one("b", 1, busy, "flume done"))
+	os.Remove(mark + ".on")
+	w.file(mark + ".on")
+	w.stop()
+	quiet("the node stopped")
+	w.start()
+	w.hears("done")
+}
+
+// TestAfterACrash: the node died and its agent did not.
+func TestAfterACrash(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.stop()
+	work := w.one("a", 1, "flume done", "flume done")
+	folder := filepath.Join(w.folder, "runs", strings.ReplaceAll(strings.TrimPrefix(work.Branch, "vessel/"), "/", "_"))
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	p := place{folder}
+	held, err := p.claim(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	left := exec.Command("sleep", "100")
+	left.Dir, left.ExtraFiles, left.SysProcAttr = folder, []*os.File{held}, &syscall.SysProcAttr{Setsid: true}
+	if err := left.Start(); err != nil {
+		t.Fatal(err)
+	}
+	held.Close()
+	w.list(work)
+	w.start()
+	w.hears("done")
+	if err := left.Wait(); err == nil {
+		t.Error("the agent that was left was not stopped")
+	}
+}
+
+func TestOldPasses(t *testing.T) {
+	w := newWorld(t)
+	pass := filepath.Join(t.TempDir(), "pass")
+	w.list(w.one("a", 1, `echo "$DELTA_FLUME_AGENT $DELTA_FLUME_PASS" > '`+pass+`'; flume done`, ""))
+	w.hears("done")
+	address, secret, _ := strings.Cut(w.file(pass), " ")
+	for name, value := range map[string]string{"DELTA_FLUME_AGENT": address, "DELTA_FLUME_PASS": secret} {
+		t.Setenv(name, value)
+	}
+	a, err := client.NewAgent()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !w.until(func() bool {
+		return a.Done(t.Context()) != nil && strings.Contains(a.Done(t.Context()).Error(), "this run is over")
+	}) {
+		t.Errorf("the pass of a run that is over: %v", a.Done(t.Context()))
+	}
+	t.Setenv("DELTA_FLUME_PASS", "wrong")
+	if a, _ = client.NewAgent(); a.Done(t.Context()) == nil {
+		t.Error("a wrong pass was taken")
+	}
+}
+
+func TestSweep(t *testing.T) {
+	t.Parallel()
+	runs := t.TempDir()
+	for _, name := range []string{"old", "new", "used", "unfinished"} {
+		p := place{filepath.Join(runs, name)}
+		if err := errors.Join(p.makeTmp(), os.MkdirAll(filepath.Join(p.cache(), "mod"), 0o700), os.MkdirAll(filepath.Join(p.tmp(), "mod", "x"), 0o700), os.Chmod(filepath.Join(p.tmp(), "mod"), 0o500)); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(p.cache(), "mod", "x"), nil, 0o400); err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(os.Chmod(filepath.Join(p.cache(), "mod"), 0o500), os.WriteFile(p.log(), nil, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+		if name != "new" {
+			long := time.Now().Add(-time.Hour)
+			if err := os.Chtimes(p.log(), long, long); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	held, err := place{filepath.Join(runs, "used")}.claim(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	if err := sweep(t.Context(), runs, map[string]bool{filepath.Join(runs, "unfinished"): true}, time.Now().Add(-time.Minute)); err != nil {
+		t.Error(err)
+	}
+	for name, want := range map[string]bool{"old": false, "new": true, "used": true, "unfinished": true} {
+		if got := (place{filepath.Join(runs, name)}).ownTmp() != nil; got != want {
+			t.Errorf("the temporary folder of %s is there: %v, want %v", name, got, want)
+		}
+	}
+	left, _ := os.ReadDir(runs)
+	var names []string
+	for _, one := range left {
+		names = append(names, one.Name())
+		os.Chmod(filepath.Join(runs, one.Name(), "cache", "mod"), 0o700) // so the test can clean up
+	}
+	if !slices.Equal(names, []string{"new", "unfinished", "used"}) {
+		t.Errorf("left are %v", names)
+	}
+}
+
+func TestTemporaryFolder(t *testing.T) {
+	t.Parallel()
+	if real := filepath.Join(realTemps(), "dfl-0123456789"); len(real) > 31 {
+		t.Errorf("%s is too long for Claude Code", real)
+	}
+	p, other := place{"/x/runs/a"}, place{"/y/runs/a"}
+	if err := errors.Join(p.makeTmp(), p.makeTmp()); err != nil || p.tmp() == other.tmp() {
+		t.Errorf("made %s twice: %v", p.tmp(), err)
+	}
+	// Someone else can be there first.
+	if err := os.Symlink(t.TempDir(), other.tmp()); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.makeTmp(); err == nil {
+		t.Errorf("the link %s was taken", other.tmp())
+	}
+	// An agent can open its own, and must still be able to go on.
+	planted := filepath.Join(p.tmp(), "planted")
+	if err := errors.Join(os.WriteFile(planted, nil, 0o600), os.Chmod(p.tmp(), 0o777), p.makeTmp()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(planted); err == nil || p.ownTmp().Mode().Perm() != 0o700 {
+		t.Errorf("it is still open, or has what was put into it: %v", err)
+	}
+}
+
+// TestLeftInTheTemporaryFolder is about a process that is only there.
+func TestLeftInTheTemporaryFolder(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.list(w.one("a", 1, `cd "$TMPDIR"; chmod 755 .; sleep 98765 >out 2>&1 </dev/null & echo $! >pid; flume done`, ""))
+	w.hears("done")
+	p := place{filepath.Join(w.folder, "runs", "maintenance_tiro_dependencies_a-1")}
+	if found, _ := filepath.Glob(filepath.Join(w.folder, "runs", "*")); len(found) == 1 {
+		p.folder = found[0]
+	}
+	pid, err := strconv.Atoi(w.file(filepath.Join(p.tmp(), "pid")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !w.until(func() bool { return syscall.Kill(pid, 0) != nil }) {
+		t.Error("it is still running")
+	}
+}

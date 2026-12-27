@@ -92,7 +92,7 @@ To set up a vessel in a project, follow [new-instance.md](new-instance.md).
 
 ## The program
 
-One program runs the fixed parts, under three names: **`delta`** routes the work, **`flume`** does it, and **`delta-flume`** manages the whole. `dfl` is short for each of them. **So far it takes work in and gives it to nodes; the part that runs agents on a node comes next.** The code is in [src/](src/).
+One program runs the fixed parts, under three names: **`delta`** routes the work, **`flume`** does it, and **`delta-flume`** manages the whole. `dfl` is short for each of them. **So far it takes work in and runs agents on it, but an agent cannot hand in a PR or a report yet.** The code is in [src/](src/).
 
 On the machine that is always on:
 
@@ -120,6 +120,25 @@ delta-flume connect --server http://100.64.0.1:7420      # on the new one; asks 
 ```
 
 If you lose every `device` token, move `~/.delta-flume/connection.json` away on the server's machine and start the server again. It makes a new one.
+
+**A machine that runs agents** needs Claude Code 2.1.355 or newer, logged in, and a token of its own:
+
+```
+delta-flume token create --name mac-mini --kind node | delta-flume connect --server http://100.64.0.1:7420
+delta-flume node --capacity 2
+```
+
+Each unit gets its own checkout and branch there, and its agent goes on in the same session when the unit comes back. Once a unit is finished, its folder is removed after 30 days. A node does not notice yet when an agent hangs.
+
+**What an agent can reach.** It runs in a sandbox of the operating system, and does not start without one:
+
+| Open | Closed |
+|---|---|
+| its own checkout and temporary folders | your home folder, with every login, other disks, and the data and settings of services such as a database |
+| the registries packages come from, such as npm and PyPI | every other website, GitHub included |
+| its node, for `flume done` and `flume ask` | the server, and everything else on your network |
+
+The settings of the project and your own do not count for it, because they could open the sandbox. It cannot start a server either, not even a local one, so tests that need one run in CI.
 
 A trigger hands in work with one command:
 

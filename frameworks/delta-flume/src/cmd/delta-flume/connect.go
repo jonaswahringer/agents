@@ -8,10 +8,12 @@ import (
 	"io"
 	"strings"
 
+	"github.com/jonaswahringer/delta-flume/src/internal/access"
 	"github.com/jonaswahringer/delta-flume/src/internal/client"
 )
 
-const connectUsage = `delta-flume connect lets this machine's commands use a server.
+const connectUsage = `delta-flume connect lets this machine use a server: its commands, or with a node's
+token its node. A machine can have both.
 
   --server  the server's address, such as http://100.64.0.1:7420
 
@@ -47,7 +49,11 @@ func connect(ctx context.Context, c call) error {
 	if err != nil {
 		return err
 	}
-	if err := home.writeConnection(to); err != nil {
+	file := home.connectionFile()
+	if me.Kind == access.Node {
+		file = home.nodeConnection()
+	}
+	if err := writeConnection(file, to); err != nil {
 		return err
 	}
 	fmt.Fprintf(c.stdout, "connected to %s as %s (%s)\n", to.Server, me.Name, me.Kind)

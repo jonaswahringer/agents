@@ -80,25 +80,27 @@ func (f *Flume) Check(ctx context.Context, key unit.Key) error {
 }
 
 // Sync takes a node's report and answers with the work it should be doing.
-func (f *Flume) Sync(ctx context.Context, name string, report api.Report) ([]api.Work, error) {
+func (f *Flume) Sync(ctx context.Context, name string, report api.Report) (plan api.Plan, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.nodes[name] = node{f.Now(), report.Capacity, report.Has}
 	for _, e := range report.Ended {
 		if err := f.ended(ctx, name, e); err != nil {
-			return nil, err
+			return plan, err
 		}
 	}
-	active, err := f.Store.Units(ctx, unit.Running, unit.Queued)
+	unfinished, err := f.Store.Units(ctx, unit.Unfinished...)
 	if err != nil {
-		return nil, err
+		return plan, err
 	}
+	plan.Unfinished = make([]string, len(unfinished))
 	var mine, queue []unit.Unit
-	for _, u := range active {
+	for i, u := range unfinished {
+		plan.Unfinished[i] = u.Branch
 		switch {
 		case u.Status == unit.Queued:
 			queue = append(queue, u)
-		case u.RoutedTo == name:
+		case u.Status == unit.Running && u.RoutedTo == name:
 			mine = append(mine, u)
 		}
 	}
@@ -107,42 +109,58 @@ func (f *Flume) Sync(ctx context.Context, name string, report api.Report) ([]api
 		if len(mine) >= report.Capacity {
 			break
 		}
-		plan, waits := f.plan(ctx, u)
-		if waits != "" || !fits(plan.Needs, report.Has) {
+		how, waits := f.plan(ctx, u)
+		if waits != "" || !fits(how.Needs, report.Has) {
 			continue
 		}
-		if to := f.keptFor(u, plan.Needs); to != "" && to != name {
+		if to := f.keptFor(u, how.Needs); to != "" && to != name {
 			continue
 		}
 		started, err := f.start(ctx, u.Key, name, unit.Terms{
-			VesselVersion: plan.Vessel.Version, Allowance: int(plan.Allowance / time.Minute),
+			VesselVersion: how.Vessel.Version, Allowance: int(how.Allowance / time.Minute),
 		})
 		if err != nil {
-			return nil, err
+			return plan, err
 		}
 		if started != nil {
 			mine = append(mine, *started)
 		}
 	}
-	return f.work(ctx, mine)
+	plan.Work, err = f.work(ctx, mine)
+	return plan, err
 }
 
 // ended records that a run stopped early. A unit that has moved on since is
 // left as it is.
 func (f *Flume) ended(ctx context.Context, node string, e api.Ended) error {
-	err := f.change(ctx, e.Key, func(u *unit.Unit) (string, error) {
-		if err := u.In(e.Run); err != nil {
-			return "", err
-		}
-		if u.RoutedTo != node {
-			return "", fmt.Errorf("%s: %w", e.Key, unit.ErrOldRun)
-		}
-		return e.Reason, u.Fail(f.Now())
-	})
+	err := f.inRun(ctx, node, e.Run, func(u *unit.Unit) (string, error) { return e.Reason, u.Fail(f.Now()) })
 	if errors.Is(err, unit.ErrOldRun) || errors.Is(err, ErrUnknown) {
 		return nil
 	}
 	return err
+}
+
+// Done takes in that a run's agent is finished.
+func (f *Flume) Done(ctx context.Context, node string, run api.Run) error {
+	return f.inRun(ctx, node, run, func(u *unit.Unit) (string, error) { return "the agent is done", u.Done(f.Now()) })
+}
+
+// Ask takes in a question that ends a run.
+func (f *Flume) Ask(ctx context.Context, node string, asked api.Asked) error {
+	return f.inRun(ctx, node, asked.Run, func(u *unit.Unit) (string, error) { return asked.Question, u.Ask(f.Now()) })
+}
+
+// inRun changes a unit for the run it is in, and refuses any other run.
+func (f *Flume) inRun(ctx context.Context, node string, run api.Run, step func(*unit.Unit) (detail string, err error)) error {
+	return f.change(ctx, run.Key, func(u *unit.Unit) (string, error) {
+		if err := u.In(run.Run); err != nil {
+			return "", err
+		}
+		if u.RoutedTo != node {
+			return "", fmt.Errorf("%s: %w", run.Key, unit.ErrOldRun)
+		}
+		return step(u)
+	})
 }
 
 // start gives a queued unit to a node. It returns nil when the unit left the

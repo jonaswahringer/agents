@@ -8,13 +8,12 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
+	"github.com/jonaswahringer/delta-flume/src/internal/repo"
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
 	"github.com/jonaswahringer/delta-flume/src/internal/vessel"
 )
@@ -48,28 +47,11 @@ type Projects struct {
 	clones map[string]*clone
 }
 
-// clone is one project's clone on this machine. It has no files checked out.
+// clone is one project's clone on this machine.
 type clone struct {
-	repo, folder string
-	// busy is held while the clone is made or fetched: two git commands that
-	// do so at once get in each other's way.
-	busy sync.Mutex
-	// fetched is when the last fetch began, and failed is how it went.
-	fetched time.Time
-	failed  error
-
-	// files are the ones read since the last fetch, by name.
-	reading sync.Mutex
-	files   map[string]file
-
-	// refreshing is held by the one refresh that a clone has at a time.
+	*repo.Clone
+	// refreshing is held by the one refresh that it has at a time.
 	refreshing sync.Mutex
-}
-
-// file is what reading one gave.
-type file struct {
-	text []byte
-	err  error
 }
 
 // New returns the projects in a store, with their clones in a folder.
@@ -108,7 +90,7 @@ func (p *Projects) Add(ctx context.Context, one Project) error {
 	}
 	for _, known := range all {
 		if known == one {
-			if err := p.clone(one).ready(ctx); err != nil { // makes a lost clone again
+			if err := p.clone(one).Ready(ctx); err != nil { // makes a lost clone again
 				return fmt.Errorf("clone project %s: %w", one.Name, err)
 			}
 			return nil
@@ -120,7 +102,7 @@ func (p *Projects) Add(ctx context.Context, one Project) error {
 	// It is cloned before it is remembered, so a repository that cannot be
 	// reached is noticed here and not by the first trigger.
 	c := p.clone(one)
-	if err := c.ready(ctx); err != nil {
+	if err := c.Ready(ctx); err != nil {
 		p.forget(one.Name)
 		return fmt.Errorf("%w: clone %s: %w", ErrInvalid, one.Repo, err)
 	}
@@ -153,7 +135,7 @@ func (p *Projects) Find(ctx context.Context, key unit.Key) (i vessel.Instance, e
 	if err != nil {
 		return i, err
 	}
-	if err := c.ready(ctx); err != nil {
+	if err := c.Ready(ctx); err != nil {
 		return i, fmt.Errorf("clone project %s: %w", key.Project, err)
 	}
 	// After any error a fetch can help: the file may be new, or corrected, and
@@ -161,7 +143,7 @@ func (p *Projects) Find(ctx context.Context, key unit.Key) (i vessel.Instance, e
 	if i, err = c.instance(ctx, key); err == nil {
 		return i, nil
 	}
-	failed := c.fetch(ctx)
+	failed := c.Fetch(ctx)
 	// A fetch can fail over some other branch and still bring this one.
 	i, err = c.instance(ctx, key)
 	if err != nil && failed != nil {
@@ -186,7 +168,7 @@ func instanceFile(key unit.Key) string {
 
 func (c *clone) instance(ctx context.Context, key unit.Key) (i vessel.Instance, err error) {
 	name := instanceFile(key)
-	file, err := c.read(ctx, name)
+	file, err := c.Read(ctx, name)
 	if errors.Is(err, os.ErrNotExist) {
 		return i, fmt.Errorf("%w vessel instance %s/%s: project %s has no %s on its default branch",
 			ErrUnknown, key.Vessel, key.Instance, key.Project, name)
@@ -217,7 +199,7 @@ func (p *Projects) KeepFresh(ctx context.Context, every time.Duration, failed fu
 			if c := p.clone(one); c.refreshing.TryLock() {
 				go func() {
 					defer c.refreshing.Unlock()
-					if err := c.refresh(ctx); err != nil {
+					if err := c.Refresh(ctx); err != nil {
 						failed(fmt.Errorf("fetch project %s: %w", one.Name, err))
 					}
 				}()
@@ -229,13 +211,6 @@ func (p *Projects) KeepFresh(ctx context.Context, every time.Duration, failed fu
 		case <-time.After(every):
 		}
 	}
-}
-
-func (c *clone) refresh(ctx context.Context) error {
-	if err := c.ready(ctx); err != nil {
-		return err
-	}
-	return c.fetch(ctx)
 }
 
 // known is the clone of a project that has been added.
@@ -257,8 +232,8 @@ func (p *Projects) clone(one Project) *clone {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	c, ok := p.clones[one.Name]
-	if !ok || c.repo != one.Repo {
-		c = &clone{repo: one.Repo, folder: filepath.Join(p.folder, one.Name+".git"), files: map[string]file{}}
+	if !ok || c.Origin != one.Repo {
+		c = &clone{Clone: repo.New(one.Repo, filepath.Join(p.folder, one.Name+".git"))}
 		p.clones[one.Name] = c
 	}
 	return c
@@ -269,139 +244,3 @@ func (p *Projects) forget(name string) {
 	defer p.mu.Unlock()
 	delete(p.clones, name)
 }
-
-const defaultBranch = "refs/remotes/origin/HEAD"
-
-// ready makes the clone if it is not there, or is of another repository.
-func (c *clone) ready(ctx context.Context) error {
-	c.busy.Lock()
-	defer c.busy.Unlock()
-	if _, err := os.Stat(c.folder); err == nil {
-		if from, err := git(ctx, c.folder, quick, "config", "--get", "remote.origin.url"); err == nil && strings.TrimSpace(from) == c.repo {
-			return nil
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	// It is made next to its place and moved there when it is complete, so a
-	// clone that was cut off is never used.
-	half := c.folder + ".new"
-	if err := errors.Join(os.RemoveAll(half), os.MkdirAll(half, 0o700)); err != nil {
-		return err
-	}
-	defer os.RemoveAll(half)
-	for _, args := range [][]string{
-		{"init", "--quiet", "--bare"},
-		{"remote", "add", "origin", c.repo},
-	} {
-		if _, err := git(ctx, half, quick, args...); err != nil {
-			return err
-		}
-	}
-	if err := update(ctx, half, slow); err != nil {
-		return err
-	}
-	if err := os.RemoveAll(c.folder); err != nil {
-		return err
-	}
-	return os.Rename(half, c.folder)
-}
-
-// read returns a file from the default branch, as last fetched. It returns
-// os.ErrNotExist when the branch does not have it.
-func (c *clone) read(ctx context.Context, name string) ([]byte, error) {
-	c.reading.Lock()
-	defer c.reading.Unlock()
-	known, ok := c.files[name]
-	if !ok {
-		known.text, known.err = c.show(ctx, name)
-		if ctx.Err() == nil { // or it may only have failed because the caller left
-			c.files[name] = known
-		}
-	}
-	return known.text, known.err
-}
-
-func (c *clone) show(ctx context.Context, name string) ([]byte, error) {
-	found, err := git(ctx, c.folder, quick, "ls-tree", "--full-tree", "--name-only", defaultBranch, "--", name)
-	if err != nil {
-		return nil, err
-	}
-	if strings.TrimSpace(found) == "" {
-		return nil, os.ErrNotExist
-	}
-	text, err := git(ctx, c.folder, quick, "show", defaultBranch+":"+name)
-	return []byte(text), err
-}
-
-// fetch gets what is new on origin. Callers that wait here together share one
-// fetch, so nobody waits for more than the one that is running and the next.
-func (c *clone) fetch(ctx context.Context) error {
-	asked := time.Now()
-	c.busy.Lock()
-	defer c.busy.Unlock()
-	if !c.fetched.After(asked) {
-		c.fetched = time.Now()
-		// It goes on when this caller hangs up, because others wait for it.
-		c.failed = update(context.WithoutCancel(ctx), c.folder, quick)
-		c.reading.Lock()
-		clear(c.files)
-		c.reading.Unlock()
-	}
-	return c.failed
-}
-
-// update brings a clone's branches up to date, and which one is the default.
-func update(ctx context.Context, folder string, limit time.Duration) error {
-	ctx, cancel := context.WithTimeout(ctx, limit) // for both together
-	defer cancel()
-	_, failed := git(ctx, folder, limit, "fetch", "--quiet", "--prune", "origin")
-	if _, err := git(ctx, folder, limit, "remote", "set-head", "origin", "--auto"); err != nil {
-		return errors.Join(failed, fmt.Errorf("find the default branch: %w", err))
-	}
-	return failed
-}
-
-const (
-	// quick is how long most git commands may take.
-	quick = 20 * time.Second
-	// slow is for the first fetch of a project.
-	slow = 10 * time.Minute
-)
-
-// git runs one git command in a folder. It never asks for a password.
-func git(ctx context.Context, folder string, limit time.Duration, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, limit)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", folder}, args...)...)
-	cmd.Env = append(os.Environ(),
-		"GIT_TERMINAL_PROMPT=0",
-		// No other protocols: some of them run a command.
-		"GIT_ALLOW_PROTOCOL=file:git:http:https:ssh",
-	)
-	if os.Getenv("GIT_SSH_COMMAND") == "" && !ownSSH() {
-		// ssh asks on the terminal by itself, unless it is told not to.
-		cmd.Env = append(cmd.Env, "GIT_SSH_COMMAND=ssh -oBatchMode=yes")
-	}
-	// Git removes its lock files when it is asked to stop, not when it is killed.
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	// A helper that git started can hold its output open after git is gone.
-	cmd.WaitDelay = time.Second
-	out, err := cmd.Output()
-	if exit := (*exec.ExitError)(nil); errors.As(err, &exit) && len(exit.Stderr) > 0 {
-		err = fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exit.Stderr)))
-	}
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		err = errors.New("it took too long")
-	}
-	if err != nil {
-		return "", fmt.Errorf("git %s: %w", args[0], err)
-	}
-	return string(out), nil
-}
-
-// ownSSH says whether the user has told git which ssh command to use, such as
-// one with a key of its own.
-var ownSSH = sync.OnceValue(func() bool {
-	return exec.Command("git", "config", "--global", "--includes", "--get", "core.sshCommand").Run() == nil
-})
