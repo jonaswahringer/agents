@@ -1,0 +1,45 @@
+{{define "messages"}}{{template "top"}}
+<title>Messages on this device</title>
+<script src="/inbox/messages.js" defer></script>
+<main{{with .Setup}}{{if not .Connected}} data-waits{{end}}{{end}}>
+  <header class="top"><h1>Messages on this device</h1> <a class="quiet" href="/inbox/">{{if and .Setup .Setup.Tested}}Inbox{{else}}Not now{{end}}</a></header>
+
+  {{with .Problem}}<section class="notice" role="alert"><p>{{.}}</p></section>{{end}}
+  {{if .Sent}}<section class="notice good" role="status">
+    <p><strong>Sent.</strong> If the message says “It works”, you are done. If it says “Decryption Failed”, look at step 2 again. If nothing comes, connect it again in step 1.</p>
+  </section>{{end}}
+
+  {{if not .Setup}}
+  <p>Get a message here when something waits for you. A tap on it opens your inbox. This works on an iPhone, iPad or Mac.</p>
+  <form method="post" action="/inbox/messages"><div class="row"><button class="main">Set it up</button></div></form>
+  {{else}}{{with .Setup}}
+  <article>
+    <h2>1. Add delta-flume to {{.App}}</h2>
+    {{if .Connected}}<p>✓ {{.App}} is connected.</p>
+    {{else}}<p>You need the app <a href="{{.Get}}">{{.App}}</a>. Open it once and let it send notifications. Then come back here.</p>
+    <div class="row"><a class="button main" href="{{$.Link}}">Open {{.App}}</a></div>{{end}}
+    <details><summary>{{if .Connected}}Connect it again{{else}}Nothing opens?{{end}}</summary>
+      {{if .Connected}}<div class="row"><a class="button" href="{{$.Link}}">Open {{.App}}</a></div>
+      <p>Or add{{else}}<p>Add{{end}} a server in {{.App}} yourself, with this address:</p>
+      <div class="copy"><input id="address" aria-label="Address" readonly value="{{.Address}}"><button type="button" data-copy="address">Copy</button></div>
+    </details>
+  </article>
+
+  <article>
+    <h2>2. Give {{.App}} its key</h2>
+    <p>Copy the key. In {{.App}}, open <strong>{{.Where}}</strong>, choose this, paste the key, and tap Done:</p>
+    <dl>{{range .Settings}}<dt>{{.Name}}</dt><dd>{{.Value}}</dd>{{end}}</dl>
+    <div class="copy"><input id="key" aria-label="Key" readonly value="{{.Key}}"><button type="button" class="main" data-copy="key">Copy the key</button></div>
+    <p class="quiet">It locks your messages, so nobody on the way can read them, not even Apple.</p>
+  </article>
+
+  <article>
+    <h2>3. Send a test</h2>
+    <form method="post" action="/inbox/messages/test"><div class="row"><button class="main">Send a test</button></div></form>
+    <p class="quiet">The examples that {{.App}} shows do not work with delta-flume.</p>
+  </article>
+
+  <form method="post" action="/inbox/messages/stop"><button>Stop messages on this device</button></form>
+  {{end}}{{end}}
+</main>
+{{end}}

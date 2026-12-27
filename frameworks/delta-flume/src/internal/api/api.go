@@ -29,8 +29,8 @@ const (
 	Output = "/units/output"
 	// Vessels: GET every Vessel, for an agent that sends work to them.
 	Vessels = "/vessels"
-	// PushDevices: GET their names; POST a NewPushDevice, get a Secret; DELETE
-	// PushDevices/<name>. PushTest: POST a PushTested to send a message.
+	// PushDevices: GET their names; DELETE PushDevices/<name>. PushTest: POST a
+	// PushTested to send a message.
 	PushDevices = "/push/devices"
 	PushTest    = "/push/test"
 	// Invites: POST a NewInvite, get an Invite.
@@ -189,16 +189,9 @@ type NewToken struct {
 	Kind access.Kind `json:"kind"`
 }
 
-// Secret is a new token's secret, or the key of a new push device. The server cannot show it a second time.
+// Secret is a new token's secret. The server cannot show it a second time.
 type Secret struct {
 	Secret string `json:"secret"`
-}
-
-// NewPushDevice lets one of the user's devices get messages.
-type NewPushDevice struct {
-	Name string `json:"name"`
-	// Address is where the push service takes messages for it.
-	Address string `json:"address"`
 }
 
 // PushTested names the device that gets a test. Without a name, all do.

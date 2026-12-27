@@ -1,124 +1,130 @@
-// Package bark sends messages with Bark, a push service for Apple devices with
-// a server that everyone can run themselves: https://bark.day.app
+// Package bark sends messages with Bark, an app for iPhone, iPad and Mac:
+// https://bark.day.app
 //
-// Its server and Apple's pass a message on without being able to read it. They
-// see only its ID, its size and which device it goes to.
+// It does the work of a Bark server, so there is none to run: the app registers
+// here, and the messages go straight to Apple. Apple cannot read them. It sees
+// only their ID, their size and which device they go to.
 package bark
 
 import (
 	"bytes"
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
+	"sync"
 	"time"
 
-	"github.com/jonaswahringer/delta-flume/src/internal/network"
 	"github.com/jonaswahringer/delta-flume/src/internal/push"
 )
 
-// Settings is what the user enters in the app under Push Encryption, next to
-// the device's key.
-const Settings = "algorithm AES256, mode GCM, padding noPadding"
+// Apple is where Apple takes messages for the devices it makes.
+const Apple = "https://api.push.apple.com"
 
 // Bark is push.Service.
-type Bark struct{ http http.Client }
+type Bark struct {
+	host string
+	http http.Client
 
-// New returns a Bark that follows no redirect: a message is for one server.
-func New() *Bark {
-	return &Bark{http.Client{
+	mu   sync.Mutex
+	pass pass
+}
+
+// New returns a Bark that hands its messages to a host, which is Apple. It
+// follows no redirect: a message is for one server.
+func New(host string) *Bark {
+	return &Bark{host: host, http: http.Client{
 		Timeout:       15 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
 }
 
-// where is a device's address, taken apart.
-type where struct {
-	// server is where it takes messages, without the login.
-	server, user, password, device string
-}
-
-// errAddress leaves the address out, because it is a secret.
-var errAddress = fmt.Errorf("%w; copy it from the Bark app, such as https://<server>/<device key>, with <user>:<password>@ in front of the server if it wants a login", push.ErrAddress)
-
-var errOpen = fmt.Errorf("%w; over the internet it has to be https, because the address is a secret", push.ErrAddress)
-
-func parse(address string) (w where, err error) {
-	u, err := url.Parse(strings.TrimSpace(address))
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return w, errAddress
+// Setup is push.Service's.
+func (*Bark) Setup(server string, d push.Device) push.Setup {
+	address := server + push.AppPath + d.Code
+	return push.Setup{
+		App: "Bark", Get: "https://apps.apple.com/app/id1403753865",
+		Address: address, Link: "bark://addServer?address=" + url.QueryEscape(address),
+		Where:    "Encryption Settings",
+		Settings: []push.Setting{{Name: "Algorithm", Value: "AES256"}, {Name: "Mode", Value: "GCM"}, {Name: "Padding", Value: "noPadding"}},
+		Key:      d.Key,
 	}
-	if u.Scheme == "http" && !network.PrivateHost(u.Hostname()) {
-		return w, errOpen
-	}
-	// A server can be under a path of its own.
-	path := strings.TrimSuffix(u.Path, "/")
-	key := strings.LastIndex(path, "/") + 1
-	w.device = path[key:]
-	if w.device == "" {
-		return w, errAddress
-	}
-	base := url.URL{Scheme: u.Scheme, Host: u.Host, Path: path[:key]}
-	w.server, w.user = strings.TrimSuffix(base.String(), "/"), u.User.Username()
-	w.password, _ = u.User.Password()
-	return w, nil
-}
-
-// Check is push.Service's.
-func (*Bark) Check(address string) error {
-	_, err := parse(address)
-	return err
 }
 
 // Send is push.Service's.
 func (b *Bark) Send(ctx context.Context, to push.Device, m push.Message) error {
-	w, err := parse(to.Address)
+	body, err := pack(to.Key, m)
 	if err != nil {
 		return err
 	}
-	body, err := pack(w.device, to.Key, m)
+	pass, err := b.shown(time.Now())
 	if err != nil {
 		return err
 	}
-	r, err := http.NewRequestWithContext(ctx, http.MethodPost, w.server+"/push", bytes.NewReader(body))
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, b.host+"/3/device/"+to.Address, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
-	r.Header.Set("Content-Type", "application/json")
-	if w.user != "" {
-		r.SetBasicAuth(w.user, w.password)
+	for name, value := range map[string]string{
+		"Authorization":    "bearer " + pass,
+		"Apns-Topic":       "me.fin.bark",
+		"Apns-Push-Type":   "alert",
+		"Apns-Collapse-Id": m.ID, // takes the place of the older message with this ID
+		"Apns-Expiration":  fmt.Sprint(time.Now().Add(24 * time.Hour).Unix()),
+	} {
+		r.Header.Set(name, value)
 	}
-	// What the server or the network say can have the address in it, or the
-	// device's key. So none of it is passed on.
+	// An error can have the device's address in it, so none is passed on.
 	answer, err := b.http.Do(r)
 	switch timeout := net.Error(nil); {
 	case errors.As(err, &timeout) && timeout.Timeout():
-		return errors.New("the Bark server does not answer in time")
+		return errors.New("Apple's push service does not answer in time")
 	case err != nil:
-		return errors.New("cannot reach the Bark server")
+		return errors.New("cannot reach Apple's push service")
 	}
-	answer.Body.Close()
-	if answer.StatusCode != http.StatusOK {
-		return fmt.Errorf("%w: the Bark server answered %d %s", push.ErrRefused, answer.StatusCode, http.StatusText(answer.StatusCode))
+	defer answer.Body.Close()
+	if answer.StatusCode == http.StatusOK {
+		return nil
 	}
-	return nil
+	return b.refused(answer)
 }
 
-// most is how long a message can be on its way. Apple takes 4096 bytes, and
-// Bark's server puts something of its own around it.
-const most = 3800
+var reasonRE = regexp.MustCompile(`^[A-Za-z]{1,60}$`)
+
+// refused is what Apple's answer means:
+// https://developer.apple.com/documentation/usernotifications/handling-notification-responses-from-apns
+func (b *Bark) refused(answer *http.Response) error {
+	var said struct{ Reason string }
+	json.NewDecoder(http.MaxBytesReader(nil, answer.Body, 1<<12)).Decode(&said)
+	if !reasonRE.MatchString(said.Reason) {
+		said.Reason = http.StatusText(answer.StatusCode)
+	}
+	err := fmt.Errorf("Apple's push service answered %d %s", answer.StatusCode, said.Reason)
+	switch {
+	case answer.StatusCode == http.StatusGone, said.Reason == "BadDeviceToken":
+		return fmt.Errorf("%w: %w", push.ErrGone, err)
+	case answer.StatusCode == http.StatusForbidden:
+		b.mu.Lock()
+		b.pass = pass{} // it can be too old
+		b.mu.Unlock()
+		return err
+	case answer.StatusCode == http.StatusTooManyRequests, answer.StatusCode >= 500:
+		return err
+	}
+	return fmt.Errorf("%w: %w", push.ErrRefused, err)
+}
+
+// most is how long a message can be on its way, in bytes. Apple says so.
+const most = 4096
 
 // pack is a message as it leaves this machine. When it is too long, the end of
 // its text is left out.
-func pack(device, key string, m push.Message) ([]byte, error) {
+func pack(key string, m push.Message) ([]byte, error) {
 	text := map[string]string{"id": m.ID, "title": m.Title, "body": m.Body, "group": "delta-flume", "level": "active"}
 	if len(m.URL) < most/3 {
 		text["url"] = m.URL
@@ -131,8 +137,16 @@ func pack(device, key string, m push.Message) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		// The ID is needed outside, too: Apple replaces the older message by it.
-		packed, err := json.Marshal(map[string]string{"device_key": device, "id": m.ID, "ciphertext": secret, "iv": iv})
+		packed, err := json.Marshal(map[string]any{
+			"aps": map[string]any{
+				// The app puts the message in place of this one. Apple wants a text.
+				"alert":           map[string]string{"body": "Something waits for you."},
+				"mutable-content": 1, // lets the app do so
+				"category":        "myNotificationCategory",
+				"sound":           "1107",
+			},
+			"id": m.ID, "ciphertext": secret, "iv": iv,
+		})
 		if err != nil || len(packed) <= most || text["body"] == "" {
 			return packed, err
 		}
@@ -143,23 +157,4 @@ func pack(device, key string, m push.Message) ([]byte, error) {
 		}
 		text["body"] = strings.ToValidUTF8(body[:len(body)*3/4], "") + "…"
 	}
-}
-
-// encrypt does what the app undoes: AES-256 in GCM mode, with the characters of
-// the key and of the iv taken as bytes.
-func encrypt(key string, text map[string]string) (secret, iv string, err error) {
-	plain, err := json.Marshal(text)
-	if err != nil {
-		return "", "", err
-	}
-	block, err := aes.NewCipher([]byte(key))
-	if err != nil {
-		return "", "", err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", "", err
-	}
-	iv = rand.Text()[:gcm.NonceSize()]
-	return base64.StdEncoding.EncodeToString(gcm.Seal(nil, []byte(iv), plain, nil)), iv, nil
 }

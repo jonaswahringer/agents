@@ -31,11 +31,8 @@ type phone struct {
 	test   push.Message
 }
 
-func (p *phone) Check(address string) error {
-	if address == "" {
-		return push.ErrAddress
-	}
-	return nil
+func (p *phone) Setup(server string, d push.Device) push.Setup {
+	return push.Setup{Address: server + "/" + d.Code, Key: d.Key}
 }
 
 func (p *phone) Send(ctx context.Context, to push.Device, m push.Message) error {
@@ -73,9 +70,9 @@ func (p *phone) Send(ctx context.Context, to push.Device, m push.Message) error 
 // links are the inbox's addresses, once the devices can reach it.
 type links struct{ on bool }
 
-func (l *links) Unit(k unit.Key) string      { return l.to("unit/" + k.Subject) }
-func (l *links) Report(id string) string     { return l.to("report/" + id) }
-func (l *links) Invite(device string) string { return l.to("invite/" + device) }
+func (l *links) Unit(k unit.Key) string  { return l.to("unit/" + k.Subject) }
+func (l *links) Report(id string) string { return l.to("report/" + id) }
+func (l *links) Home() string            { return l.to("") }
 
 func (l *links) to(path string) string {
 	if !l.on {
@@ -102,7 +99,7 @@ func newWorld(t *testing.T, devices ...string) *world {
 	t.Cleanup(func() { db.Close() })
 	w := &world{T: t, db: db, now: time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC), phone: &phone{broken: map[string]error{}, shown: map[string]map[string]push.Message{}}}
 	w.links = new(links)
-	w.pusher = &push.Pusher{Store: db, Service: w.phone, Inbox: w.links, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }}
+	w.pusher = &push.Pusher{Store: db, Service: w.phone, Address: "https://mini", Inbox: w.links, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }}
 	for _, name := range devices {
 		w.add(name)
 		if err := w.pusher.Test(t.Context(), name); err != nil {
@@ -112,13 +109,23 @@ func newWorld(t *testing.T, devices ...string) *world {
 	return w
 }
 
+// add takes in a device, and its app registers.
 func (w *world) add(name string) (key string) {
 	w.Helper()
-	d, err := w.pusher.Add(w.Context(), name, "x")
-	if err != nil {
+	err := w.pusher.Add(w.Context(), name)
+	setup, err2 := w.pusher.Setup(w.Context(), name)
+	if err := errors.Join(err, err2); err != nil {
 		w.Fatal(err)
 	}
-	return d.Key
+	w.register(setup, name)
+	return setup.Key
+}
+
+func (w *world) register(setup push.Setup, address string) {
+	w.Helper()
+	if err := w.pusher.Register(w.Context(), strings.TrimPrefix(setup.Address, "https://mini/"), address); err != nil {
+		w.Fatal(err)
+	}
 }
 
 var lodash = unit.Key{Vessel: "maintenance", Project: "tiro", Instance: "dependencies", Subject: "lodash"}
@@ -284,7 +291,7 @@ func TestLinksToTheInbox(t *testing.T) {
 	if err := w.pusher.Test(t.Context(), ""); err != nil {
 		t.Fatal(err)
 	}
-	if m := w.test; m.URL != "https://inbox/invite/iphone" || !strings.Contains(m.Body, "ten minutes") {
+	if m := w.test; m.URL != "https://inbox/" {
 		t.Errorf("the test: %+v", m)
 	}
 }
@@ -386,9 +393,6 @@ func TestDevicesAreOnTheirOwn(t *testing.T) {
 	if err := w.pusher.Test(t.Context(), "watch"); !errors.Is(err, push.ErrUnknown) {
 		t.Errorf("an unknown device: %v", err)
 	}
-	if _, err := w.pusher.Add(t.Context(), "mac", "x"); !errors.Is(err, push.ErrTaken) {
-		t.Errorf("the same name: %v", err)
-	}
 	if err := w.db.RemoveDevice(t.Context(), "mac"); err != nil {
 		t.Error(err)
 	}
@@ -451,7 +455,7 @@ func TestLostAnswers(t *testing.T) {
 			w.loses = false
 			want := meanwhile(w)
 			// The server has started again since, and knows only what is saved.
-			w.pusher = &push.Pusher{Store: w.db, Service: w.phone, Inbox: w.links, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }}
+			w.pusher = &push.Pusher{Store: w.db, Service: w.phone, Address: "https://mini", Inbox: w.links, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }}
 			w.look()
 			w.shows("iphone", want)
 		})
@@ -471,7 +475,7 @@ func TestLostAnswerToAnotherMessage(t *testing.T) {
 		w.loses = true
 		w.step("the answer gets lost", steps...)
 		w.loses = false
-		w.pusher = &push.Pusher{Store: w.db, Service: w.phone, Inbox: w.links, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }}
+		w.pusher = &push.Pusher{Store: w.db, Service: w.phone, Address: "https://mini", Inbox: w.links, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }}
 	}
 	w.step("two", start(at),
 		func(u *unit.Unit) error { return u.HandIn("pull_request", "https://1", true, at) },
@@ -511,4 +515,134 @@ func TestSavingFails(t *testing.T) {
 	if sent, err := w.db.AllSent(t.Context()); err != nil || len(sent) != 1 || len(w.rang) != 1 {
 		t.Errorf("saved %+v, %v; it rang for %q", sent, err, w.rang)
 	}
+}
+
+func TestSettingUp(t *testing.T) {
+	w := newWorld(t)
+	setup := func() push.Setup {
+		t.Helper()
+		s, err := w.pusher.Setup(t.Context(), "iphone")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	add := func(name string) error { return w.pusher.Add(t.Context(), name) }
+	if _, err := w.pusher.Setup(t.Context(), "iphone"); !errors.Is(err, push.ErrUnknown) {
+		t.Errorf("before it was added: %v", err)
+	}
+	if err := add("My iPhone"); err == nil {
+		t.Error("it takes any name")
+	}
+	if err := add("iphone"); err != nil {
+		t.Fatal(err)
+	}
+	first := setup()
+	if first.Connected || first.Tested || len(first.Key) != 32 || len(first.Address) < 30 {
+		t.Errorf("after adding it: %+v", first)
+	}
+	if err := w.pusher.Test(t.Context(), "iphone"); !errors.Is(err, push.ErrNotYet) || w.tries > 0 {
+		t.Errorf("a test before its app has registered: %v", err)
+	}
+	// Going back to the page must not change the key that the app has.
+	if err := add("iphone"); err != nil {
+		t.Errorf("a second time: %v", err)
+	}
+	if again := setup(); again.Key != first.Key || again.Address != first.Address {
+		t.Errorf("a second time: %+v, first %+v", again, first)
+	}
+	if err := w.pusher.Register(t.Context(), "guessed", "x"); !errors.Is(err, push.ErrUnknown) {
+		t.Errorf("an unknown code: %v", err)
+	}
+	w.register(first, "x")
+	if s := setup(); !s.Connected || s.Tested {
+		t.Errorf("after registering: %+v", s)
+	}
+	if err := w.pusher.Test(t.Context(), "iphone"); err != nil || !setup().Tested {
+		t.Errorf("the test: %v", err)
+	}
+	w.pusher.Address = ""
+	if err := add("mac"); !errors.Is(err, push.ErrAway) {
+		t.Errorf("a server that no device can reach: %v", err)
+	}
+}
+
+// Apple takes an address away when the app is removed, and the app gets a new
+// one when it is back.
+func TestTheAppIsGone(t *testing.T) {
+	w := newWorld(t, "iphone")
+	setup, err := w.pusher.Setup(t.Context(), "iphone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.broken["iphone"] = push.ErrGone
+	at := w.now
+	w.step("why?", start(at), func(u *unit.Unit) error { return u.Ask(at) })
+	w.broken["iphone"] = nil
+	before := w.tries
+	w.now = w.now.Add(time.Hour)
+	w.look()
+	if w.tries != before {
+		t.Error("it goes on sending to an address that is gone")
+	}
+	w.register(setup, "y")
+	w.look()
+	w.shows("iphone", "Question: lodash (tiro)")
+
+	// Hearing late that the old address is gone does not harm the new one.
+	devices, err := w.db.Devices(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := devices[0]
+	old.Address = "x"
+	if err := w.db.Gone(t.Context(), old); err != nil {
+		t.Fatal(err)
+	}
+	if devices, _ := w.db.Devices(t.Context()); devices[0].Address != "y" {
+		t.Errorf("the address is %q", devices[0].Address)
+	}
+}
+
+// A second browser on the same device sets it up under another name. The app
+// there can have only one key.
+func TestOneDeviceUnderTwoNames(t *testing.T) {
+	w := newWorld(t)
+	set := func(name, address string) push.Setup {
+		t.Helper()
+		err := w.pusher.Add(t.Context(), name)
+		setup, err2 := w.pusher.Setup(t.Context(), name)
+		if err := errors.Join(err, err2); err != nil {
+			t.Fatal(err)
+		}
+		w.register(setup, address)
+		return setup
+	}
+	code := func(s push.Setup) string { return strings.TrimPrefix(s.Address, "https://mini/") }
+	names := func(want ...string) {
+		t.Helper()
+		devices, err := w.db.Devices(t.Context())
+		var got []string
+		for _, d := range devices {
+			got = append(got, d.Name)
+		}
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("the devices are %q, want %q, %v", got, want, err)
+		}
+	}
+	first := set("macbook", "mac")
+	set("iphone", "phone")
+	second := set("macbook-work", "mac")
+	names("iphone", "macbook-work")
+	// The app still has the first one's address, and registers with it.
+	if err := w.pusher.Register(t.Context(), code(first), "mac"); !errors.Is(err, push.ErrUnknown) {
+		t.Errorf("the first name: %v", err)
+	}
+	if err := w.pusher.Knows(t.Context(), code(first)); !errors.Is(err, push.ErrUnknown) {
+		t.Errorf("the first name is known: %v", err)
+	}
+	if err := errors.Join(w.pusher.Knows(t.Context(), code(second)), w.pusher.Register(t.Context(), code(second), "mac")); err != nil {
+		t.Error(err)
+	}
+	names("iphone", "macbook-work")
 }

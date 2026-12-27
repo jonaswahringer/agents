@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/push"
@@ -11,8 +12,42 @@ import (
 // AddDevice saves a device, and fails with push.ErrTaken when its name is used.
 func (db *DB) AddDevice(ctx context.Context, d push.Device) error {
 	return db.inTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		done, err := tx.ExecContext(ctx, "INSERT INTO devices (name, address, key, tested) VALUES (?, ?, ?, ?) ON CONFLICT (name) DO NOTHING", d.Name, d.Address, d.Key, d.Tested)
+		done, err := tx.ExecContext(ctx, "INSERT INTO devices (name, code, address, key, tested) VALUES (?, ?, ?, ?, ?) ON CONFLICT (name) DO NOTHING", d.Name, d.Code, d.Address, d.Key, d.Tested)
 		return expectOne(done, err, push.ErrTaken)
+	})
+}
+
+// Register saves where the device with this code takes messages. One that was
+// new until now takes the place of any other with this address: it is the same
+// device under two names, and the app there can have only one key.
+func (db *DB) Register(ctx context.Context, code, address string) error {
+	return db.inTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		var before string
+		err := tx.QueryRowContext(ctx, "SELECT address FROM devices WHERE code = ?", code).Scan(&before)
+		if errors.Is(err, sql.ErrNoRows) {
+			return push.ErrUnknown
+		}
+		if err != nil {
+			return err
+		}
+		if before == "" {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM pushes WHERE device IN (SELECT name FROM devices WHERE address = ?)", address); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, "DELETE FROM devices WHERE address = ?", address); err != nil {
+				return err
+			}
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE devices SET address = ? WHERE code = ?", address, code)
+		return err
+	})
+}
+
+// Gone forgets a device's address, unless it has registered another one.
+func (db *DB) Gone(ctx context.Context, d push.Device) error {
+	return db.inTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "UPDATE devices SET address = '' WHERE code = ? AND address = ?", d.Code, d.Address)
+		return err
 	})
 }
 
@@ -43,8 +78,8 @@ func (db *DB) RemoveDevice(ctx context.Context, name string) error {
 // Devices returns every device, ordered by name.
 func (db *DB) Devices(ctx context.Context) ([]push.Device, error) {
 	return query(ctx, db.read, func(row scanner) (d push.Device, err error) {
-		return d, row.Scan(&d.Name, &d.Address, &d.Key, &d.Tested)
-	}, "SELECT name, address, key, tested FROM devices ORDER BY name")
+		return d, row.Scan(&d.Name, &d.Code, &d.Address, &d.Key, &d.Tested)
+	}, "SELECT name, code, address, key, tested FROM devices ORDER BY name")
 }
 
 // keepSent is how long a message is remembered after nothing waits any more.

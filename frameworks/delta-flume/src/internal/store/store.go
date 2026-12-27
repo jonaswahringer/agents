@@ -111,6 +111,16 @@ CREATE TABLE schedules (
 ) STRICT;
 `, `
 ALTER TABLE units ADD COLUMN stands INTEGER NOT NULL DEFAULT 0;
+`, `
+DROP TABLE devices; -- the apps on them have to register anew
+DELETE FROM pushes;
+CREATE TABLE devices ( -- that get a push
+  name    TEXT PRIMARY KEY,
+  code    TEXT NOT NULL UNIQUE, -- that the app on it shows to register
+  address TEXT NOT NULL,        -- empty until it has
+  key     TEXT NOT NULL,
+  tested  INTEGER NOT NULL
+) STRICT;
 `}
 
 // Entry is one line of the log: a step a unit took.

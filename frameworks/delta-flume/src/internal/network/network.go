@@ -23,6 +23,12 @@ func Public(ip netip.Addr) bool {
 	return ip.IsGlobalUnicast() && !Private(ip)
 }
 
+// Loopback reports whether a host is this machine, for itself only.
+func Loopback(host string) bool {
+	ip, err := netip.ParseAddr(host)
+	return err == nil && ip.Unmap().IsLoopback() || strings.EqualFold(host, "localhost")
+}
+
 // PrivateHost reports whether nobody on the internet can have a host's name or
 // address.
 func PrivateHost(host string) bool {

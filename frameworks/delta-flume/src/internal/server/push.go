@@ -16,22 +16,9 @@ func (s *Server) pushDevices(_ http.ResponseWriter, r *http.Request, _ access.To
 	return names, err
 }
 
-func (s *Server) addPushDevice(w http.ResponseWriter, r *http.Request, caller access.Token) (any, error) {
-	var in api.NewPushDevice
-	if err := read(w, r, &in); err != nil {
-		return nil, err
-	}
-	d, err := s.Push.Add(r.Context(), in.Name, in.Address)
-	if err != nil {
-		return nil, err
-	}
-	s.Log.Info("push device added", "name", d.Name, "by", caller.Name)
-	return api.Secret{Secret: d.Key}, nil
-}
-
 func (s *Server) removePushDevice(_ http.ResponseWriter, r *http.Request, caller access.Token) (any, error) {
 	name := r.PathValue("name")
-	if err := s.Push.Store.RemoveDevice(r.Context(), name); err != nil {
+	if err := s.Push.Remove(r.Context(), name); err != nil {
 		return nil, err
 	}
 	s.Log.Info("push device removed", "name", name, "by", caller.Name)
