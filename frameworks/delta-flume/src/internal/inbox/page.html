@@ -62,7 +62,7 @@
       <span class="quiet">{{.Age}}</span>
     </header>
     <h2>{{.Key.Subject}}</h2>
-    <p class="quiet">{{.Key.Project}}, {{.Key.Vessel}}/{{.Key.Instance}}</p>
+    <p class="quiet">{{.Key.Project}}, {{.Key.Vessel}}/{{.Key.Instance}}{{if .Pressing}}, {{.Priority}} priority{{end}}</p>
 
     {{if .Review}}<p class="text">{{.Message}}</p>
     {{else}}<p class="text">{{.Detail}}</p>

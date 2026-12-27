@@ -315,14 +315,30 @@ func TestThePage(t *testing.T) {
 	if _, page, _ := w.call("GET", "/inbox/", nil); !strings.Contains(page, "No checks ran on it.") || state() == before {
 		t.Errorf("it does not say that nothing was tested:\n%s", page)
 	}
-	if strings.Index(page, "detail of urgent") > strings.Index(page, "about good") {
-		t.Error("the most urgent is not first")
-	}
 	if !strings.Contains(header.Get("Content-Security-Policy"), "default-src 'none'") {
 		t.Errorf("the headers are %v", header)
 	}
 	if t.Failed() {
 		t.Log(page)
+	}
+}
+
+func TestTheNewestIsFirst(t *testing.T) {
+	w := newWorld(t)
+	w.connect("iphone")
+	at := func(subject string, p unit.Priority, ago time.Duration) api.Unit {
+		u := one(subject, unit.Failed)
+		u.Priority, u.UpdatedAt = p, w.now.Add(-ago)
+		return u
+	}
+	w.units = []api.Unit{at("oldest", unit.Critical, 3*time.Hour), at("newest", unit.Normal, 0), at("middle", unit.High, time.Hour)}
+	_, page, _ := w.call("GET", "/inbox/", nil)
+	newest, middle, oldest := strings.Index(page, "<h2>newest"), strings.Index(page, "<h2>middle"), strings.Index(page, "<h2>oldest")
+	if newest < 0 || newest > middle || middle > oldest {
+		t.Errorf("the newest is not first: %d, %d, %d", newest, middle, oldest)
+	}
+	if !strings.Contains(page[middle:oldest], "high priority") || !strings.Contains(page[oldest:], "critical priority") || strings.Contains(page[:middle], "priority") {
+		t.Errorf("the page does not say what is urgent:\n%s", page)
 	}
 }
 

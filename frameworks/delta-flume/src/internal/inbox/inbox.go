@@ -220,7 +220,7 @@ func (i *Inbox) show(w http.ResponseWriter, r *http.Request, code int, n notice)
 		return
 	}
 	page.Notice = n
-	if page.Desks, err = i.Triage.Desks(r.Context()); err != nil {
+	if page.Desks, err = i.Triage.Desks(r.Context()); err != nil && r.Context().Err() == nil {
 		i.Log.Warn("cannot tell where new ideas go", "error", err) // the rest of the page still helps
 	}
 	i.render(w, code, "inbox", page)

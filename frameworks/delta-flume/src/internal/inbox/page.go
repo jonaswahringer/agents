@@ -26,7 +26,7 @@ type page struct {
 	State string
 	// Desks are the places that take a new idea.
 	Desks []string
-	// Cards are the units that wait for the user, the most urgent one first.
+	// Cards are the units that wait for the user, the newest one first.
 	Cards        []card
 	Unread, Read []report
 	Others       []other
@@ -68,10 +68,7 @@ func newPage(units []api.Unit, unread, read []unit.Report, now time.Time) (page,
 		})
 	}
 	slices.SortStableFunc(p.Cards, func(a, b card) int {
-		if a.Priority != b.Priority {
-			return int(b.Priority) - int(a.Priority)
-		}
-		return a.UpdatedAt.Compare(b.UpdatedAt)
+		return b.UpdatedAt.Compare(a.UpdatedAt)
 	})
 	for _, r := range unread {
 		p.Unread = append(p.Unread, report{r, ago(now.Sub(r.At))})
@@ -81,6 +78,10 @@ func newPage(units []api.Unit, unread, read []unit.Report, now time.Time) (page,
 	}
 	return p, err
 }
+
+// Pressing reports whether the card has to say its priority, because it is above
+// the usual one.
+func (c card) Pressing() bool { return c.Priority > unit.Normal }
 
 func words(s unit.Status) string { return strings.ReplaceAll(string(s), "_", " ") }
 
