@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Runs the installer suite, tool suites, skill-owned scripts/test.sh suites, and
-# every Go module in a framework's src/ folder or under tools/.
+# every Go module in frameworks/ or tools/.
 # Suites are found on disk, so a new tool with tests needs no change here.
 # PYTHON picks the interpreter, e.g. PYTHON=/usr/bin/python3 to check 3.9.
 
@@ -68,7 +68,7 @@ go_suite() (
   go vet ./... && go test ./...
 )
 
-for mod in "$ROOT"/frameworks/*/src/go.mod "$ROOT"/tools/*/go.mod; do
+for mod in "$ROOT"/frameworks/*/go.mod "$ROOT"/tools/*/go.mod; do
   [[ -f "$mod" ]] || continue
   dir="${mod%/go.mod}"
   if command -v go >/dev/null 2>&1; then

@@ -8,7 +8,7 @@ import (
 )
 
 // Priority says which unit leaves the queue first. The trigger sets it, and
-// flume never changes the one it stores.
+// delta-flume never changes the one it stores.
 type Priority int
 
 const (

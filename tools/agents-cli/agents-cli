@@ -1625,7 +1625,8 @@ sync_skills() {
     return
   fi
   SHOW_SKILL_PROGRESS=0
-  local skill_progress_pid="" skill_progress_output skill_progress_traps
+  # Not local: Bash 5.3 forgets local variables before it runs an EXIT trap.
+  skill_progress_pid=""
   skill_progress_output="$(mktemp "${TMPDIR:-/tmp}/agents-skill-progress.XXXXXX")"
   skill_progress_traps="$(trap -p EXIT INT TERM HUP)"
   exec 7>&2
