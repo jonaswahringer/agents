@@ -24,6 +24,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .rb-layer :is(.rb-bar > *, .rb-tools, .rb-toast) { transition: opacity .16s, display .16s allow-discrete; }
   .rb-layer [hidden] { opacity: 0; pointer-events: none; }
+  .rb-dock { transition: bottom .16s; }
   @starting-style { .rb-layer :is(.rb-bar > *, .rb-tools, .rb-toast) { opacity: 0; } }
 }
 @media (hover: none) { .rb-layer button, .rb-editor button { min-height: 44px; } .rb-bar:not(.rb-open) .rb-mode { padding: 0 13px; } }
@@ -344,7 +345,8 @@
       if (!good) { delete c.was; delete c.now; }
       if (!c.hide && c.now === undefined) changes.delete(id);
     }
-    const keep = () => { try { localStorage.setItem(KEY, JSON.stringify({ files, changes: pack(changes) })); } catch {} };
+    let kept = true; // a page in a sandboxed frame has no storage
+    const keep = () => { try { localStorage.setItem(KEY, JSON.stringify({ files, changes: pack(changes) })); } catch { kept = false; } };
     const textOf = b => { const c = changes.get(b.id); return c?.now !== undefined && fits(b.id, c) ? c.now : original(b); };
 
     /** The block with the reader's text, without what other scripts added to the page. */
@@ -371,13 +373,16 @@
     const said = h('div'), undoButton = button('Undo', undo);
     const toast = h('div', { className: 'rb-toast', hidden: true }, said, undoButton);
     toast.setAttribute('role', 'status');
-    const layer = h('div', { className: 'rb-layer' }, h('div', { className: 'rb-dock' }, toast, bar), tools);
+    const dock = h('div', { className: 'rb-dock' }, toast, bar);
+    const layer = h('div', { className: 'rb-layer' }, dock, tools);
     layer.setAttribute('data-gloss-skip', '');
     document.body.prepend(layer); // the first tab stop
 
-    let quiet;
+    let quiet, warned = false;
     function say(text, canUndo) {
-      said.textContent = text;
+      const warn = canUndo && !kept && !warned;
+      warned ||= warn;
+      said.textContent = warn ? `${text} This page can’t keep edits, so save the file before you leave.` : text;
       undoButton.hidden = !canUndo;
       toast.hidden = false;
       clearTimeout(quiet);
@@ -622,24 +627,26 @@
     async function save() {
       if (!closeEditor(true)) return;
       const html = fileWith(base, changes);
-      const last = decodeURIComponent(location.pathname.split('/').pop());
-      let file = /\.html?$/i.test(last) ? last : `${document.title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'report'}.html`;
+      // Only a file on disk has a name of its own. Elsewhere the address is what the site made up.
+      const last = location.protocol === 'file:' ? decodeURIComponent(location.pathname.split('/').pop()) : '';
+      let told, file = /\.html?$/i.test(last) ? last : `${document.title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'report'}.html`;
       try {
         fileHandle ??= await showSaveFilePicker({ suggestedName: file, types: [{ accept: { 'text/html': ['.html', '.htm'] } }] });
         const out = await fileHandle.createWritable();
         await out.write(html);
         await out.close();
-        file = fileHandle.name;
+        told = `Saved as ${fileHandle.name}.`;
       } catch (error) {
         if (error.name === 'AbortError') return;
         const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
         h('a', { href: url, download: file }).click();
         setTimeout(() => URL.revokeObjectURL(url), 10000);
+        told = `Look in your downloads for ${file}.`; // the page isn't told whether it got there
       }
       files = [...new Set([...files, pack(new Map([...changes].filter(([id, c]) => fits(id, c))))])].slice(-20);
       keep();
       render();
-      say(`Saved as ${file}.${hidden.size ? ' Hidden blocks are still in the file and can be restored.' : ''}`);
+      say(`${told}${hidden.size ? ' Hidden parts are still in it and can be restored.' : ''}`);
     }
 
     /* Events */
@@ -694,6 +701,17 @@
       e.preventDefault();
       keys[e.key]();
     });
+    /* A frame can be as tall as the report, with only a part of it on the screen. Only an
+       observer's first report tells which part, also across origins, so it is asked again and again. */
+    if (window !== window.top) {
+      const page = document.documentElement;
+      const look = new IntersectionObserver(([{ intersectionRect: seen }]) => {
+        if (seen.height) dock.style.bottom = `${Math.max(0, innerHeight - seen.bottom) + 16}px`;
+        look.unobserve(page);
+        setTimeout(() => look.observe(page), 200);
+      });
+      look.observe(page);
+    }
     addEventListener('resize', place);
     addEventListener('load', place);
 

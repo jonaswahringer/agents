@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -93,7 +94,7 @@ for (const [name, size] of [['wide', { width: 1280, height: 850 }], ['narrow', {
     // A browser that can't write files downloads the page instead.
     await page.run(() => { delete window.showSaveFilePicker; window.showSaveFilePicker = undefined; });
     await page.click('.rb-bar button', 'Save file');
-    await page.until(() => /^Saved as/.test(document.querySelector('.rb-toast').textContent));
+    await page.until(() => /^Look in your downloads for/.test(document.querySelector('.rb-toast').textContent));
     let file;
     for (let i = 0; i < 100 && !file; i++) { file = readdirSync(downloads).find(f => f.endsWith('.html')); await new Promise(r => setTimeout(r, 30)); }
     assert.ok(file, 'the browser downloaded the file');
@@ -350,6 +351,44 @@ test('text that editing would damage is only offered for hiding', async () => {
   assert.equal((await block(page, 'ul-the-kettle-boils-nine-times')).text, '- 5 * 3 and [a] stay\n- top\n  - deep\n    - deeper');
   await assert.rejects(page.run(() => window.ReportBlocks.setText('table-step-minutes-order-1-kettle', 'a | b\nc')), /Line 2 has 1 cells, but this table has 2 columns/);
   await assert.rejects(page.run(() => window.ReportBlocks.setText('options', ' ')), /Hide the block instead/);
+});
+
+test('in a sandboxed frame as tall as the report, as in T3 Code', async () => {
+  // The frame answers questions, because a sandboxed page can't be read from outside.
+  const talk = '<script>addEventListener("message", async e => parent.postMessage(await eval(e.data) ?? null, "*"))</script></body>';
+  const outer = '<!doctype html><body style="margin:0"><div style="height:600px"></div><iframe src="/Name%20of%20the%20thread.html" sandbox="allow-scripts allow-forms allow-popups allow-downloads" style="width:728px;height:1500px;border:0"></iframe><div style="height:600px"></div>';
+  const server = createServer((q, a) => a.setHeader('content-type', 'text/html; charset=utf-8').end(q.url === '/' ? outer : readFileSync(report, 'utf8').replace(/<\/body>(?![^]*<\/body>)/, () => talk)));
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  try {
+    const downloads = mkdtempSync(join(folder, 'frame-'));
+    const page = await browser.page({ width: 760, height: 800, scale: 1, downloads });
+    await page.go(`http://127.0.0.1:${server.address().port}/`);
+    const ask = (fn, ...args) => page.run(code => new Promise(done => {
+      addEventListener('message', e => done(e.data), { once: true });
+      document.querySelector('iframe').contentWindow.postMessage(code, '*');
+    }), `(${fn})(...${JSON.stringify(args)})`);
+    const said = () => ask(() => document.querySelector('.rb-toast > div').textContent);
+
+    // Wherever the reader has scrolled to, the pencil is in the corner of the screen.
+    for (const y of [200, 700, 1100]) {
+      await page.run(y => scrollTo(0, y), y);
+      let at;
+      for (let i = 0; i < 80; i++) {
+        at = await ask(() => document.querySelector('.rb-mode').getBoundingClientRect().bottom) + await page.run(() => document.querySelector('iframe').getBoundingClientRect().top);
+        if (Math.abs(at - 784) < 2) break;
+        await new Promise(r => setTimeout(r, 25));
+      }
+      assert.ok(Math.abs(at - 784) < 2, `at ${y} the pencil ends at ${at} of 800`);
+    }
+    await ask(() => window.ReportBlocks.hide('options'));
+    assert.match(await said(), /can’t keep edits, so save the file before you leave/);
+    await ask(() => { document.querySelector('.rb-mode').click(); [...document.querySelectorAll('.rb-bar button')].find(b => b.textContent === 'Save file').click(); });
+    let file;
+    for (let i = 0; i < 100 && !file; i++) { file = readdirSync(downloads).find(f => f.endsWith('.html')); await new Promise(r => setTimeout(r, 30)); }
+    assert.equal(file, 'Tea-shop-Slow-mornings.html', 'the report’s own name, not the frame’s');
+    assert.equal(await said(), 'Look in your downloads for Tea-shop-Slow-mornings.html. Hidden parts are still in it and can be restored.');
+    if (SHOTS) await shot(page, 'frame');
+  } finally { server.closeAllConnections(); server.close(); }
 });
 
 test('without JavaScript the report and a saved copy read normally', async () => {

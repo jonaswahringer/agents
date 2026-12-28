@@ -22,9 +22,9 @@ The report opens for reading: no buttons and no marks, only a faint pencil at th
 - **Edit mode, keyboard:** ↑ ↓ choose a block, ← its box, Enter edits, Delete hides or restores, `o` brings the original text back, `z` undoes, Esc ends. In the text field, ⌘/Ctrl+Enter keeps and Esc cancels.
 - Hiding a heading hides its section.
 - Text is edited as `**bold**`, `*italic*`, `` `code` ``, `[link](https://…)`; lists have one line per item, tables one line per row with `|` between cells.
-- In edit mode, **Copy edits** copies a readable list for the agent. **Save file** writes the report with the changes in it: it overwrites a file you choose where the browser allows that (Chrome, Edge), elsewhere it downloads a copy.
+- In edit mode, **Copy edits** copies a readable list for the agent. **Save file** writes the report with the changes in it: it overwrites a file you choose where the browser allows that (Chrome, Edge), elsewhere it downloads a copy, named after the file or else the report's title.
 
-Changes stay in that browser until they are saved. A saved file still contains hidden blocks and original texts, so they can be restored. To pass a report on without them, have the agent delete them.
+Changes stay in that browser until they are saved. Shown inside T3 Code, a report has no storage: edits are gone when the page reloads, so the reader is told to save. A saved file still contains hidden blocks and original texts, so they can be restored. To pass a report on without them, have the agent delete them.
 
 ## Write reports that edit well
 
