@@ -108,7 +108,39 @@ export async function openBrowser(binary = findBrowser()) {
           await call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
           for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
         },
+        /** Twice on a word in the text, by mouse or by finger. */
+        async double(word) {
+          const at = await page.run(word => {
+            const walk = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT);
+            while (walk.nextNode()) {
+              const from = walk.currentNode.data.indexOf(word);
+              if (from < 0) continue;
+              const range = document.createRange();
+              range.setStart(walk.currentNode, from);
+              range.setEnd(walk.currentNode, from + word.length);
+              if (range.getBoundingClientRect().bottom > innerHeight - 80 || range.getBoundingClientRect().top < 0) walk.currentNode.parentElement.scrollIntoView({ block: 'center', behavior: 'instant' });
+              const r = range.getClientRects()[0];
+              return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+            }
+          }, word);
+          if (!at) throw new Error(`Not in the text: ${word}`);
+          for (const clickCount of [1, 2]) {
+            if (touch) {
+              await call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+              await call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+            } else for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount });
+          }
+        },
         async type(text) { await call('Input.insertText', { text }); },
+        /** Copies the text, also as HTML, and pastes it the way a person does. */
+        async paste(text) {
+          await page.run(text => {
+            document.addEventListener('copy', e => { e.preventDefault(); e.stopPropagation(); for (const type of ['text/html', 'text/plain']) e.clipboardData.setData(type, text); }, { once: true, capture: true });
+            document.execCommand('copy');
+          }, text);
+          await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'v', modifiers: 4, commands: ['paste'] });
+          await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'v', modifiers: 4 });
+        },
         async key(key, modifiers = 0) {
           const code = { Enter: 13, Escape: 27, Tab: 9, Delete: 46, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37 }[key] ?? key.toUpperCase().charCodeAt(0);
           const text = key === 'Enter' ? '\r' : key.length === 1 && !modifiers ? key : undefined;

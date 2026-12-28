@@ -31,6 +31,8 @@ async function open(options, file = report) {
   return page;
 }
 const shot = async (page, name) => { if (SHOTS) writeFileSync(join(SHOTS, `${name}.png`), await page.shot()); };
+const controls = page => page.run(() => [...document.querySelectorAll('.rb-layer button, .rb-tools, .rb-on, .rb-edited')].filter(e => !e.closest('[hidden]') && e.getClientRects().length).map(e => e.className));
+const sentence = page => page.run(() => document.querySelector('.rb-sentence')?.textContent ?? null);
 const healthy = page => { assert.deepEqual(page.errors, []); assert.deepEqual(page.dialogs, []); };
 
 for (const [name, size] of [['wide', { width: 1280, height: 850 }], ['narrow', { width: 390, height: 800, touch: true }]]) {
@@ -38,7 +40,10 @@ for (const [name, size] of [['wide', { width: 1280, height: 850 }], ['narrow', {
     const downloads = mkdtempSync(join(folder, 'saved-'));
     const page = await browser.page({ ...size, downloads });
     await page.go(pathToFileURL(report).href);
-    if (size.touch) await page.click('.rb-bar button', 'Edit');
+    if (!size.touch) await page.hover('p', 'The queue starts at 8:10 and is gone by 9:05.');
+    assert.deepEqual(await controls(page), ['rb-mode'], 'while reading there is only the pencil');
+    await shot(page, `${name}-0-read`);
+    await page.click('.rb-mode');
     const pick = async (selector, text) => (size.touch ? page.click(selector, text) : page.hover(selector, text));
 
     // Hiding a heading hides its section, and Undo brings it back.
@@ -93,7 +98,7 @@ for (const [name, size] of [['wide', { width: 1280, height: 850 }], ['narrow', {
     for (let i = 0; i < 100 && !file; i++) { file = readdirSync(downloads).find(f => f.endsWith('.html')); await new Promise(r => setTimeout(r, 30)); }
     assert.ok(file, 'the browser downloaded the file');
     const saved = readFileSync(join(downloads, file), 'utf8');
-    assert.doesNotMatch(saved, /<div class="rb-|class="gloss-(link|term|back)|contenteditable/, 'no controls and no glossary marks in the file');
+    assert.doesNotMatch(saved, /<div class="rb-|class="gloss-(link|term|back)| contenteditable="/, 'no controls and no glossary marks in the file');
     assert.equal(saved.match(/<script/g).length, 2);
     healthy(page);
 
@@ -103,11 +108,12 @@ for (const [name, size] of [['wide', { width: 1280, height: 850 }], ['narrow', {
     const again = await open(size, copy);
     assert.equal(await shown(again, 'The numbers come'), false);
     assert.equal(await again.run(() => document.querySelectorAll('table tr').length), 4);
-    assert.equal(await again.run(() => document.querySelector('.rb-bar span').textContent), '3 edits');
+    assert.equal(await again.run(() => document.querySelector('.rb-bar > span').textContent), '3 edits');
     assert.equal(await again.run(() => window.ReportBlocks.describe()).then(d => d.split('\n\n').sort().join()), edits.split('\n\n').sort().join());
     assert.ok(await again.run(() => window.ReportBlocks.html()) === saved, 'saving again changes nothing');
     await shot(again, `${name}-4-reopened`);
-    if (size.touch) await again.click('.rb-bar button', 'Edit');
+    assert.deepEqual(await controls(again), ['rb-mode'], 'a saved file opens for reading');
+    await again.click('.rb-mode');
     await again.click('.rb-bar button', 'Reset');
     assert.equal(await shown(again, 'The numbers come'), true);
     assert.deepEqual(await again.run(() => [...document.querySelectorAll('table tr')].map(r => r.textContent)), ['StepMinutes', 'Order1', 'Kettle7', 'Steeping3']);
@@ -116,10 +122,85 @@ for (const [name, size] of [['wide', { width: 1280, height: 850 }], ['narrow', {
   });
 }
 
+for (const [name, size] of [['mouse', {}], ['touch', { width: 390, height: 800, touch: true }]]) {
+  test(`${name}: twice on a sentence edits only that sentence, while reading`, async () => {
+    const page = await open(size);
+    const height = () => page.run(() => document.querySelector('main').offsetHeight);
+    const lead = () => page.run(() => document.querySelector('.meta + p').innerHTML);
+    const [first, tall] = [await lead(), await height()];
+    await page.double('waiting for');
+    assert.equal(await sentence(page), 'Seven of them are spent waiting for the kettle, not for the staff.');
+    if (!size.touch) assert.equal(await height(), tall, 'nothing moves');
+    await shot(page, `${name}-sentence`);
+    await page.key('Escape');
+    assert.equal(await lead(), first);
+
+    // Typing lands where the click was, also behind bold text. Enter keeps it.
+    await page.double('minutes');
+    assert.equal(await sentence(page), 'Between 8 and 9 a guest waits **eleven minutes** for a pot.');
+    await page.type('X');
+    assert.match(await sentence(page), /eleven minX?uX?tX?es|eleven mi?nX?utes/);
+    await page.key('Enter');
+    assert.match(await lead(), /<strong>eleven \w*X\w*<\/strong> for a pot\. Seven of them .*<a href="#options">the options<\/a>\.$/);
+    assert.deepEqual((await controls(page)).filter(c => c !== ''), ['rb-mode rb-unsaved'], 'back to reading, with a dot for the unsaved edit');
+    await page.click('.rb-toast button', 'Undo');
+    assert.equal(await lead(), first);
+
+    // Going elsewhere keeps the edit. Items and cells work the same way.
+    await page.double('two small');
+    await page.run(() => getSelection().selectAllChildren(document.querySelector('.rb-sentence')));
+    await page.type('three small');
+    await page.double('Kettle');
+    assert.equal(await sentence(page), 'Kettle');
+    await page.type('!');
+    await page.key('Enter');
+    assert.equal((await block(page, 'ul-the-kettle-boils-nine-times')).text, '- The kettle boils nine times an hour.\n- Each boil fills three pots:\n  - one large\n  - three small\n- Nobody refills it `before` it is empty.');
+    assert.match((await block(page, 'table-step-minutes-order-1-kettle')).text, /\nK\w*!\w* \| 7\n/);
+
+    // Emptied, a sentence or an item goes; a whole paragraph stays.
+    for (const word of ['one large', 'Seven of', 'gone by']) {
+      await page.double(word);
+      await page.run(() => getSelection().selectAllChildren(document.querySelector('.rb-sentence')));
+      await page.key('Delete');
+      await page.key('Enter');
+    }
+    assert.doesNotMatch((await block(page, 'ul-the-kettle-boils-nine-times')).text, /one large/);
+    assert.match(await lead(), /for a pot\. A second kettle/);
+    assert.equal(await shown(page, 'The queue starts at 8:10'), true);
+
+    // Links and code behave as on any page; a styled line says why nothing happens.
+    await page.double('wait = order');
+    assert.equal(await sentence(page), null);
+    await page.double('This line has');
+    assert.equal(await sentence(page), null);
+    assert.match(await page.run(() => document.querySelector('.rb-toast').textContent), /only be hidden/);
+    healthy(page);
+  });
+}
+
+test('switching modes leaves the page where it is', async () => {
+  const page = await open();
+  await page.run(() => scrollTo(0, 420));
+  const place = () => page.run(() => [scrollY, document.querySelector('main').offsetHeight].join());
+  const before = await place();
+  await page.key('e');
+  assert.equal(await page.run(() => document.querySelectorAll('.rb-on').length), 1);
+  assert.equal(await place(), before);
+  await page.double('Both options');
+  assert.equal(await sentence(page), 'Both options keep the menu as it is.', 'the same double click works in edit mode');
+  await page.type('e');
+  assert.match(await sentence(page), /e/, 'an e in a sentence is just an e');
+  await page.key('Escape');
+  await page.key('e');
+  assert.deepEqual((await controls(page)), ['rb-mode']);
+  assert.equal(await page.run(() => document.querySelector('main').offsetHeight), +before.split(',')[1]);
+  healthy(page);
+});
+
 test('everything works from the keyboard', async () => {
   const page = await open();
   await page.key('Tab');
-  assert.equal(await page.run(() => document.activeElement.textContent), 'Edit', 'the first tab stop');
+  assert.equal(await page.run(() => document.activeElement.className), 'rb-mode', 'the first tab stop');
   await page.key('Enter');
   assert.equal(await page.run(() => document.activeElement.tagName), 'H1');
   for (let i = 0; i < 2; i++) await page.key('ArrowDown');
@@ -141,7 +222,7 @@ test('everything works from the keyboard', async () => {
   await page.key('z');
   assert.equal(await shown(page, 'The numbers come'), true);
   await page.key('Escape');
-  assert.equal(await page.run(() => document.activeElement.textContent), 'Edit');
+  assert.equal(await page.run(() => document.activeElement.className), 'rb-mode');
   healthy(page);
 });
 
@@ -161,7 +242,7 @@ test('a draft survives closing the page, and is dropped once the edits are in th
   assert.equal(await shown(kept, 'The numbers come'), false);
   const moved = await reopen(html => html.replace('Both options keep the menu as it is.', 'Both options keep the menu as short.'));
   assert.equal(await shown(moved, 'Both options keep the menu as short.'), true, 'an edit never replaces text it was not made on');
-  assert.equal(await moved.run(() => document.querySelector('.rb-bar span').textContent), '2 edits, 1 no longer fits this version');
+  assert.equal(await moved.run(() => document.querySelector('.rb-bar > span').textContent), '2 edits, 1 no longer fits this version');
   assert.match(await moved.run(() => window.ReportBlocks.describe()), /made on another version/);
   const done = await reopen(html => html.replace(/<aside>[^]*?<\/aside>/, '').replace('<p>Both options keep the menu as short.', '<p data-block="p-both-options-keep-the-menu">The menu stays.'));
   assert.equal(await done.run(() => window.ReportBlocks.describe().trim()), 'Edits to “Tea shop · Slow mornings”');
@@ -208,17 +289,28 @@ describe('hostile text', () => {
     healthy(again);
   });
 
+  test('a sentence never becomes markup', async () => {
+    const page = await open();
+    for (const text of ATTACKS) {
+      await page.double('gone by');
+      await page.run(() => getSelection().selectAllChildren(document.querySelector('.rb-sentence')));
+      await page.paste(text);
+      assert.equal(await sentence(page), text.replace(/\s+/g, ' '));
+      await page.key('Enter');
+      assert.deepEqual(await inspect(page), clean, text);
+      await page.run(() => window.ReportBlocks.undo());
+    }
+    healthy(page);
+  });
+
   test('pasted HTML arrives as text', async () => {
     const page = await open();
+    await page.click('.rb-mode');
     await page.hover('p', 'The queue starts at 8:10 and is gone by 9:05.');
     await page.click('.rb-tools button', 'Edit');
-    await page.run(() => {
-      document.activeElement.select();
-      const data = new DataTransfer();
-      data.setData('text/html', '<img src=x onerror=alert(1)><b>bold</b>');
-      document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-      document.execCommand('insertHTML', false, '<img src=x onerror=alert(1)>');
-    });
+    await page.run(() => document.activeElement.select());
+    await page.paste('<img src=x onerror=alert(1)><b>bold</b>');
+    assert.equal(await page.run(() => document.activeElement.value), '<img src=x onerror=alert(1)><b>bold</b>');
     await page.click('.rb-editor button', 'Keep');
     assert.deepEqual(await inspect(page), clean);
     healthy(page);
@@ -239,6 +331,7 @@ describe('hostile text', () => {
     const file = join(folder, 'forged.html');
     writeFileSync(file, readFileSync(report, 'utf8').replace('<p>The queue', '<p data-block="x" data-block-was="<img src=x onerror=alert(1)>">The queue').replace('<table>', '<table data-block-was="no table">'));
     const forged = await open({}, file);
+    await forged.click('.rb-mode');
     await forged.click('.rb-bar button', 'Reset');
     assert.deepEqual(await inspect(forged), clean);
     healthy(forged);
