@@ -42,7 +42,7 @@ export async function openBrowser(binary = findBrowser()) {
 
   return {
     /** A tab with its own storage. `touch` makes it a phone without a mouse. */
-    async page({ width = 1200, height = 850, touch = false, downloads, context } = {}) {
+    async page({ width = 1200, height = 850, touch = false, scale = 2, downloads, context } = {}) {
       const { browserContextId } = context ?? await send('Target.createBrowserContext');
       const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
       const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
@@ -56,7 +56,7 @@ export async function openBrowser(binary = findBrowser()) {
         if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
       });
       await Promise.all([call('Page.enable'), call('Runtime.enable')]);
-      await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: touch });
+      await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: touch });
       if (touch) {
         await call('Emulation.setTouchEmulationEnabled', { enabled: true });
         await call('Emulation.setEmulatedMedia', { features: [{ name: 'hover', value: 'none' }, { name: 'pointer', value: 'coarse' }] });
