@@ -10,6 +10,7 @@ and the server answers nothing that comes without it.
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import secrets
+import socketserver
 import sys
 
 from . import private, protocol
@@ -110,6 +111,12 @@ class Server(ThreadingHTTPServer):
         self.path = ("/" + key + protocol.PATH).encode("ascii")
         self.allowed, self.open_store = {login.lower() for login in allowed if login}, open_store
         super().__init__((ADDRESS, port), Handler)
+
+    def server_bind(self):
+        # HTTPServer.server_bind also looks up a name for the address. Nothing here needs it,
+        # and on some Macs the answer takes 35 seconds.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
     def handle_error(self, request, client_address):
         error = sys.exc_info()[1]

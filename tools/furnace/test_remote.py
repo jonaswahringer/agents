@@ -299,6 +299,11 @@ class SafetyTests(TwoMachines):
         self.assertEqual(server.ADDRESS, "127.0.0.1")
         self.assertIn("answering on http://127.0.0.1:", self.log.read_text())
 
+    def test_the_server_starts_without_looking_up_a_name(self):
+        with mock.patch("socket.getfqdn", side_effect=AssertionError("a name lookup can take 35 seconds")):
+            with server.Server(0, [LOGIN], "k" * 32, None) as started:
+                self.assertEqual(started.server_address, (server.ADDRESS, started.server_port))
+
     def test_the_log_names_the_change_but_no_texts(self):
         self.join()
         self.laptop("add", "Private title")
