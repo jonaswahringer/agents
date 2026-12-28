@@ -140,6 +140,39 @@ class FurnaceTests(unittest.TestCase):
         with sqlite3.connect(queue / "jobs.sqlite3") as db:
             self.assertEqual(db.execute("SELECT status FROM jobs").fetchone()[0], "cancelled")
 
+    def test_a_database_of_the_released_version_opens_unchanged_and_stays_usable_by_it(self):
+        self.state.mkdir()
+        released = """
+            CREATE TABLE items (
+                id TEXT PRIMARY KEY, title TEXT NOT NULL, repo TEXT, brief TEXT NOT NULL,
+                done_when TEXT NOT NULL, priority INTEGER NOT NULL, status TEXT NOT NULL,
+                created TEXT NOT NULL, updated TEXT NOT NULL, run_id TEXT, result TEXT NOT NULL);
+            CREATE TABLE runs (
+                id TEXT PRIMARY KEY, item_id TEXT NOT NULL, owner TEXT NOT NULL,
+                started TEXT NOT NULL, updated TEXT NOT NULL, status TEXT NOT NULL,
+                resume_job TEXT, resume_state TEXT, result TEXT NOT NULL);
+            CREATE TABLE history (
+                sequence INTEGER PRIMARY KEY, item_id TEXT NOT NULL, at TEXT NOT NULL,
+                event TEXT NOT NULL, data TEXT NOT NULL);
+            CREATE UNIQUE INDEX active_repo ON items(repo) WHERE status IN ('running', 'waiting_quota');"""
+        # The released version inserts by position, so a new column would break it.
+        insert = "INSERT INTO items VALUES(?,?,?,?,?,?,?,?,?,?,?)"
+        row = ("aaaaaaaaaaaa", "Old", "/gone/project", "b", "d", 3, "review", "2026-10-01T00:00:00+00:00",
+               "2026-10-02T00:00:00+00:00", "run-1", '{"summary": "Kept"}')
+        with sqlite3.connect(self.state / "furnace.sqlite3") as db:
+            db.executescript(released)
+            db.execute(insert, row)
+            db.execute("INSERT INTO runs VALUES('run-1','aaaaaaaaaaaa','me','s','u','review',NULL,NULL,'{}')")
+            db.execute("INSERT INTO history(item_id,at,event,data) VALUES('aaaaaaaaaaaa','t','added','{}')")
+            before = list(db.iterdump())
+        shown = self.command("show", "aaaaaaaaaaaa")
+        self.assertEqual((shown["repo"], shown["result"], len(shown["runs"]), len(shown["history"])),
+                         ("/gone/project", {"summary": "Kept"}, 1, 1))
+        with sqlite3.connect(self.state / "furnace.sqlite3") as db:
+            self.assertLessEqual(set(before), set(db.iterdump()))
+            db.execute(insert, ("bbbbbbbbbbbb",) + row[1:9] + (None, "{}"))
+        self.assertEqual(len(self.command("list")), 2)
+
     def checkpoint_error(self, item, status):
         path = self.home / "blocked-checkpoint.json"
         path.write_text(json.dumps({"summary": "Attempted transition"}))
