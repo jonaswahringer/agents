@@ -11,15 +11,26 @@
 .rb-dock { position: fixed; left: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: calc(100vw - 32px); pointer-events: none; }
 .rb-dock > * { pointer-events: auto; }
 .rb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.rb-bar:not(.rb-quiet), .rb-toast { padding: 8px; border: 1px solid var(--line); border-radius: calc(var(--radius) + 4px); background: var(--bg); color: var(--fg); }
-.rb-bar span { padding: 0 6px; color: var(--muted); font-size: .9rem; }
+.rb-bar.rb-panel, .rb-toast { padding: 8px; border: 1px solid var(--line); border-radius: calc(var(--radius) + 4px); background: var(--bg); color: var(--fg); }
+.rb-bar > span { padding: 0 6px; color: var(--muted); font-size: .9rem; }
 .rb-toast { display: flex; align-items: center; gap: 10px; padding-left: 14px; font-size: .9rem; }
-@media (max-width: 40rem) { .rb-bar:not(.rb-open) button ~ button { display: none; } } /* on a phone, reading comes first */
-@media (hover: hover) { .rb-quiet:not(:focus-within) { opacity: 0; pointer-events: none; } }
-@media (hover: none) { .rb-layer button, .rb-editor button { min-height: 44px; } }
+/* While reading, the pencil is all there is. */
+.rb-layer .rb-mode { position: relative; display: flex; align-items: center; gap: 6px; }
+.rb-bar:not(.rb-open) .rb-mode { padding: 0 9px; border-radius: 99px; background: var(--bg); color: var(--muted); }
+.rb-mode span:empty { display: none; }
+.rb-bar:not(.rb-open) .rb-mode:is(:hover, :focus-visible) { color: var(--fg); }
+.rb-mode svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.rb-unsaved::after { content: ""; position: absolute; top: -2px; right: -2px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent-2); }
+@media (prefers-reduced-motion: no-preference) {
+  .rb-layer :is(.rb-bar > *, .rb-tools, .rb-toast) { transition: opacity .16s, display .16s allow-discrete; }
+  .rb-layer [hidden] { opacity: 0; pointer-events: none; }
+  @starting-style { .rb-layer :is(.rb-bar > *, .rb-tools, .rb-toast) { opacity: 0; } }
+}
+@media (hover: none) { .rb-layer button, .rb-editor button { min-height: 44px; } .rb-bar:not(.rb-open) .rb-mode { padding: 0 13px; } }
 .rb-on { outline: 2px solid var(--line); outline-offset: 5px; border-radius: 2px; }
 .rb-on:focus-visible { outline-color: var(--link); }
 .rb-edited { box-shadow: -7px 0 0 var(--bg), -9px 0 0 var(--accent-2); }
+.rb-sentence { border-radius: 2px; outline: 2px solid var(--accent); outline-offset: 2px; background: var(--bg); color: var(--fg); white-space: pre-wrap; cursor: text; }
 .rb-editing { display: none !important; }
 .rb-editor { margin: 0 0 1rem; }
 .rb-editor textarea { display: block; box-sizing: border-box; width: 100%; padding: .6rem .7rem; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--bg); color: var(--fg); font: inherit; font-size: max(16px, 1em); resize: vertical; }
@@ -173,6 +184,44 @@
     return null;
   }
 
+  /* ---- Sentences: a double click edits one, where it stands. A leaf is the paragraph, list item or cell around it. ---- */
+  const leavesOf = el => isList(el) ? [...el.querySelectorAll('li')] : el.tagName === 'TABLE' ? [...el.rows].flatMap(r => [...r.cells]) : [el];
+  const ownNodes = leaf => [...leaf.childNodes].filter(n => !isList(n));
+  const markup = nodes => { const box = document.createElement('div'); box.append(...nodes); return shape(box); };
+
+  function leafText(leaf) {
+    const plainly = inlineText(ownNodes(leaf));
+    return markup([inline(plainly)]) === markup(ownNodes(leaf.cloneNode(true))) ? plainly : inlineText(ownNodes(leaf), true);
+  }
+  /** The sentences of a text, each with the space after it. Never cuts through bold text or a link. */
+  function sentences(text) {
+    const whole = markup([inline(text)]), cuts = [0];
+    for (const m of text.matchAll(/[.!?…]+["'”’»)\]*`]*\s+(?=[^\s\p{Ll}])|\n/gu)) {
+      const at = m.index + m[0].length;
+      if (markup([inline(text.slice(0, at)), inline(text.slice(at))]) === whole) cuts.push(at);
+    }
+    return cuts.map((at, i) => text.slice(at, cuts[i + 1])).filter(Boolean);
+  }
+  /** Finds the sentence at a place in the text as shown, and that place in the sentence as written. */
+  function sentenceAt(text, place) {
+    const all = sentences(text);
+    let i = 0, left = place, says = inline(all[0]).textContent;
+    while (i < all.length - 1 && left >= says.length) { left -= says.length; says = inline(all[++i]).textContent; }
+    const sentence = all[i].trimEnd();
+    let caret = 0;
+    for (let seen = 0; caret < sentence.length && seen < left; caret++) if (sentence[caret] === says[seen]) seen++;
+    return { before: all.slice(0, i).join(''), sentence, after: all[i].slice(sentence.length) + all.slice(i + 1).join(''), caret };
+  }
+  function placeAt(leaf, x, y) {
+    const at = document.caretPositionFromPoint?.(x, y), old = at ? null : document.caretRangeFromPoint?.(x, y);
+    const node = at?.offsetNode ?? old?.startContainer;
+    if (!node || !leaf.contains(node)) return 0;
+    const range = document.createRange();
+    range.setStart(leaf, 0);
+    range.setEnd(node, at?.offset ?? old.startOffset);
+    return range.toString().replace(/\s+/g, ' ').trimStart().length;
+  }
+
   /* ---- Blocks: which elements a reader can work on, each with a stable id. ---- */
   const INSIDE = 'p,h1,h2,h3,h4,h5,h6,ul,ol,dl,table,pre,blockquote,figure,aside,section,article,details,div,nav';
   /** What a block says, without gluing the words of neighbouring cells or items together. */
@@ -298,6 +347,9 @@
     const keep = () => { try { localStorage.setItem(KEY, JSON.stringify({ files, changes: pack(changes) })); } catch {} };
     const textOf = b => { const c = changes.get(b.id); return c?.now !== undefined && fits(b.id, c) ? c.now : original(b); };
 
+    /** The block with the reader's text, without what other scripts added to the page. */
+    const asEdited = b => { const el = b.base.cloneNode(true), text = textOf(b); if (text !== original(b)) fill(el, text); return el; };
+
     let hidden = new Map(), peek = false, mode = false, current = null, editor = null, past = [], fileHandle;
 
     /* Controls */
@@ -305,7 +357,12 @@
     const button = (text, act, more) => h('button', { type: 'button', textContent: text, onclick: act, ...more });
     const tools = h('div', { className: 'rb-tools', hidden: true });
     const count = h('span');
-    const modeButton = button('Edit', () => setMode(!mode));
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), line = document.createElementNS(icon.namespaceURI, 'path');
+    icon.setAttribute('viewBox', '0 0 16 16');
+    icon.setAttribute('aria-hidden', 'true');
+    icon.append(line);
+    const modeWord = h('span'), modeButton = button('', () => setMode(!mode), { className: 'rb-mode' });
+    modeButton.append(icon, modeWord);
     const peekButton = button('Show hidden', () => { peek = !peek; render(); });
     const more = [count, peekButton, button('Copy edits', copy), button('Save file', save, { className: 'rb-main' }), button('Reset', () => { change(() => changes.clear()); say('Everything is as it was.', true); })];
     const bar = h('div', { className: 'rb-bar' }, modeButton, ...more);
@@ -332,23 +389,27 @@
       for (const b of blocks) {
         const text = textOf(b), shown = b.shown ?? original(b);
         if (text !== shown) {
-          b.el.replaceChildren(...b.base.cloneNode(true).childNodes);
-          if (text !== original(b)) fill(b.el, text);
+          b.el.replaceChildren(...asEdited(b).childNodes);
           b.shown = text;
         }
         b.el.toggleAttribute('data-block-hide', hidden.has(b));
         b.el.classList.toggle('rb-peek', peek && hidden.has(b));
-        b.el.classList.toggle('rb-edited', text !== original(b));
+        b.el.classList.toggle('rb-edited', mode && text !== original(b));
       }
       const all = [...changes], lost = all.filter(([id, c]) => !fits(id, c)).length;
       count.textContent = `${all.length} edit${all.length === 1 ? '' : 's'}${lost ? `, ${lost} no longer fit${lost === 1 ? 's' : ''} this version` : ''}`;
-      for (const el of more) el.hidden = !all.length;
+      for (const el of more) el.hidden = !mode || !all.length;
       if (!hidden.size) peek = false;
-      peekButton.hidden = !hidden.size;
+      peekButton.hidden = !mode || !hidden.size;
       peekButton.textContent = peek ? 'Put hidden away' : 'Show hidden';
-      modeButton.textContent = mode ? 'Done' : 'Edit';
+      const unsaved = pack(changes) !== files.at(-1);
+      modeWord.textContent = mode ? 'Done' : '';
+      line.setAttribute('d', mode ? 'M3 8.5l3.5 3.5L13 4.5' : 'M10.5 3l2.5 2.5L5.5 13l-3 .5.5-3z');
+      modeButton.title = `${mode ? 'Back to reading' : 'Edit this report'} (e)${all.length ? ` · ${count.textContent}${unsaved ? ', not saved' : ''}` : ''}`;
+      modeButton.ariaLabel = mode ? 'Done' : modeButton.title;
+      modeButton.classList.toggle('rb-unsaved', unsaved && !mode);
       bar.classList.toggle('rb-open', mode);
-      bar.classList.toggle('rb-quiet', !all.length && !mode);
+      bar.classList.toggle('rb-panel', mode && !!all.length);
       if (current && !visible(current)) select(null);
       else select(current);
     }
@@ -405,7 +466,7 @@
       say(clean === first ? 'Back to the original text.' : 'Edited.', true);
     }
 
-    /* Selecting: by pointer, by touch in edit mode, by arrow keys in edit mode */
+    /* Selecting, in edit mode: by mouse, by touch, by arrow keys */
     const visible = b => !hidden.has(b) || peek;
     const blockAt = node => { let el = node; while (el && !byElement.has(el)) el = el.parentElement; return byElement.get(el) ?? null; };
 
@@ -413,7 +474,7 @@
       current?.el.classList.remove('rb-on');
       if (current && current !== b) current.el.removeAttribute('tabindex');
       current = b;
-      tools.hidden = !b || !!editor;
+      tools.hidden = !b || !mode || !!editor;
       if (!b) return;
       b.el.classList.add('rb-on');
       if (mode) b.el.tabIndex = 0;
@@ -438,13 +499,15 @@
     }
 
     function setMode(on) {
+      if (!closeEditor(true)) return;
       mode = on;
-      const first = blocks.find(b => visible(b) && b.el.getBoundingClientRect().bottom > 0);
-      if (!on) { closeEditor(true); select(null); }
+      if (!on) { peek = false; select(null); }
       render();
       if (!on) return;
-      select(first ?? null, true);
-      if (matchMedia('(hover: hover)').matches) say('↑ ↓ choose a block, Enter edits, Delete hides, z undoes, Esc ends.');
+      const tops = blocks.filter(visible).map(b => [b, b.el.getBoundingClientRect()]);
+      select((tops.find(([, r]) => r.top >= 0) ?? tops.find(([, r]) => r.bottom > 0))?.[0] ?? null);
+      current?.el.focus({ preventScroll: true }); // switching never moves the page
+      say(matchMedia('(hover: hover)').matches ? 'Point at a part to change it, or double-click a sentence. Keys: ↑ ↓ Enter Delete, z undoes, e ends.' : 'Tap a part to change it, or double-tap a sentence.');
     }
 
     /* Editing */
@@ -464,7 +527,17 @@
         if (e.key === 'Escape') { e.preventDefault(); closeEditor(false); }
         if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); closeEditor(true); }
       });
-      editor = { block: b, area, hint, box };
+      editor = {
+        block: b,
+        close(accept) {
+          try { if (accept) setText(b.id, area.value); }
+          catch (error) { hint.textContent = error.message; area.focus(); return false; }
+          box.remove();
+          bar.hidden = false;
+          b.el.classList.remove('rb-editing');
+          return true;
+        },
+      };
       bar.hidden = toast.hidden = true; // on a phone they would cover the buttons
       b.el.classList.add('rb-editing');
       b.el.after(box);
@@ -472,16 +545,55 @@
       fit();
       area.focus();
     }
-    function closeEditor(accept) {
+    /** Edits the sentence at a point on the screen, in its place in the text. */
+    function editSentence(b, target, x, y) {
+      if (!closeEditor(true)) return;
+      if (original(b) === null) { if (!/^(box|picture)$/.test(b.kind)) say('This part can only be hidden, not edited.'); return; }
+      const model = asEdited(b), at = leavesOf(b.el).indexOf(isList(b.el) || b.kind === 'table' ? target.closest('li, td, th') : b.el);
+      const leaf = leavesOf(b.el)[at], modelLeaf = leavesOf(model)[at];
+      if (!modelLeaf) return;
+      const lists = [...leaf.children].filter(isList), kept = [...leaf.childNodes];
+      const { before, sentence, after, caret } = sentenceAt(leafText(modelLeaf), placeAt(leaf, x, y));
+      const span = h('span', { className: 'rb-sentence', textContent: sentence });
+      try { span.contentEditable = 'plaintext-only'; } catch { span.contentEditable = 'true'; }
+      span.setAttribute('role', 'textbox');
+      span.setAttribute('aria-label', 'Edit this sentence');
+      const insert = data => document.execCommand('insertText', false, data.getData('text/plain').replace(/\s+/g, ' '));
+      span.addEventListener('paste', e => { e.preventDefault(); insert(e.clipboardData); });
+      span.addEventListener('drop', e => e.preventDefault());
+      span.addEventListener('keydown', e => {
+        e.stopPropagation();
+        if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+        e.preventDefault();
+        closeEditor(e.key === 'Enter');
+      });
+      span.addEventListener('blur', () => { if (editor?.span === span && document.hasFocus()) closeEditor(true, false); });
+      editor = {
+        block: b, span,
+        close(accept) {
+          const text = span.textContent.replace(/\s+/g, ' ').trim();
+          leaf.replaceChildren(...kept); // with the marks other scripts made, in case nothing changed
+          if (!accept || text === sentence) return true;
+          const all = (text ? before + text + after : before + after.trimStart()).trim();
+          if (!all && leaf.tagName === 'LI' && !lists.length) modelLeaf.remove();
+          else modelLeaf.replaceChildren(inline(all), ...[...modelLeaf.children].filter(isList));
+          try { setText(b.id, toText(model) ?? write(model, true)); } catch (error) { say(error.message); }
+          return true;
+        },
+      };
+      tools.hidden = toast.hidden = true;
+      leaf.replaceChildren(inline(before), span, inline(after), ...lists);
+      span.focus({ preventScroll: true });
+      if (span.firstChild) getSelection().collapse(span.firstChild, caret);
+    }
+
+    /** Ends either editor. False when the text doesn't fit and the reader has to look at it again. */
+    function closeEditor(accept, focus = true) {
       if (!editor) return true;
-      const { block, area, hint, box } = editor, open = editor;
+      const open = editor;
       editor = null;
-      try { if (accept) setText(block.id, area.value); }
-      catch (error) { editor = open; hint.textContent = error.message; area.focus(); return false; }
-      box.remove();
-      bar.hidden = false;
-      block.el.classList.remove('rb-editing');
-      select(block, mode);
+      if (!open.close(accept)) { editor = open; return false; }
+      select(mode ? open.block : null, focus);
       return true;
     }
 
@@ -497,7 +609,7 @@
       })].join('\n\n') + '\n';
     }
     async function copy() {
-      closeEditor(true);
+      if (!closeEditor(true)) return;
       const text = describe();
       try { await navigator.clipboard.writeText(text); say('Copied. Paste it to your agent.'); return; } catch {}
       const area = h('textarea', { value: text, readOnly: true, rows: 4 });
@@ -526,30 +638,46 @@
       }
       files = [...new Set([...files, pack(new Map([...changes].filter(([id, c]) => fits(id, c))))])].slice(-20);
       keep();
+      render();
       say(`Saved as ${file}.${hidden.size ? ' Hidden blocks are still in the file and can be restored.' : ''}`);
     }
 
     /* Events */
-    let leave;
     const root = rootOf(document);
-    document.addEventListener('pointerover', e => {
-      if (e.pointerType !== 'mouse' || mode || editor) return;
-      clearTimeout(leave);
-      if (layer.contains(e.target)) return;
-      const b = root.contains(e.target) ? blockAt(e.target) : null;
-      if (b) { if (b !== current) select(b); }
-      else if (!tools.contains(document.activeElement)) leave = setTimeout(() => { if (!mode && !editor) select(null); }, 400);
-    });
-    root.addEventListener('click', e => {
-      if (!mode || e.target.closest('.rb-editor')) return;
+    root.style.touchAction = 'manipulation'; // a double tap edits instead of zooming; pinching still zooms
+    let mouse = '', tap = { time: -1000 };
+    document.addEventListener('pointermove', e => {
+      const at = `${e.clientX},${e.clientY}`, moved = at !== mouse; // scrolling under a resting mouse selects nothing
+      mouse = at;
+      if (e.pointerType !== 'mouse' || !moved || !mode || editor || !root.contains(e.target)) return;
       const b = blockAt(e.target);
-      if (!b) return;
-      e.preventDefault(); // a tap on a link selects its block
-      e.stopPropagation();
-      if (b !== current) select(b, true);
+      if (b && b !== current) select(b);
+    });
+    const editing = e => e.target.closest('.rb-editor, .rb-sentence');
+    const quickEdit = e => {
+      if (editing(e) || editor?.span || (!mode && e.target.closest('a, button, summary, input, select, textarea, label'))) return;
+      const b = blockAt(e.target);
+      if (b?.kind !== 'code') { if (b) editSentence(b, e.target, e.clientX, e.clientY); }
+      else if (mode) edit(b); // while reading, a double click in code still selects a word to copy
+    };
+    root.addEventListener('dblclick', quickEdit);
+    root.addEventListener('click', e => {
+      if (editing(e)) return;
+      const on = blockAt(e.target), b = mode && on;
+      const twice = e.pointerType !== 'mouse' && on === tap.on && e.timeStamp - tap.time < 350 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 30;
+      tap = { time: twice ? -1000 : e.timeStamp, x: e.clientX, y: e.clientY, on };
+      if (b) {
+        e.preventDefault(); // a tap on a link selects its block
+        e.stopPropagation();
+        if (!twice && document.activeElement !== b.el) select(b, true);
+      }
+      if (twice) quickEdit(e); // phones don't all send dblclick
     }, true);
-    root.addEventListener('keydown', e => {
-      if (!mode || editor || !current || e.target !== current.el || e.metaKey || e.ctrlKey || e.altKey) return;
+    document.addEventListener('keydown', e => {
+      if (e.defaultPrevented || editor || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+      const leave = () => { setMode(false); modeButton.focus({ preventScroll: true }); };
+      if (e.key === 'e') { e.preventDefault(); if (mode) leave(); else setMode(true); return; }
+      if (!mode || !current || !(e.target === document.body || byElement.has(e.target))) return;
       const seen = blocks.filter(visible), i = seen.indexOf(current);
       const keys = {
         ArrowDown: () => select(seen[Math.min(i + 1, seen.length - 1)], true),
@@ -559,12 +687,11 @@
         ArrowLeft: () => current.box && select(current.box, true),
         o: () => original(current) !== null && setText(current.id, original(current)),
         z: undo,
-        Escape: () => { setMode(false); modeButton.focus(); },
+        Escape: leave,
       };
       keys.Backspace = keys.Delete;
       if (!Object.hasOwn(keys, e.key)) return;
       e.preventDefault();
-      e.stopPropagation();
       keys[e.key]();
     });
     addEventListener('resize', place);
@@ -573,7 +700,13 @@
     /** For docchat, and for tests. */
     window.ReportBlocks = {
       list: () => blocks.map(b => ({ id: b.id, kind: b.kind, text: textOf(b), words: b.kind === 'box' ? '' : words(b), hidden: hidden.has(b), canHide: canHide(b) })),
-      show: id => { const b = byId.get(id); if (b && visible(b)) { select(b); b.el.scrollIntoView({ block: 'center' }); } },
+      show: id => {
+        const b = byId.get(id);
+        if (!b || !visible(b)) return;
+        select(b);
+        b.el.scrollIntoView({ block: 'center' });
+        if (!mode) setTimeout(() => { if (!mode && current === b) select(null); }, 2500);
+      },
       setText, hide, restore, undo, describe,
       html: () => fileWith(base, changes),
     };

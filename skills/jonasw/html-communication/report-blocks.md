@@ -10,16 +10,19 @@ Write the report as usual, then run this last. It copies [report-blocks.html](re
 scripts/add-fragment.sh <report.html>
 ```
 
-It adds about 31 KB (10 KB compressed) and uses the tokens from [theme.css](theme.css), so the report must define them.
+It adds about 39 KB (13 KB compressed) and uses the tokens from [theme.css](theme.css), so the report must define them.
 
 ## What the reader can do
 
-- **Mouse:** point at a block, then **Edit** or **×**. **Box** selects the callout or figure around it.
-- **Phone:** tap **Edit** at the bottom left, then tap a block.
-- **Keyboard:** Tab reaches **Edit** first. ↑ ↓ choose a block, ← its box, Enter edits, Delete hides or restores, `o` brings the original text back, `z` undoes, Esc ends. In the text field, ⌘/Ctrl+Enter keeps and Esc cancels.
+The report opens for reading: no buttons and no marks, only a faint pencil at the bottom left. A dot on it means there are edits that aren't saved.
+
+- **One sentence, at any time:** double-click it (double-tap on a phone), change it where it stands, then press Enter or click elsewhere. Esc cancels. List items and table cells work the same way.
+- **Switch between reading and editing:** the pencil and **Done**, or the `e` key. The page stays where it is.
+- **Edit mode, mouse or touch:** point at a block, or tap it, for **Edit** and **×**. **Box** selects the callout or figure around it.
+- **Edit mode, keyboard:** ↑ ↓ choose a block, ← its box, Enter edits, Delete hides or restores, `o` brings the original text back, `z` undoes, Esc ends. In the text field, ⌘/Ctrl+Enter keeps and Esc cancels.
 - Hiding a heading hides its section.
 - Text is edited as `**bold**`, `*italic*`, `` `code` ``, `[link](https://…)`; lists have one line per item, tables one line per row with `|` between cells.
-- **Copy edits** copies a readable list for the agent. **Save file** writes the report with the changes in it: it overwrites a file you choose where the browser allows that (Chrome, Edge), elsewhere it downloads a copy.
+- In edit mode, **Copy edits** copies a readable list for the agent. **Save file** writes the report with the changes in it: it overwrites a file you choose where the browser allows that (Chrome, Edge), elsewhere it downloads a copy.
 
 Changes stay in that browser until they are saved. A saved file still contains hidden blocks and original texts, so they can be restored. To pass a report on without them, have the agent delete them.
 
