@@ -7,8 +7,8 @@ the machine profile, selected skills and local commands.
 - [`tools/`](tools/): local commands.
   - [`agents-cli/`](tools/agents-cli/README.md): update, select skills, inspect links and sync upstream copies.
   - [`comms/`](tools/comms/README.md): publish reports and media to reachable tailnet URLs.
-  - [`docchat/`](tools/docchat/README.md): ask an agent about an HTML report, and accept or reject the edits it suggests.
   - [`furnace/`](tools/furnace/README.md): a private backlog with claims, checkpoints and review reports.
+  - [`redline/`](tools/redline/README.md): edit an HTML page while you read it, or ask an agent about it and accept or reject its edits.
   - [`usage/`](tools/usage/README.md): deprecated quota CLI, retained for existing users.
 - [`frameworks/`](frameworks/README.md): organize agent work with delta-flume.
 - [`skills/`](skills/): reusable instructions, grouped by author.

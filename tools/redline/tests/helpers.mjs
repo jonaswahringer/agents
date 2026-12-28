@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 export const local = path => fileURLToPath(new URL(path, import.meta.url));
-export const SAMPLE = local('../../../skills/jonasw/html-communication/scripts/fixtures/sample-report.html');
+export const SAMPLE = local('sample-report.html');
 export const isAlive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 export async function until(find, what) {
@@ -14,12 +14,12 @@ export async function until(find, what) {
   throw new Error(`Never happened: ${what}`);
 }
 
-/** Docchat as the command people start, on a free port, with Node. */
-export async function startDocchat(report, args = [], env = {}) {
-  const child = spawn('node', [local('../docchat.mjs'), report, '--port', '0', ...args], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+/** The chat as the command people start, on a free port, with Node. */
+export async function startChat(report, args = [], env = {}) {
+  const child = spawn('node', [local('../redline.mjs'), 'chat', report, '--port', '0', ...args], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
   let said = '';
   for (const stream of [child.stdout, child.stderr]) stream.on('data', d => { said += d; });
-  const url = await until(() => /http:\/\/127\.0\.0\.1:\d+/.exec(said)?.[0], `docchat starts: ${said}`);
+  const url = await until(() => /http:\/\/127\.0\.0\.1:\d+/.exec(said)?.[0], `chat starts: ${said}`);
   await new Promise(r => setTimeout(r, 30));
   return {
     child, url, said: () => said,
@@ -29,7 +29,7 @@ export async function startDocchat(report, args = [], env = {}) {
     }),
     async stop(signal = 'SIGTERM') {
       if (child.exitCode === null && child.signalCode === null) child.kill(signal);
-      await until(() => child.exitCode !== null || child.signalCode !== null, 'docchat ends');
+      await until(() => child.exitCode !== null || child.signalCode !== null, 'chat ends');
     },
   };
 }

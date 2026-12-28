@@ -1,30 +1,32 @@
-/* Report blocks in a real browser: hide, restore, edit, copy, save, reopen, and hostile text. */
+/* Editing in a real browser: hide, restore, edit, copy, save, reopen, and hostile text. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, before, describe, test } from 'node:test';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { openBrowser } from './browser.mjs';
+import { pathToFileURL } from 'node:url';
+import { afterAll, beforeAll, describe, setDefaultTimeout, test } from 'bun:test';
+import { findBrowser, openBrowser } from './browser.mjs';
+import { local, SAMPLE } from './helpers.mjs';
 
-const here = path => fileURLToPath(new URL(path, import.meta.url));
 const SHOTS = process.env.SHOTS; // a folder to leave screenshots in
-const guide = readFileSync(here('../glossary-links.md'), 'utf8');
+const guide = readFileSync(local('../../../skills/jonasw/html-communication/glossary-links.md'), 'utf8');
 const glossary = `<style>${/```css\n([^]*?)```/.exec(guide)[1]}</style>\n${/```html\n(<script>[^]*?<\/script>)\n```/.exec(guide)[1]}`;
 let folder, browser, report;
 
-before(async () => {
-  folder = mkdtempSync(join(tmpdir(), 'report-blocks-'));
+setDefaultTimeout(30000);
+describe.skipIf(!findBrowser())('editing in a browser', () => {
+beforeAll(async () => {
+  folder = mkdtempSync(join(tmpdir(), 'redline-edit-'));
   report = join(folder, 'sample report.html');
-  writeFileSync(report, readFileSync(here('fixtures/sample-report.html'), 'utf8').replace('</body>', () => `${glossary}\n</body>`));
-  execFileSync(here('add-fragment.sh'), [report]);
+  writeFileSync(report, readFileSync(SAMPLE, 'utf8').replace('</body>', () => `${glossary}\n</body>`));
+  execFileSync(local('../redline'), ['add', report]);
   browser = await openBrowser();
 });
-after(async () => { await browser?.close(); rmSync(folder, { recursive: true, force: true }); });
+afterAll(async () => { await browser?.close(); rmSync(folder, { recursive: true, force: true }); });
 
-const block = (page, id) => page.run(id => window.ReportBlocks.list().find(b => b.id === id), id);
+const block = (page, id) => page.run(id => window.Redline.list().find(b => b.id === id), id);
 const shown = (page, id) => page.run(id => { const b = document.getElementById(id) ?? [...document.querySelectorAll('main *')].find(e => e.textContent.startsWith(id)); return b.getClientRects().length > 0; }, id);
 async function open(options, file = report) {
   const page = await browser.page({ ...options, downloads: mkdtempSync(join(folder, 'down-')) });
@@ -32,8 +34,8 @@ async function open(options, file = report) {
   return page;
 }
 const shot = async (page, name) => { if (SHOTS) writeFileSync(join(SHOTS, `${name}.png`), await page.shot()); };
-const controls = page => page.run(() => [...document.querySelectorAll('.rb-layer button, .rb-tools, .rb-on, .rb-edited')].filter(e => !e.closest('[hidden]') && e.getClientRects().length).map(e => e.className));
-const sentence = page => page.run(() => document.querySelector('.rb-sentence')?.textContent ?? null);
+const controls = page => page.run(() => [...document.querySelectorAll('.rl-layer button, .rl-tools, .rl-on, .rl-edited')].filter(e => !e.closest('[hidden]') && e.getClientRects().length).map(e => e.className));
+const sentence = page => page.run(() => document.querySelector('.rl-sentence')?.textContent ?? null);
 const healthy = page => { assert.deepEqual(page.errors, []); assert.deepEqual(page.dialogs, []); };
 
 for (const [name, size] of [['wide', { width: 1280, height: 850 }], ['narrow', { width: 390, height: 800, touch: true }]]) {
@@ -42,64 +44,64 @@ for (const [name, size] of [['wide', { width: 1280, height: 850 }], ['narrow', {
     const page = await browser.page({ ...size, downloads });
     await page.go(pathToFileURL(report).href);
     if (!size.touch) await page.hover('p', 'The queue starts at 8:10 and is gone by 9:05.');
-    assert.deepEqual(await controls(page), ['rb-mode'], 'while reading there is only the pencil');
+    assert.deepEqual(await controls(page), ['rl-mode'], 'while reading there is only the pencil');
     await shot(page, `${name}-0-read`);
-    await page.click('.rb-mode');
+    await page.click('.rl-mode');
     const pick = async (selector, text) => (size.touch ? page.click(selector, text) : page.hover(selector, text));
 
     // Hiding a heading hides its section, and Undo brings it back.
     await pick('h2', 'Options');
-    const near = await page.run(() => { const t = document.querySelector('.rb-tools').getBoundingClientRect(), b = document.getElementById('options').getBoundingClientRect(); return t.bottom >= b.top && t.top <= b.bottom && t.right <= innerWidth; });
+    const near = await page.run(() => { const t = document.querySelector('.rl-tools').getBoundingClientRect(), b = document.getElementById('options').getBoundingClientRect(); return t.bottom >= b.top && t.top <= b.bottom && t.right <= innerWidth; });
     assert.equal(near, true, 'the buttons are at the block');
     await shot(page, `${name}-1-select`);
-    await page.click('.rb-tools button', '×');
+    await page.click('.rl-tools button', '×');
     assert.equal(await shown(page, 'options'), false);
     assert.equal(await shown(page, 'Both options keep'), false);
     assert.equal(await shown(page, 'Words used here'), true, 'the next section stays');
     await shot(page, `${name}-2-hidden`);
-    await page.click('.rb-toast button', 'Undo');
+    await page.click('.rl-toast button', 'Undo');
     assert.equal(await shown(page, 'options'), true);
 
     // Hide the callout, then edit a paragraph and the table.
     await pick('aside p', 'The numbers come from four weekday mornings.');
-    await page.click('.rb-tools button', 'Box');
-    await page.click('.rb-tools button', '×');
+    await page.click('.rl-tools button', 'Box');
+    await page.click('.rl-tools button', '×');
     assert.equal(await shown(page, 'The numbers come'), false);
     await pick('p', 'The queue starts at 8:10 and is gone by 9:05.');
-    await page.click('.rb-tools button', 'Edit');
-    await page.run(() => document.querySelector('.rb-editor textarea').select());
+    await page.click('.rl-tools button', 'Edit');
+    await page.run(() => document.querySelector('.rl-editor textarea').select());
     await page.type('The queue starts at **8:15**.');
     await shot(page, `${name}-3-edit`);
-    await page.click('.rb-editor button', 'Keep');
+    await page.click('.rl-editor button', 'Keep');
     assert.equal(await page.run(() => [...document.querySelectorAll('h2 + p')][0].innerHTML), 'The queue starts at <strong>8:15</strong>.');
     await pick('td', 'Kettle');
-    await page.click('.rb-tools button', 'Edit');
-    await page.run(() => { const t = document.querySelector('.rb-editor textarea'); t.value = t.value.replace('Kettle | 7\n', '').replace('Order | 1', 'Order | 2\nPay | 1'); });
-    await page.click('.rb-editor button', 'Keep');
+    await page.click('.rl-tools button', 'Edit');
+    await page.run(() => { const t = document.querySelector('.rl-editor textarea'); t.value = t.value.replace('Kettle | 7\n', '').replace('Order | 1', 'Order | 2\nPay | 1'); });
+    await page.click('.rl-editor button', 'Keep');
     const rows = () => page.run(() => [...document.querySelectorAll('table tr')].map(r => [...r.cells].map(c => c.textContent + (c.className ? `.${c.className}` : '')).join(' ')));
     assert.deepEqual(await rows(), ['Step Minutes.num', 'Order 2.num', 'Pay 1.num', 'Steeping 3.num']);
 
     // The hidden box is still there for whoever wants it back.
-    await page.click('.rb-bar button', 'Show hidden');
+    await page.click('.rl-bar button', 'Show hidden');
     assert.equal(await shown(page, 'The numbers come'), true);
-    await page.click('.rb-bar button', 'Put hidden away');
+    await page.click('.rl-bar button', 'Put hidden away');
 
-    const edits = await page.run(() => window.ReportBlocks.describe());
+    const edits = await page.run(() => window.Redline.describe());
     assert.match(edits, /Hide \[aside-not-checked-weekends-because-the\]: box “Not checked/);
     assert.match(edits, /- The queue starts at 8:10 and is gone by 9:05\.\n\+ The queue starts at \*\*8:15\*\*\./);
     await page.run(() => { navigator.clipboard.writeText = async text => { window.copied = text; }; });
-    await page.click('.rb-bar button', 'Copy edits');
+    await page.click('.rl-bar button', 'Copy edits');
     assert.equal(await page.until(() => window.copied), edits);
 
     // A browser that can't write files downloads the page instead.
     await page.run(() => { delete window.showSaveFilePicker; window.showSaveFilePicker = undefined; });
-    await page.click('.rb-bar button', 'Save file');
-    await page.until(() => /^Look in your downloads for/.test(document.querySelector('.rb-toast').textContent));
+    await page.click('.rl-bar button', 'Save file');
+    await page.until(() => /^Look in your downloads for/.test(document.querySelector('.rl-toast').textContent));
     let file;
     for (let i = 0; i < 100 && !file; i++) { file = readdirSync(downloads).find(f => f.endsWith('.html')); await new Promise(r => setTimeout(r, 30)); }
     assert.ok(file, 'the browser downloaded the file');
     const saved = readFileSync(join(downloads, file), 'utf8');
-    assert.doesNotMatch(saved, /<div class="rb-|class="gloss-(link|term|back)| contenteditable="/, 'no controls and no glossary marks in the file');
+    assert.doesNotMatch(saved, /<div class="rl-|class="gloss-(link|term|back)| contenteditable="/, 'no controls and no glossary marks in the file');
     assert.equal(saved.match(/<script/g).length, 2);
     healthy(page);
 
@@ -109,13 +111,13 @@ for (const [name, size] of [['wide', { width: 1280, height: 850 }], ['narrow', {
     const again = await open(size, copy);
     assert.equal(await shown(again, 'The numbers come'), false);
     assert.equal(await again.run(() => document.querySelectorAll('table tr').length), 4);
-    assert.equal(await again.run(() => document.querySelector('.rb-bar > span').textContent), '3 edits');
-    assert.equal(await again.run(() => window.ReportBlocks.describe()).then(d => d.split('\n\n').sort().join()), edits.split('\n\n').sort().join());
-    assert.ok(await again.run(() => window.ReportBlocks.html()) === saved, 'saving again changes nothing');
+    assert.equal(await again.run(() => document.querySelector('.rl-bar > span').textContent), '3 edits');
+    assert.equal(await again.run(() => window.Redline.describe()).then(d => d.split('\n\n').sort().join()), edits.split('\n\n').sort().join());
+    assert.ok(await again.run(() => window.Redline.html()) === saved, 'saving again changes nothing');
     await shot(again, `${name}-4-reopened`);
-    assert.deepEqual(await controls(again), ['rb-mode'], 'a saved file opens for reading');
-    await again.click('.rb-mode');
-    await again.click('.rb-bar button', 'Reset');
+    assert.deepEqual(await controls(again), ['rl-mode'], 'a saved file opens for reading');
+    await again.click('.rl-mode');
+    await again.click('.rl-bar button', 'Reset');
     assert.equal(await shown(again, 'The numbers come'), true);
     assert.deepEqual(await again.run(() => [...document.querySelectorAll('table tr')].map(r => r.textContent)), ['StepMinutes', 'Order1', 'Kettle7', 'Steeping3']);
     assert.equal(await again.run(() => document.documentElement.scrollWidth <= innerWidth), true, 'nothing sticks out sideways');
@@ -143,13 +145,13 @@ for (const [name, size] of [['mouse', {}], ['touch', { width: 390, height: 800, 
     assert.match(await sentence(page), /eleven minX?uX?tX?es|eleven mi?nX?utes/);
     await page.key('Enter');
     assert.match(await lead(), /<strong>eleven \w*X\w*<\/strong> for a pot\. Seven of them .*<a href="#options">the options<\/a>\.$/);
-    assert.deepEqual((await controls(page)).filter(c => c !== ''), ['rb-mode rb-unsaved'], 'back to reading, with a dot for the unsaved edit');
-    await page.click('.rb-toast button', 'Undo');
+    assert.deepEqual((await controls(page)).filter(c => c !== ''), ['rl-mode rl-unsaved'], 'back to reading, with a dot for the unsaved edit');
+    await page.click('.rl-toast button', 'Undo');
     assert.equal(await lead(), first);
 
     // Going elsewhere keeps the edit. Items and cells work the same way.
     await page.double('two small');
-    await page.run(() => getSelection().selectAllChildren(document.querySelector('.rb-sentence')));
+    await page.run(() => getSelection().selectAllChildren(document.querySelector('.rl-sentence')));
     await page.type('three small');
     await page.double('Kettle');
     assert.equal(await sentence(page), 'Kettle');
@@ -161,7 +163,7 @@ for (const [name, size] of [['mouse', {}], ['touch', { width: 390, height: 800, 
     // Emptied, a sentence or an item goes; a whole paragraph stays.
     for (const word of ['one large', 'Seven of', 'gone by']) {
       await page.double(word);
-      await page.run(() => getSelection().selectAllChildren(document.querySelector('.rb-sentence')));
+      await page.run(() => getSelection().selectAllChildren(document.querySelector('.rl-sentence')));
       await page.key('Delete');
       await page.key('Enter');
     }
@@ -174,7 +176,7 @@ for (const [name, size] of [['mouse', {}], ['touch', { width: 390, height: 800, 
     assert.equal(await sentence(page), null);
     await page.double('This line has');
     assert.equal(await sentence(page), null);
-    assert.match(await page.run(() => document.querySelector('.rb-toast').textContent), /only be hidden/);
+    assert.match(await page.run(() => document.querySelector('.rl-toast').textContent), /only be hidden/);
     healthy(page);
   });
 }
@@ -185,7 +187,7 @@ test('switching modes leaves the page where it is', async () => {
   const place = () => page.run(() => [scrollY, document.querySelector('main').offsetHeight].join());
   const before = await place();
   await page.key('e');
-  assert.equal(await page.run(() => document.querySelectorAll('.rb-on').length), 1);
+  assert.equal(await page.run(() => document.querySelectorAll('.rl-on').length), 1);
   assert.equal(await place(), before);
   await page.double('Both options');
   assert.equal(await sentence(page), 'Both options keep the menu as it is.', 'the same double click works in edit mode');
@@ -193,7 +195,7 @@ test('switching modes leaves the page where it is', async () => {
   assert.match(await sentence(page), /e/, 'an e in a sentence is just an e');
   await page.key('Escape');
   await page.key('e');
-  assert.deepEqual((await controls(page)), ['rb-mode']);
+  assert.deepEqual((await controls(page)), ['rl-mode']);
   assert.equal(await page.run(() => document.querySelector('main').offsetHeight), +before.split(',')[1]);
   healthy(page);
 });
@@ -201,7 +203,7 @@ test('switching modes leaves the page where it is', async () => {
 test('everything works from the keyboard', async () => {
   const page = await open();
   await page.key('Tab');
-  assert.equal(await page.run(() => document.activeElement.className), 'rb-mode', 'the first tab stop');
+  assert.equal(await page.run(() => document.activeElement.className), 'rl-mode', 'the first tab stop');
   await page.key('Enter');
   assert.equal(await page.run(() => document.activeElement.tagName), 'H1');
   for (let i = 0; i < 2; i++) await page.key('ArrowDown');
@@ -223,7 +225,7 @@ test('everything works from the keyboard', async () => {
   await page.key('z');
   assert.equal(await shown(page, 'The numbers come'), true);
   await page.key('Escape');
-  assert.equal(await page.run(() => document.activeElement.className), 'rb-mode');
+  assert.equal(await page.run(() => document.activeElement.className), 'rl-mode');
   healthy(page);
 });
 
@@ -231,7 +233,7 @@ test('a draft survives closing the page, and is dropped once the edits are in th
   const file = join(folder, 'draft.html');
   copyFileSync(report, file);
   const page = await open({}, file);
-  await page.run(() => { window.ReportBlocks.hide('aside-not-checked-weekends-because-the'); window.ReportBlocks.setText('p-both-options-keep-the-menu', 'The menu stays.'); });
+  await page.run(() => { window.Redline.hide('aside-not-checked-weekends-because-the'); window.Redline.setText('p-both-options-keep-the-menu', 'The menu stays.'); });
   const reopen = async change => {
     writeFileSync(file, change(readFileSync(file, 'utf8')));
     const next = await browser.page({ context: page.context });
@@ -243,10 +245,10 @@ test('a draft survives closing the page, and is dropped once the edits are in th
   assert.equal(await shown(kept, 'The numbers come'), false);
   const moved = await reopen(html => html.replace('Both options keep the menu as it is.', 'Both options keep the menu as short.'));
   assert.equal(await shown(moved, 'Both options keep the menu as short.'), true, 'an edit never replaces text it was not made on');
-  assert.equal(await moved.run(() => document.querySelector('.rb-bar > span').textContent), '2 edits, 1 no longer fits this version');
-  assert.match(await moved.run(() => window.ReportBlocks.describe()), /made on another version/);
-  const done = await reopen(html => html.replace(/<aside>[^]*?<\/aside>/, '').replace('<p>Both options keep the menu as short.', '<p data-block="p-both-options-keep-the-menu">The menu stays.'));
-  assert.equal(await done.run(() => window.ReportBlocks.describe().trim()), 'Edits to “Tea shop · Slow mornings”');
+  assert.equal(await moved.run(() => document.querySelector('.rl-bar > span').textContent), '2 edits, 1 no longer fits this version');
+  assert.match(await moved.run(() => window.Redline.describe()), /made on another version/);
+  const done = await reopen(html => html.replace(/<aside>[^]*?<\/aside>/, '').replace('<p>Both options keep the menu as short.', '<p data-redline-id="p-both-options-keep-the-menu">The menu stays.'));
+  assert.equal(await done.run(() => window.Redline.describe().trim()), 'Edits to “Tea shop · Slow mornings”');
 });
 
 describe('hostile text', () => {
@@ -272,20 +274,20 @@ describe('hostile text', () => {
     const page = await open();
     for (const id of ['p-the-queue-starts-at-8', 'ul-the-kettle-boils-nine-times', 'pre-wait-order-boil-steep-1', 'h2-what-we-saw', 'figcaption-one-pot-eleven-minutes-the', 'table-step-minutes-order-1-kettle']) {
       for (const text of ATTACKS) {
-        await page.run((id, text) => window.ReportBlocks.setText(id, id.startsWith('table') ? `${text.replaceAll('|', '')} | 1` : text), id, text);
+        await page.run((id, text) => window.Redline.setText(id, id.startsWith('table') ? `${text.replaceAll('|', '')} | 1` : text), id, text);
         assert.deepEqual(await inspect(page), clean, `${id}: ${text}`);
       }
     }
     // Every paragraph gets one of them, then the file is saved and opened.
     const html = await page.run(attacks => {
-      window.ReportBlocks.list().filter(b => b.kind === 'text' && b.text !== null).forEach((b, i) => window.ReportBlocks.setText(b.id, attacks[i % attacks.length] + attacks[(i + 6) % attacks.length]));
-      return window.ReportBlocks.html();
+      window.Redline.list().filter(b => b.kind === 'text' && b.text !== null).forEach((b, i) => window.Redline.setText(b.id, attacks[i % attacks.length] + attacks[(i + 6) % attacks.length]));
+      return window.Redline.html();
     }, ATTACKS);
     const file = join(folder, 'attacked.html');
     writeFileSync(file, html);
     const again = await open({}, file);
     assert.deepEqual(await inspect(again), clean);
-    assert.ok(await again.run(() => window.ReportBlocks.html()) === html, 'saving again changes nothing');
+    assert.ok(await again.run(() => window.Redline.html()) === html, 'saving again changes nothing');
     healthy(page);
     healthy(again);
   });
@@ -294,25 +296,25 @@ describe('hostile text', () => {
     const page = await open();
     for (const text of ATTACKS) {
       await page.double('gone by');
-      await page.run(() => getSelection().selectAllChildren(document.querySelector('.rb-sentence')));
+      await page.run(() => getSelection().selectAllChildren(document.querySelector('.rl-sentence')));
       await page.paste(text);
       assert.equal(await sentence(page), text.replace(/\s+/g, ' '));
       await page.key('Enter');
       assert.deepEqual(await inspect(page), clean, text);
-      await page.run(() => window.ReportBlocks.undo());
+      await page.run(() => window.Redline.undo());
     }
     healthy(page);
   });
 
   test('pasted HTML arrives as text', async () => {
     const page = await open();
-    await page.click('.rb-mode');
+    await page.click('.rl-mode');
     await page.hover('p', 'The queue starts at 8:10 and is gone by 9:05.');
-    await page.click('.rb-tools button', 'Edit');
+    await page.click('.rl-tools button', 'Edit');
     await page.run(() => document.activeElement.select());
     await page.paste('<img src=x onerror=alert(1)><b>bold</b>');
     assert.equal(await page.run(() => document.activeElement.value), '<img src=x onerror=alert(1)><b>bold</b>');
-    await page.click('.rb-editor button', 'Keep');
+    await page.click('.rl-editor button', 'Keep');
     assert.deepEqual(await inspect(page), clean);
     healthy(page);
   });
@@ -320,7 +322,7 @@ describe('hostile text', () => {
   test('a made-up draft or a made-up saved file cannot smuggle markup or break the page', async () => {
     const page = await open();
     await page.run(() => {
-      const key = `report-blocks:${location.pathname}:${document.title}`;
+      const key = `redline:${location.pathname}:${document.title}`;
       const bad = [['p-the-queue-starts-at-8', { was: 'The queue starts at 8:10 and is gone by 9:05.', now: '<img src=x onerror=alert(1)>' }], ['__proto__', { hide: true }], ['options', { was: 5, now: {} }], ['table-step-minutes-order-1-kettle', { was: 'x', now: '|' }]];
       localStorage.setItem(key, JSON.stringify({ files: ['[]'], changes: JSON.stringify(bad) }));
     });
@@ -330,10 +332,10 @@ describe('hostile text', () => {
     assert.equal(await shown(next, '<img src=x'), true);
     healthy(next);
     const file = join(folder, 'forged.html');
-    writeFileSync(file, readFileSync(report, 'utf8').replace('<p>The queue', '<p data-block="x" data-block-was="<img src=x onerror=alert(1)>">The queue').replace('<table>', '<table data-block-was="no table">'));
+    writeFileSync(file, readFileSync(report, 'utf8').replace('<p>The queue', '<p data-redline-id="x" data-redline-was="<img src=x onerror=alert(1)>">The queue').replace('<table>', '<table data-redline-was="no table">'));
     const forged = await open({}, file);
-    await forged.click('.rb-mode');
-    await forged.click('.rb-bar button', 'Reset');
+    await forged.click('.rl-mode');
+    await forged.click('.rl-bar button', 'Reset');
     assert.deepEqual(await inspect(forged), clean);
     healthy(forged);
   });
@@ -341,16 +343,16 @@ describe('hostile text', () => {
 
 test('text that editing would damage is only offered for hiding', async () => {
   const page = await open();
-  const texts = Object.fromEntries((await page.run(() => window.ReportBlocks.list())).map(b => [b.id, b.text]));
+  const texts = Object.fromEntries((await page.run(() => window.Redline.list())).map(b => [b.id, b.text]));
   assert.equal(texts['p-this-line-has-a-styled'], null);
   assert.equal(texts['ul-the-kettle-boils-nine-times'], '- The kettle boils nine times an hour.\n- Each boil fills three pots:\n  - one large\n  - two small\n- Nobody refills it `before` it is empty.');
   assert.equal(texts['ol-buy-a-second-kettle-start'], '1. Buy a second kettle.\n2. Start the first boil at 7:50.');
   // Nested lists, stars and brackets that mean nothing, and glossary rows survive an edit.
-  await page.run(() => window.ReportBlocks.setText('ul-the-kettle-boils-nine-times', '- 5 * 3 and [a] stay\n- top\n  1. deep\n    - deeper'));
+  await page.run(() => window.Redline.setText('ul-the-kettle-boils-nine-times', '- 5 * 3 and [a] stay\n- top\n  1. deep\n    - deeper'));
   assert.equal(await page.run(() => document.querySelector('main > ul').innerHTML), '<li>5 * 3 and [a] stay</li><li>top<ul><li>deep<ul><li>deeper</li></ul></li></ul></li>');
   assert.equal((await block(page, 'ul-the-kettle-boils-nine-times')).text, '- 5 * 3 and [a] stay\n- top\n  - deep\n    - deeper');
-  await assert.rejects(page.run(() => window.ReportBlocks.setText('table-step-minutes-order-1-kettle', 'a | b\nc')), /Line 2 has 1 cells, but this table has 2 columns/);
-  await assert.rejects(page.run(() => window.ReportBlocks.setText('options', ' ')), /Hide the block instead/);
+  await assert.rejects(page.run(() => window.Redline.setText('table-step-minutes-order-1-kettle', 'a | b\nc')), /Line 2 has 1 cells, but this table has 2 columns/);
+  await assert.rejects(page.run(() => window.Redline.setText('options', ' ')), /Hide the block instead/);
 });
 
 test('in a sandboxed frame as tall as the report, as in T3 Code', async () => {
@@ -367,22 +369,22 @@ test('in a sandboxed frame as tall as the report, as in T3 Code', async () => {
       addEventListener('message', e => done(e.data), { once: true });
       document.querySelector('iframe').contentWindow.postMessage(code, '*');
     }), `(${fn})(...${JSON.stringify(args)})`);
-    const said = () => ask(() => document.querySelector('.rb-toast > div').textContent);
+    const said = () => ask(() => document.querySelector('.rl-toast > div').textContent);
 
     // Wherever the reader has scrolled to, the pencil is in the corner of the screen.
     for (const y of [200, 700, 1100]) {
       await page.run(y => scrollTo(0, y), y);
       let at;
       for (let i = 0; i < 80; i++) {
-        at = await ask(() => document.querySelector('.rb-mode').getBoundingClientRect().bottom) + await page.run(() => document.querySelector('iframe').getBoundingClientRect().top);
+        at = await ask(() => document.querySelector('.rl-mode').getBoundingClientRect().bottom) + await page.run(() => document.querySelector('iframe').getBoundingClientRect().top);
         if (Math.abs(at - 784) < 2) break;
         await new Promise(r => setTimeout(r, 25));
       }
       assert.ok(Math.abs(at - 784) < 2, `at ${y} the pencil ends at ${at} of 800`);
     }
-    await ask(() => window.ReportBlocks.hide('options'));
+    await ask(() => window.Redline.hide('options'));
     assert.match(await said(), /can’t keep edits, so save the file before you leave/);
-    await ask(() => { document.querySelector('.rb-mode').click(); [...document.querySelectorAll('.rb-bar button')].find(b => b.textContent === 'Save file').click(); });
+    await ask(() => { document.querySelector('.rl-mode').click(); [...document.querySelectorAll('.rl-bar button')].find(b => b.textContent === 'Save file').click(); });
     let file;
     for (let i = 0; i < 100 && !file; i++) { file = readdirSync(downloads).find(f => f.endsWith('.html')); await new Promise(r => setTimeout(r, 30)); }
     assert.equal(file, 'Tea-shop-Slow-mornings.html', 'the report’s own name, not the frame’s');
@@ -391,15 +393,34 @@ test('in a sandboxed frame as tall as the report, as in T3 Code', async () => {
   } finally { server.closeAllConnections(); server.close(); }
 });
 
+test('a page from elsewhere, with other names or other values for its colors', async () => {
+  for (const [name, style] of [['plain', ''], ['values that are no colors', ':root { --bg: 0 0% 100%; --fg: 222 47% 11%; --accent: 210 40% 96%; --surface: none; --line: 1px; }']]) {
+    const file = join(folder, 'elsewhere.html');
+    writeFileSync(file, `<!doctype html><title>Else</title><style>${style}</style><body><div class="card"><p>One thing. Another thing.</p></div></body>`);
+    execFileSync(local('../redline'), ['add', file]);
+    const page = await open({}, file);
+    await page.click('.rl-mode');
+    await page.hover('p');
+    const looks = await page.run(() => ['.rl-tools button', '.rl-mode'].map(s => { const c = getComputedStyle(document.querySelector(s)); return [c.color, c.backgroundColor, c.borderTopColor].join(' '); }));
+    assert.deepEqual(looks, Array(2).fill('rgb(13, 13, 13) rgb(247, 247, 248) rgb(214, 214, 214)'), name);
+    await page.click('.rl-tools button', 'Edit');
+    await page.type('First. ');
+    await page.click('.rl-editor button', 'Keep');
+    assert.match(await page.run(() => document.querySelector('p').textContent), /First\./);
+    healthy(page);
+  }
+});
+
 test('without JavaScript the report and a saved copy read normally', async () => {
   const page = await open();
-  await page.run(() => window.ReportBlocks.hide('aside-not-checked-weekends-because-the'));
+  await page.run(() => window.Redline.hide('aside-not-checked-weekends-because-the'));
   const file = join(folder, 'no-script.html');
-  writeFileSync(file, await page.run(() => window.ReportBlocks.html()));
+  writeFileSync(file, await page.run(() => window.Redline.html()));
   const plain = await browser.page();
   await plain.call('Emulation.setScriptExecutionDisabled', { value: true });
   await plain.go(pathToFileURL(file).href);
   assert.equal(await shown(plain, 'The numbers come'), false);
   assert.equal(await shown(plain, 'What we saw'), true);
-  assert.equal(await plain.run(() => document.querySelectorAll('.rb-layer').length), 0);
+  assert.equal(await plain.run(() => document.querySelectorAll('.rl-layer').length), 0);
+});
 });

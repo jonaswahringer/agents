@@ -20,7 +20,7 @@ export function createAgent({ model }) {
     async ask({ system, prompt, schema }, signal) {
       const binary = findClaude();
       if (!binary) throw new AgentError('Claude Code is not installed on this machine.');
-      const folder = mkdtempSync(join(tmpdir(), 'docchat-')); // nothing of the user's is where it runs
+      const folder = mkdtempSync(join(tmpdir(), 'redline-')); // nothing of the user's is where it runs
       try { return await run(binary, folder, { model, system, prompt, schema }, signal); }
       finally { rmSync(folder, { recursive: true, force: true }); }
     },

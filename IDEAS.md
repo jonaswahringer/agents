@@ -7,7 +7,7 @@
 
 ## Reports and interaction
 
-- Docchat from the phone or another computer: a login in front of the agent, for
+- `redline chat` from the phone or another computer: a login in front of the agent, for
   example in comms.
 
 ## Skills to explore
