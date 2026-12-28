@@ -1,5 +1,6 @@
-// Package store keeps every unit, and the log of what happened to it, in one
-// SQLite file. Only the server opens the file.
+// Package store keeps what the server knows in one SQLite file: every unit
+// with the log of what happened to it, the projects and the tokens. Only the
+// server opens the file.
 package store
 
 import (
@@ -51,6 +52,75 @@ CREATE TABLE log (
   detail  TEXT NOT NULL
 ) STRICT;
 CREATE INDEX log_by_unit ON log (unit_id);
+`, `
+CREATE TABLE projects (
+  name TEXT PRIMARY KEY,
+  repo TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE tokens (
+  name       TEXT PRIMARY KEY,
+  kind       TEXT NOT NULL,
+  hash       TEXT NOT NULL UNIQUE, -- of the secret, which is not stored
+  created_at INTEGER NOT NULL
+) STRICT;
+`, `
+ALTER TABLE units ADD COLUMN run INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE units ADD COLUMN branch TEXT NOT NULL DEFAULT '';
+ALTER TABLE units ADD COLUMN given TEXT NOT NULL DEFAULT '';
+ALTER TABLE units ADD COLUMN allowance INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE units ADD COLUMN note TEXT NOT NULL DEFAULT '';
+ALTER TABLE units ADD COLUMN detail TEXT NOT NULL DEFAULT ''; -- of the last log line
+`, `
+ALTER TABLE units ADD COLUMN returned INTEGER NOT NULL DEFAULT 0;
+`, `
+DROP INDEX units_by_status;
+CREATE INDEX units_by_status ON units (status, updated_at);
+
+CREATE TABLE devices ( -- that get a push
+  name    TEXT PRIMARY KEY,
+  address TEXT NOT NULL,
+  key     TEXT NOT NULL,
+  tested  INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE pushes ( -- the newest one about each topic on each device
+  device TEXT NOT NULL,
+  topic  TEXT NOT NULL,
+  about  TEXT NOT NULL,
+  mark   TEXT NOT NULL,
+  open   INTEGER NOT NULL,
+  at     INTEGER NOT NULL,
+  PRIMARY KEY (device, topic)
+) STRICT, WITHOUT ROWID;
+`, `
+CREATE TABLE reports (
+  id      TEXT PRIMARY KEY,
+  key     TEXT NOT NULL,    -- of its unit
+  message TEXT NOT NULL,    -- what the unit was about
+  url     TEXT NOT NULL,
+  at      INTEGER NOT NULL,
+  read_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX reports_by_time ON reports (read_at > 0, at);
+`, `
+CREATE TABLE schedules (
+  key       TEXT PRIMARY KEY, -- of the unit that the schedule starts
+  schedule  TEXT NOT NULL,
+  looked_at INTEGER NOT NULL
+) STRICT;
+`, `
+ALTER TABLE units ADD COLUMN stands INTEGER NOT NULL DEFAULT 0;
+`, `
+DROP TABLE devices; -- the apps on them have to register anew
+DELETE FROM pushes;
+CREATE TABLE devices ( -- that get a push
+  name    TEXT PRIMARY KEY,
+  code    TEXT NOT NULL UNIQUE, -- that the app on it shows to register
+  address TEXT NOT NULL,        -- empty until it has
+  key     TEXT NOT NULL,
+  tested  INTEGER NOT NULL
+) STRICT;
 `}
 
 // Entry is one line of the log: a step a unit took.
@@ -147,7 +217,7 @@ func upgrade(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	if version < 0 || version > len(schema) {
-		return fmt.Errorf("the file has version %d, and this flume knows versions 0 to %d", version, len(schema))
+		return fmt.Errorf("the file has version %d, and this program knows versions 0 to %d", version, len(schema))
 	}
 	for _, step := range schema[version:] {
 		if _, err := tx.ExecContext(ctx, step); err != nil {
@@ -176,6 +246,10 @@ func (db *DB) Change(ctx context.Context, key unit.Key, step func(old *unit.Unit
 		case !errors.Is(err, sql.ErrNoRows):
 			return err
 		}
+		var before unit.Unit
+		if old != nil {
+			before = *old
+		}
 		next, detail, err := step(old)
 		if err != nil || next == nil {
 			return err
@@ -183,13 +257,20 @@ func (db *DB) Change(ctx context.Context, key unit.Key, step func(old *unit.Unit
 		if next.Key != key {
 			return fmt.Errorf("change %s: the unit to save has key %s", key, next.Key)
 		}
+		next.Detail = detail
+		if next.Status == before.Status && (next.Status == unit.InputRequired || next.Status == unit.Failed) {
+			next.Detail = before.Detail // what it asked or why it failed, until it goes on
+		}
 		id, err := save(ctx, tx, next)
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, "INSERT INTO log (unit_id, at, status, detail) VALUES (?, ?, ?, ?)",
 			id, millis(next.UpdatedAt), string(next.Status), detail)
-		return err
+		if err != nil {
+			return err
+		}
+		return saveReports(ctx, tx, unit.NewReports(before, *next))
 	})
 }
 
@@ -198,6 +279,15 @@ func (db *DB) Change(ctx context.Context, key unit.Key, step func(old *unit.Unit
 func (db *DB) Units(ctx context.Context, statuses ...unit.Status) ([]unit.Unit, error) {
 	text, args := unitsWith(statuses)
 	return query(ctx, db.read, scanUnit, text, args...)
+}
+
+// Unit returns the unit under key, or nil when there is none.
+func (db *DB) Unit(ctx context.Context, key unit.Key) (*unit.Unit, error) {
+	u, err := scanUnit(db.read.QueryRowContext(ctx, unitByKey, key.String()))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return &u, err
 }
 
 // Log returns the newest log lines, oldest first, and at most limit of them.
@@ -236,7 +326,7 @@ func newestLines(key unit.Key, limit int) (text string, args []any) {
 }
 
 // columns are a unit's columns, in the order that save and scanUnit use.
-const columns = "key, status, priority, unread, routed_to, vessel_version, outputs, trigger_name, triggered_by, triggered_at, queued_at, started_at, updated_at, message"
+const columns = "key, status, priority, unread, routed_to, vessel_version, outputs, trigger_name, triggered_by, triggered_at, queued_at, started_at, updated_at, message, run, branch, given, allowance, note, detail, returned, stands"
 
 // save writes a unit over the one with its key, and returns its id.
 func save(ctx context.Context, tx *sql.Tx, u *unit.Unit) (id int64, err error) {
@@ -245,17 +335,19 @@ func save(ctx context.Context, tx *sql.Tx, u *unit.Unit) (id int64, err error) {
 		return 0, err
 	}
 	err = tx.QueryRowContext(ctx, `
-		INSERT INTO units (`+columns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO units (`+columns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (key) DO UPDATE SET
 		  status = excluded.status, priority = excluded.priority, unread = excluded.unread,
 		  routed_to = excluded.routed_to, vessel_version = excluded.vessel_version, outputs = excluded.outputs,
 		  trigger_name = excluded.trigger_name, triggered_by = excluded.triggered_by, triggered_at = excluded.triggered_at,
 		  queued_at = excluded.queued_at, started_at = excluded.started_at, updated_at = excluded.updated_at,
-		  message = excluded.message
+		  message = excluded.message, run = excluded.run, branch = excluded.branch, given = excluded.given,
+		  allowance = excluded.allowance, note = excluded.note, detail = excluded.detail, returned = excluded.returned, stands = excluded.stands
 		RETURNING id`,
 		u.Key.String(), string(u.Status), int(u.Priority), u.Unread, u.RoutedTo, u.VesselVersion, string(outputs),
 		u.TriggerName, u.TriggeredBy, millis(u.TriggeredAt),
 		millis(u.QueuedAt), millis(u.StartedAt), millis(u.UpdatedAt), u.Message,
+		u.Run, u.Branch, u.Given, u.Allowance, u.Note, u.Detail, u.Returned, u.Stands,
 	).Scan(&id)
 	return id, err
 }
@@ -267,7 +359,7 @@ func scanUnit(row scanner) (u unit.Unit, err error) {
 	var key, outputs string
 	var triggered, queued, started, updated int64
 	if err := row.Scan(&key, &u.Status, &u.Priority, &u.Unread, &u.RoutedTo, &u.VesselVersion, &outputs,
-		&u.TriggerName, &u.TriggeredBy, &triggered, &queued, &started, &updated, &u.Message); err != nil {
+		&u.TriggerName, &u.TriggeredBy, &triggered, &queued, &started, &updated, &u.Message, &u.Run, &u.Branch, &u.Given, &u.Allowance, &u.Note, &u.Detail, &u.Returned, &u.Stands); err != nil {
 		return u, err
 	}
 	u.TriggeredAt, u.QueuedAt, u.StartedAt, u.UpdatedAt = fromMillis(triggered), fromMillis(queued), fromMillis(started), fromMillis(updated)

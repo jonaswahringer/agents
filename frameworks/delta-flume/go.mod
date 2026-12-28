@@ -1,8 +1,12 @@
-module github.com/jonaswahringer/delta-flume/src
+module github.com/jonaswahringer/delta-flume
 
-go 1.26.0
+go 1.26.12
 
-require modernc.org/sqlite v1.61.1
+require (
+	go.yaml.in/yaml/v3 v3.0.6
+	modernc.org/sqlite v1.61.1
+	rsc.io/qr v0.2.0
+)
 
 require (
 	github.com/dustin/go-humanize v1.1.0 // indirect

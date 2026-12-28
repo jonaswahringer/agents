@@ -65,6 +65,8 @@ Every step is one of three kinds, and only a human's verdict is a decision:
 | Implement (SWE) | turn an agreed change into working, verified code | planned |
 | Testing (SWE) | keep a project's tests up to date and compact, for example snapshot tests, and sharpen the suite over time | planned |
 | [Maintenance (SWE)](vessels/maintenance@1.md) | keep software secure, up to date and working | defined |
+| [Research](vessels/research@1.md) | answer a question with evidence, in a report | defined |
+| [Triage](vessels/triage@1.md) | find the right vessel for an idea that comes in without one | defined |
 | Meta | improve the overall process, the architecture, or specific vessels | planned |
 
 To add a vessel type, copy [templates/vessel.md](templates/vessel.md) to `vessels/<type>@1.md`. The number is its version: when the rules change, the type gets a new file, and each instance moves to it when a human says so.
@@ -88,11 +90,138 @@ A project runs one or more **instances** of a vessel type. Each covers one part 
 - **No overlap:** two instances of a type never claim the same subject, so every unit has one owner. They may share a file when each keeps a different part of it.
 - **No secrets** in any of these files, only their names and where each comes from.
 
-To set up a vessel in a project, follow [new-instance.md](new-instance.md).
+To set up vessels in a project, follow [setup.md](setup.md). An agent looks through the project, proposes instances on an HTML page, and asks you in two rounds before it writes anything.
 
-## The flume program
+## The program
 
-`flume` will run the fixed parts of a vessel: queue the units, start their agents, watch them, and tell a human when it is their turn. **It is not usable yet.** [src/](src/) has the unit and its database so far.
+One program runs the fixed parts, under three names: **`delta`** routes the work, **`flume`** does it, and **`delta-flume`** manages the whole. `dfl` is short for each of them. **So far it takes work in, runs agents on it, and brings you what they made to decide on.** The code is in [src/](src/).
+
+[diagrams/architecture.html](diagrams/architecture.html) draws it, from the big picture down to what runs on which machine.
+
+On the machine that is always on:
+
+```
+go build -o ~/.local/bin/delta-flume ./src/cmd/delta-flume
+for name in delta flume dfl; do ln -sf delta-flume ~/.local/bin/$name; done
+
+delta-flume serve --listen 100.64.0.1:7420
+delta-flume project add --name tiro --repo git@github.com:me/tiro.git
+```
+
+The server listens on one address in your private network, such as Tailscale, and refuses an address the internet could reach. Without `--listen`, only its own machine reaches it.
+
+Every other machine and script gets a **token** of its own, which you can take away without touching the others:
+
+| Kind | For | May |
+|---|---|---|
+| `device` | your own computers | do everything |
+| `script` | a scan or a CI job | only hand in work |
+| `node` | a machine that runs agents | only fetch work, report on it, and read what the vessels of every project cover |
+| `browser` | a browser that you connect to the inbox | only what the inbox shows |
+
+```
+delta-flume token create --name macbook --kind device    # on a connected machine
+delta-flume connect --server http://100.64.0.1:7420      # on the new one; asks for the token
+```
+
+If you lose every `device` token, move `~/.delta-flume/connection.json` away on the server's machine and start the server again. It makes a new one.
+
+**A machine that runs agents** needs Claude Code 2.1.355 or newer, logged in, and a token of its own:
+
+```
+delta-flume token create --name mac-mini --kind node | delta-flume connect --server http://100.64.0.1:7420
+delta-flume node --capacity 2
+```
+
+Each unit gets its own checkout and branch there, and its agent goes on in the same session when the unit comes back. Once a unit is finished, its folder is removed after 30 days. If an agent prints nothing for 20 minutes, or works for 1.5 times the `allowance_minutes` of its instance, the node stops it. The unit has failed then, its work stays, and `flume retry` lets the agent go on.
+
+**What an agent can reach.** It runs in a sandbox of the operating system, and does not start without one:
+
+| Open | Closed |
+|---|---|
+| its own checkout and temporary folders | your home folder, with every login, other disks, and the data and settings of services such as a database |
+| the registries packages come from, such as npm and PyPI | every other website, GitHub included |
+| its node, for the commands below | the server, and everything else on your network |
+
+**Only a research agent reads the web.** It can search, and read any public page, because its vessel type says `reads_web: true`. It judges itself how far to trust a page. A page can still try to mislead it, so it has no login within reach, cannot open a page in your own network, and hands in nothing but a report. Its commands are as closed in as any other agent's.
+
+The settings of the project and your own do not count for an agent, because they could open the sandbox. It cannot start a server either, not even a local one, so tests that need one run in CI.
+
+What it can read, it could still send to a package registry, which takes uploads as well. So give a vessel only projects whose code may leave this machine through a mistake of an agent.
+
+**How an agent ends its work.** It has these commands, and the node carries them out with your logins:
+
+| Command | What happens |
+|---|---|
+| `flume pr` | its branch is pushed, and a PR opened or updated |
+| `flume report` | its report goes to your report store |
+| `flume vessels`, `flume propose` | for triage: see where work can go, and propose a route for you to accept |
+| `flume ask` | the unit waits for your answer |
+| `flume done` | the run ends |
+
+- **Only its own:** a node pushes nothing but the unit's branch, and never over someone else's commits. An agent can hand in only what its vessel type lists.
+- **CI:** a PR that changes what runs in CI, such as `.github`, is refused unless the instance file says `may_change_ci: true`. The workflows you have still run an agent's code before you see it, so give them no secret that this code may not have.
+- **Only green PRs:** you hear of a PR once its checks are through. A failed check or a merge conflict goes back to the same agent, at most twice, and then to you with the reason.
+- **Logins:** PRs need the GitHub CLI `gh`, logged in, on each node and on the server's machine.
+- **Report store:** `delta-flume node --report-command "<command>"` names the program that uploads a report. It gets the file's path, and the first address it prints is where the report is. An agent wrote it, so open it as you would a page from a stranger.
+
+A trigger hands in work with one command:
+
+```
+delta trigger --key maintenance/tiro/dependencies/lodash \
+  --message "lodash 4.17.20 → 4.17.21" --priority low --trigger-name weekly-scan
+```
+
+The answer is `queued`, `updated` (a new message for a known key) or `dropped` (nothing new). A project or instance that doesn't exist, or whose file has a mistake, is refused. A newly merged instance is found at once; any other change to one counts within about two minutes. A script without a home folder sets `DELTA_FLUME_SERVER` and `DELTA_FLUME_TOKEN`, or sends the same four fields as JSON to `POST /triggers`.
+
+**A schedule needs no script.** One line in the front matter of an instance file sends its agent on a round:
+
+```
+schedule: every sunday at 05:00      # or: every day at …, every month at …
+```
+
+The agent then looks for work itself, and the next round updates the PR of the last one while it is open. Until that round is over, you cannot accept the PR in your inbox. The time is the server's local one. A new schedule waits for its first time, a round that was missed while the server was off starts late, and none starts while the last one is still queued, running or asking you something.
+
+**An idea needs no vessel.** Write it into the box at the top of your inbox. A triage agent compares it with what your vessels cover and proposes where it goes, with which priority and in which words. Nothing starts before you accept that. When no vessel fits, it asks you. For this, one of your projects needs a triage instance, such as `.delta-flume/vessels/triage/ideas.md`.
+
+**Your inbox** is a web page on the server, at `/inbox/`. It shows what waits for you, and you decide right there, on a phone or a computer:
+
+| What waits | What you can do |
+|---|---|
+| a PR or another output | accept it (a PR is merged), turn it down, or ask its agent for changes |
+| a proposed route for an idea | accept it, and the vessel gets the work; turn it down; or say what should be different |
+| an agent's question | answer, or drop the work |
+| a unit that failed | try again, with a hint if you have one, or drop it |
+| a new report | open it, and it counts as read |
+
+You always accept exactly the version you saw, and an open page never changes under your finger: it says when there is something new. To connect a browser, open the link that this prints on it, or scan the code. They are the same invite, which works once and for ten minutes:
+
+```
+delta-flume inbox --name iphone
+```
+
+A script or another website cannot decide for you: the inbox takes only browsers that you connected, and only its own page can send a decision. Whoever holds one of these browsers can decide as you do. Each browser needs a name of its own; a second one with the same name takes the place of the first. Browsers show the inbox's cookie to every other server on the same host name, so run none there that you don't trust. If you lose a phone, `delta-flume token remove --name iphone-browser` shuts it out, and `delta-flume push remove --name iphone` stops its messages.
+
+See the work and what it waits for in the terminal, and try failed work again:
+
+```
+flume queue
+flume retry --key maintenance/tiro/dependencies/lodash --note "the registry is back"
+```
+
+**Your phone and computer tell you** when something waits. This works with [Bark](https://bark.day.app), an app for iPhone, iPad and Mac, and needs no other server. You set it up on the device itself, in its inbox under **Messages on this device**: a tap adds delta-flume to Bark, then you copy a key into it and send a test.
+
+| What happened | What you get |
+|---|---|
+| a PR is ready, an agent asks something, a unit failed | a push with a sound |
+| a new report | a push without one |
+| there was nothing to do | nothing |
+| you have decided, answered, retried or read it, on any device | the push turns into "Handled" on all of them, without a sound |
+| a PR that waited for you got a new version | the push turns into "Checks run again", without a sound |
+
+Every push goes to all of your devices, and a tap opens the inbox. It goes from your server through Apple, encrypted with a key that only your server and the device have, so Apple cannot read it. If your devices reach the server at another address than `--listen`, such as an `https` one, name it with `delta-flume serve --url`. Tailscale encrypts what goes between your machines. On any other network, use `https`, or others there can read your login along. `delta-flume push list`, `push test` and `push remove` do the rest in a terminal.
+
+**Which work starts first:** the highest priority, then what has waited longest. Every two weeks in the queue count as one step up, at most to high (`--raise-every` changes that). **Where it runs:** on any node that has room and what the instance `needs`. A unit goes back to the node it was on, unless that one takes no work or has been silent for two minutes. If a node disappears for good, `flume retry` gives its running work to another one.
 
 These are all the statuses a unit can have, and everything that changes one:
 
@@ -100,19 +229,21 @@ These are all the statuses a unit can have, and everything that changes one:
 stateDiagram-v2
   [*] --> queued: a first message arrives
   queued --> running: a node starts the agent
-  queued --> failed: the start keeps failing
   running --> in_review: the agent finishes, an output waits for a human
   running --> landed: the agent finishes, no output needs a decision
   running --> input_required: the agent asks a human
   running --> closed: the agent finishes, nothing came of it
-  running --> failed: the agent is silent or over its limit
+  running --> failed: the agent cannot start, is silent or over its limit
   running --> queued: the run ends, a newer message waits
-  input_required --> running: a human answers
-  input_required --> queued: a new message arrives
+  input_required --> queued: a human answers, or a new message arrives
+  input_required --> closed: a human drops it
   in_review --> landed: a human accepts, such as by merging
   in_review --> closed: a human turns it down
   in_review --> queued: a new message arrives
+  in_review --> queued: a check fails, and its agent repairs it
+  in_review --> queued: a human asks for changes
   failed --> queued: a human retries, or a new message arrives
+  failed --> closed: a human drops it
   landed --> queued: a new message arrives
   closed --> queued: a new message arrives
 ```
