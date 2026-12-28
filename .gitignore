@@ -2,3 +2,4 @@
 research/
 !.delta-flume/vessels/research/
 skills/.sync-*.lock/
+__pycache__/
