@@ -3,6 +3,8 @@ import { fileURLToPath } from 'node:url';
 
 export const local = path => fileURLToPath(new URL(path, import.meta.url));
 export const SAMPLE = local('sample-report.html');
+/** The first start of a browser can take long on a machine that has just started. */
+export const BROWSER_TIMEOUT = 60000;
 export const isAlive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 export async function until(find, what) {

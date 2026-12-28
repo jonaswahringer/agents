@@ -8,14 +8,14 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, setDefaultTimeout, test } from 'bun:test';
 import { findBrowser, openBrowser } from './browser.mjs';
-import { local, SAMPLE } from './helpers.mjs';
+import { BROWSER_TIMEOUT, local, SAMPLE } from './helpers.mjs';
 
 const SHOTS = process.env.SHOTS; // a folder to leave screenshots in
 const guide = readFileSync(local('../../../skills/jonasw/html-communication/glossary-links.md'), 'utf8');
 const glossary = `<style>${/```css\n([^]*?)```/.exec(guide)[1]}</style>\n${/```html\n(<script>[^]*?<\/script>)\n```/.exec(guide)[1]}`;
 let folder, browser, report;
 
-setDefaultTimeout(30000);
+setDefaultTimeout(BROWSER_TIMEOUT);
 describe.skipIf(!findBrowser())('editing in a browser', () => {
 beforeAll(async () => {
   folder = mkdtempSync(join(tmpdir(), 'redline-edit-'));
@@ -23,7 +23,7 @@ beforeAll(async () => {
   writeFileSync(report, readFileSync(SAMPLE, 'utf8').replace('</body>', () => `${glossary}\n</body>`));
   execFileSync(local('../redline'), ['add', report]);
   browser = await openBrowser();
-});
+}, BROWSER_TIMEOUT);
 afterAll(async () => { await browser?.close(); rmSync(folder, { recursive: true, force: true }); });
 
 const block = (page, id) => page.run(id => window.Redline.list().find(b => b.id === id), id);
