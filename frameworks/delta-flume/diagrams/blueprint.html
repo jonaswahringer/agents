@@ -91,7 +91,7 @@
     <p class="sub">Every vessel follows this blueprint. Only the purpose, and the policy and mechanism that serve it, differ.</p>
   </div>
 
-  <svg viewBox="0 0 1000 430" role="img" aria-label="Vessel blueprint: a trigger passes the gateway, the agent loop writes and verifies until no findings are left and can ask a human a question, then Land decides whether output leaves the vessel. A watcher marks silent or overlong units as failed. A human gets a push message for a question, at Land and for a failed unit">
+  <svg viewBox="0 0 1000 430" role="img" aria-label="Vessel blueprint: a trigger passes the gateway, the agent loop writes and verifies until no findings are left and can ask a human a question, then Land decides whether output leaves the vessel. A red check or a request for changes goes back to the agent. A watcher marks silent or overlong units as failed, and a human can retry them. A human gets a push message for a question, at Land and for a failed unit">
     <defs>
       <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
         <path d="M0,0 L10,5 L0,10 z" fill="var(--c-muted)"/>
@@ -169,7 +169,10 @@
     <g class="kind push" transform="translate(857,9)"><circle r="8.5"/><use href="#bell"/></g>
     <g class="kind h"><circle cx="875" cy="9" r="8.5"/><text x="875" y="13" text-anchor="middle">h</text></g>
     <path class="edge" d="M805,110 V46"/>
-    <text class="e" x="799" y="84" text-anchor="end">silent or too long</text>
+    <text class="e" x="799" y="79" text-anchor="end">silent or</text>
+    <text class="e" x="799" y="94" text-anchor="end">too long</text>
+    <path class="edge" d="M735,26 H680 V93"/>
+    <text class="e" x="686" y="84">retry</text>
     <rect class="policy-dash" x="755" y="110" width="100" height="40" rx="8"/>
     <text class="t" x="805" y="135" text-anchor="middle">Watcher</text>
     <g class="kind d"><circle cx="855" cy="110" r="8.5"/><text x="855" y="114" text-anchor="middle">d</text></g>
@@ -188,7 +191,8 @@
     <text class="t" x="940" y="295" text-anchor="middle">Output</text>
 
     <path class="edge" d="M803,330 V345 H572 V324"/>
-    <text class="e" x="588" y="340">changes requested</text>
+    <text class="e" x="606" y="325">red check, or</text>
+    <text class="e" x="606" y="340">changes requested</text>
     <path class="edge" d="M803,330 V378"/>
     <text class="e" x="809" y="360">rejected</text>
     <rect class="exit" x="753" y="380" width="100" height="36" rx="6"/>
@@ -209,28 +213,33 @@
       <div class="row"><span class="sw mech"></span><span><b>Step</b>: work done by agents, tools or people.</span></div>
       <div class="row"><span class="sw queue"></span><span><b>Queue</b>: units wait here.</span></div>
       <div class="row"><span class="sw exit"></span><span><b>Exit</b>: a unit leaves without landing.</span></div>
-      <div class="row"><svg class="sw push" viewBox="-8.5 -8.5 17 17" aria-hidden="true"><g class="kind push"><circle r="8.5"/><use href="#bell"/></g></svg><span><b>Push</b>: a message to a human's phone.</span></div>
+      <div class="row"><svg class="sw push" viewBox="-8.5 -8.5 17 17" aria-hidden="true"><g class="kind push"><circle r="8.5"/><use href="#bell"/></g></svg><span><b>Push</b>: a message to all of a human's devices.</span></div>
       <div class="row"><span></span><span><b>Kind of part</b>: <span class="k d">d</span> deterministic, <span class="k s">s</span> stochastic, <span class="k h">h</span> human.</span></div>
     </section>
     <section class="wide steps">
       <h2>Steps</h2>
-      <div class="row"><b>Trigger</b><span>Typed, or loose and routed by a human through triage. It gives each unit a key, a message and a priority.</span></div>
+      <div class="row"><b>Trigger</b><span>Typed, or loose and routed by a human through triage. It gives each unit a key, a message and a priority. A schedule in the instance file sends the agent on a round, where it looks for the work itself.</span></div>
       <div class="row"><b>Accept</b><span>Drops a unit that has the same key and message as before. A new message for a known key goes to the same agent.</span></div>
       <div class="row"><b>Start</b><span>Starts the next unit when a machine is free and the vessel isn't paused: highest priority first, then longest waiting.</span></div>
       <div class="row"><b>Write</b><span>Agents and tools make a change. If there is nothing to change, the unit is closed.</span></div>
       <div class="row"><b>Verify</b><span>Checks the change, cheapest first:
         <ul class="ladder">
-          <li><span class="k d">d</span> static analysis, tests, CI</li>
+          <li><span class="k d">d</span> static analysis, tests</li>
           <li><span class="k d">d</span> runtime verification</li>
           <li><span class="k s">s</span> review agent, against prose rules and skills</li>
         </ul></span></div>
-      <div class="row"><b>Findings</b><span>Each finding goes back to Write with its reason. None left: on to Land.</span></div>
-      <div class="row"><b>Question</b><span>When only a human can decide, the agent asks and stops until it has the answer.</span></div>
-      <div class="row"><b>Watcher</b><span>Stops an agent that is silent or takes too long. The unit has failed, and a human can retry it.</span></div>
-      <div class="row"><b>Land</b><span>A human accepts, such as by merging, asks for changes or turns it down. An output that needs no decision, such as a report, skips this step. Work that is easy to undo can be allow-listed to land on deterministic checks alone.</span></div>
-      <div class="row"><b>Output</b><span>A PR, a report, an issue.</span></div>
+      <div class="row"><b>Findings</b><span>Each finding goes back to Write with its reason. None left: the agent hands in its output.</span></div>
+      <div class="row"><b>Question</b><span>When only a human can decide, the agent asks and stops until it has the answer. The human can also drop the unit.</span></div>
+      <div class="row"><b>Watcher</b><span>Stops an agent that is silent for 20 minutes, or works for 1.5 times its allowed time. The unit has failed, and a human can retry it, with a hint if they have one, or drop it.</span></div>
+      <div class="row"><b>Land</b><span>Two steps, for every output that needs a decision:
+        <ul class="ladder">
+          <li><span class="k d">d</span> The checks of a PR, such as CI. A red one or a merge conflict goes back to the same agent, at most twice, and then to the human with the reason.</li>
+          <li><span class="k h">h</span> A human accepts, such as by merging, asks for changes or turns it down.</li>
+        </ul>
+        The vessel type says which outputs need no decision, such as a report. They skip Land.</span></div>
+      <div class="row"><b>Output</b><span>A PR or a report. From triage, a route: the vessel, priority and message for an idea.</span></div>
       <div class="row"><b>Record</b><span>Every step is logged: what happened, when and why.</span></div>
-      <div class="row"><b>Push</b><span>One message to a human's phone each time it is their turn: a question, output waiting at Land, or a failed unit.</span></div>
+      <div class="row"><b>Push</b><span>One message with a sound each time it is a human's turn: a question, output waiting at Land, or a failed unit. Once they have decided, it turns into "Handled" on all of their devices. A new report comes without a sound.</span></div>
     </section>
   </div>
   <p class="sub">The big picture is in <a href="overview.html">overview.html</a>.</p>

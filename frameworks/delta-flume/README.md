@@ -22,9 +22,9 @@ Loose trigger ─► Triage ─► Route (human) ─────┘
 | Trigger | Starts work. A **typed** trigger already knows its vessel, such as a schedule, an opened PR or a human's go. Everything else is **loose**, such as an email or an idea. |
 | Triage | Sorts loose triggers and proposes a vessel. A human approves the route, which makes the trigger typed. |
 | Vessel | One responsibility, such as keeping software up to date. |
-| Output | What a vessel produces, such as a PR, a report or an issue. |
+| Output | What a vessel produces, such as a PR or a report. |
 
-[diagrams/overview.html](diagrams/overview.html) draws it with every vessel.
+[diagrams/overview.html](diagrams/overview.html) draws it with every vessel, also the planned ones.
 
 ## Inside a vessel
 
@@ -35,6 +35,7 @@ Trigger ─► Queue ─► Agent: write ⇄ verify ─► Land (human) ─► O
 ```
 
 - **The agent works alone until Land.** It repeats writing and checking until no check finds anything. If only a human can decide something, it asks and waits.
+- **Checks come before the human.** A PR whose checks fail goes back to the same agent, at most twice.
 - **A human decides at Land:** accept, such as by merging, ask for changes, or turn it down. An output that needs no decision, such as a report, skips Land.
 - **A watcher stops an agent** that goes silent or takes too long. The unit has failed, and a human can retry it.
 - **A unit has a key.** The same message for a key is dropped, and a new one goes to the same agent.
@@ -83,6 +84,8 @@ A project runs one or more **instances** of a vessel type. Each covers one part 
     maintenance/
       dependencies.md      what one instance does
       docs.md
+    triage/
+      ideas.md             one is enough for all of your projects
 ```
 
 - **Split** a type into instances when a part needs its own scope, schedule or way of working. A new subject alone, such as another dependency, stays in the same instance.
@@ -194,9 +197,9 @@ schedule: every sunday at 05:00      # or: every day at …, every month at …
 
 The agent then looks for work itself, and the next round updates the PR of the last one while it is open. Until that round is over, you cannot accept the PR in your inbox. The time is the server's local one. A new schedule waits for its first time, a round that was missed while the server was off starts late, and none starts while the last one is still queued, running or asking you something.
 
-**An idea needs no vessel.** Write it into **A new idea** at the top of your inbox. A triage agent compares it with what your vessels cover and proposes where it goes, with which priority and in which words. Nothing starts before you accept that. When no vessel fits, it asks you. For this, one of your projects needs a triage instance, such as `.delta-flume/vessels/triage/ideas.md`.
+**An idea needs no vessel.** Write it into **A new idea** at the top of your inbox. A triage agent compares it with what your vessels cover and proposes where it goes, with which priority and in which words. Nothing starts before you accept that. When no vessel fits, it asks you. For this, one of your projects needs a triage instance, such as `.delta-flume/vessels/triage/ideas.md`. It covers all of them.
 
-**Your inbox** is a web page on the server, at `/inbox/`. It lists what waits for you, each with a short title. Open one to read it and decide right there, on a phone or a computer:
+**Your inbox** is a web page on the server, at `/inbox/`. It lists what waits for you, each with a short title, and below that the work under way. Open one to read it and decide right there, on a phone or a computer:
 
 | What waits | What you can do |
 |---|---|
@@ -216,7 +219,7 @@ Once one browser is connected, it can let in others. The new one shows a code, w
 
 A script or another website cannot decide for you: the inbox takes only browsers that you connected, and only its own page can send a decision. Whoever holds one of these browsers can decide as you do, and let in a computer that can do everything. An invite with a name that another browser has takes that one's place; a code never does, so one more browser on your iPhone becomes `iphone-browser-2`. Browsers show the inbox's cookie to every other server on the same host name, so run none there that you don't trust. If you lose a phone, `delta-flume token remove --name iphone-browser` shuts it out, and `delta-flume push remove --name iphone` stops its messages.
 
-See the work and what it waits for in the terminal, and try failed work again:
+See the work and what it waits for in the terminal (`--all` adds what is finished), and try failed work again:
 
 ```
 flume queue
@@ -236,7 +239,7 @@ flume retry --key maintenance/tiro/dependencies/lodash --note "the registry is b
 
 Every push goes to all of your devices, and a tap opens the inbox. It goes from your server through Apple, encrypted with a key that only your server and the device have, so Apple cannot read it. If your devices reach the server at another address than `--listen`, such as an `https` one, name it with `delta-flume serve --url`. Tailscale encrypts what goes between your machines. On any other network, use `https`, or others there can read your login along. `delta-flume push list`, `push test` and `push remove` do the rest in a terminal.
 
-**Which work starts first:** the highest priority, then what has waited longest. Every two weeks in the queue count as one step up, at most to high (`--raise-every` changes that). **Where it runs:** on any node that has room and what the instance `needs`. A unit goes back to the node it was on, unless that one takes no work or has been silent for two minutes. If a node disappears for good, `flume retry` gives its running work to another one.
+**Which work starts first:** the highest priority, then what has waited longest. Every two weeks in the queue count as one step up, at most to high (`--raise-every` changes that). **Where it runs:** on any node that has room and what the instance `needs`. A node has its system, `macos` or `linux`, and what you name when you start it, such as `delta-flume node --has docker`. A unit goes back to the node it was on, unless that one takes no work or has been silent for two minutes. If a node disappears for good, `flume retry` gives its running work to another one.
 
 These are all the statuses a unit can have, and everything that changes one:
 
@@ -250,6 +253,7 @@ stateDiagram-v2
   running --> closed: the agent finishes, nothing came of it
   running --> failed: the agent cannot start, is silent or over its limit
   running --> queued: the run ends, a newer message waits
+  running --> queued: a human retries, its node is gone
   input_required --> queued: a human answers, or a new message arrives
   input_required --> closed: a human drops it
   in_review --> landed: a human accepts, such as by merging

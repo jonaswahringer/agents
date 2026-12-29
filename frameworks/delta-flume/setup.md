@@ -27,7 +27,7 @@ Read the project without asking or changing anything:
 
 Ask before running anything that needs network or secrets, or that changes state.
 
-Then list the candidate instances. For each type with a file, split the project by the rules in In a project, and leave out what an existing instance already covers. Each candidate has a type, a name, a scope, a trigger, and one line on what would go wrong in this project without it. The trigger is a schedule, a scan that hands work in, or nothing when only humans and triage bring some. Check that an agent can do the work from inside its sandbox; [The program](README.md#the-program) says what it can reach. If it can't, leave the candidate out and say why. Recommend the candidates the files back. Note work that fits a planned type, such as Testing, apart from the candidates: it gets an instance only once its type file exists.
+Then list the candidate instances. For each type with a file, split the project by the rules in In a project, and leave out what an existing instance already covers. Each candidate has a type, a name, a scope, a trigger, and one line on what would go wrong in this project without it. The trigger is a schedule, a scan that hands work in, or nothing when only humans and triage bring some. Check that an agent can do the work from inside its sandbox; [The program](README.md#the-program) says what it can reach. If it can't, leave the candidate out and say why. A triage instance is for the ideas of every project on the server, so suggest one only when no connected project has it. Recommend the candidates the files back. Note work that fits a planned type, such as Testing, apart from the candidates: it gets an instance only once its type file exists.
 
 Done when every part of the project sits in a candidate's scope, an existing instance's scope, or a list of parts no vessel covers, with the reason.
 
@@ -128,11 +128,12 @@ Show the diff. Ask before committing, and follow the project's commit convention
 After the merge, because the server reads the files from the main branch:
 
 1. On a machine that is connected to the server, run `delta-flume project list`. If the project is missing, add it: `delta-flume project add --name <project> --repo <address to clone it from>`.
-2. Make sure that a node runs which has what each instance `needs`. See [The program](README.md#the-program).
+2. Make sure that a node runs which has what each instance `needs`. What is not its system, such as `docker`, it only has when it was started with `--has docker`. See [The program](README.md#the-program).
 3. Check what the picked instances hand in, under [The program](README.md#the-program):
    - Pull requests need the GitHub CLI `gh`, logged in, on each node and on the server's machine.
    - Reports, as from a research instance, need a node that was started with `--report-command`.
-4. Tell the human when the first round of each instance starts, and which instances are paused. To pause one or change its schedule later, change its file; the server follows within minutes of the merge.
-5. If another scheduled task already does an instance's work, ask whether to switch that one off. Otherwise both do it.
+4. Make sure that the human has the inbox open on one device, because that is where they accept the work. If not, `delta-flume inbox --name <device>` connects a browser, and the bell in it turns on notifications.
+5. Tell the human when the first round of each instance starts, and which instances are paused. To pause one or change its schedule later, change its file; the server follows within minutes of the merge.
+6. If another scheduled task already does an instance's work, ask whether to switch that one off. Otherwise both do it.
 
 If the project has no server yet, say so, and stop here: nothing starts before there is one.
