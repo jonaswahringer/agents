@@ -29,40 +29,46 @@
 
 {{define "drop"}}{{if .With "waiting"}}Drop it, and turn down what it handed in{{else}}Drop it{{end}}{{end}}
 
+{{/* The drawing of logo/logo-tiny.svg, which is made for this size. */}}
+{{define "mark"}}<svg class="mark" viewBox="-238 -238 476 476" aria-hidden="true"><path d="M45.96 -64.35L113.84 -132.23A64.00 64.00 0 0 0 113.84 -222.74L98.58 -238.00L90.70 -218.96L77.00 -218.96A64.00 64.00 0 0 0 13.00 -154.96L13.00 -78.00ZM78.00 -13.00L174.00 -13.00A64.00 64.00 0 0 0 238.00 -77.00L238.00 -98.58L218.96 -90.70L209.28 -100.38A64.00 64.00 0 0 0 118.77 -100.38L64.35 -45.96ZM64.35 45.96L132.23 113.84A64.00 64.00 0 0 0 222.74 113.84L238.00 98.58L218.96 90.70L218.96 77.00A64.00 64.00 0 0 0 154.96 13.00L78.00 13.00ZM13.00 78.00L13.00 174.00A64.00 64.00 0 0 0 77.00 238.00L98.58 238.00L90.70 218.96L100.38 209.28A64.00 64.00 0 0 0 100.38 118.77L45.96 64.35ZM-45.96 64.35L-113.84 132.23A64.00 64.00 0 0 0 -113.84 222.74L-98.58 238.00L-90.70 218.96L-77.00 218.96A64.00 64.00 0 0 0 -13.00 154.96L-13.00 78.00ZM-78.00 13.00L-174.00 13.00A64.00 64.00 0 0 0 -238.00 77.00L-238.00 98.58L-218.96 90.70L-209.28 100.38A64.00 64.00 0 0 0 -118.77 100.38L-64.35 45.96ZM-64.35 -45.96L-132.23 -113.84A64.00 64.00 0 0 0 -222.74 -113.84L-238.00 -98.58L-218.96 -90.70L-218.96 -77.00A64.00 64.00 0 0 0 -154.96 -13.00L-78.00 -13.00ZM-13.00 -78.00L-13.00 -174.00A64.00 64.00 0 0 0 -77.00 -238.00L-98.58 -238.00L-90.70 -218.96L-100.38 -209.28A64.00 64.00 0 0 0 -100.38 -118.77L-45.96 -64.35Z"/></svg>{{end}}
+
 {{define "reports"}}<ul class="list">
-  {{range .}}<li><a href="/inbox/reports/{{.ID}}">{{.Key.Subject}}</a> <span class="quiet">{{.Key.Project}}, {{.Age}}</span><p>{{.Message}}</p></li>
+  {{range .}}<li><a href="/inbox/reports/{{.ID}}">{{.Title}}</a><p>{{.Key.Project}} · {{.Age}}</p></li>
   {{end}}</ul>{{end}}
 
 {{define "inbox"}}{{template "top"}}
 <title>{{with .Waiting}}({{.}}) {{end}}Inbox</title>
 <script src="/inbox/page.js" defer></script>
-<main data-state="{{.State}}">
-  <header class="top"><h1>Inbox</h1> <a class="quiet" href="/inbox/messages">Messages on this device</a></header>
+<main class="wide" data-state="{{.State}}">
+  <header class="top"><h1>{{template "mark"}} Inbox{{with .Waiting}} <span class="count">{{.}}</span>{{end}}</h1> <a class="icon" href="/inbox/messages" aria-label="Notifications" title="Notifications"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V10.5a6 6 0 0 1 12 0V16l1.5 2h-15zM10 21h4M12 4.5V3"/></svg></a></header>
   <p class="fresh" role="status" hidden>Something has changed. <a href="/inbox/">Show it</a></p>
 
-  {{with .Notice}}{{if .Text}}<section class="notice" role="alert">
-    <p>{{with .About}}<strong>{{.}}:</strong> {{end}}{{.Text}}</p>
-    {{with .Typed}}<p class="quiet">You had written:</p><p class="text">{{.}}</p>{{end}}
-  </section>{{end}}{{end}}
+  {{if .Notice.Text}}<section class="notice" role="alert">
+    <p>{{with .About}}<strong>{{.}}:</strong> {{end}}{{.Notice.Text}}</p>
+    {{with .Notice.Typed}}<p class="quiet">You had written:</p><p class="text">{{.}}</p>{{end}}
+  </section>{{end}}
 
-  {{with .Desks}}<form method="post" action="/inbox/idea" class="idea">
-    <label>A new idea <textarea name="text" rows="2" required></textarea></label>
-    <div class="row">
-      {{if eq (len .) 1}}<input type="hidden" name="desk" value="{{index . 0}}">
-      {{else}}<select name="desk" aria-label="Who sorts it">{{range .}}<option>{{.}}</option>{{end}}</select>{{end}}
-      <button class="main">Find a vessel for it</button>
-    </div>
-  </form>{{end}}
+  <div class="board">
+  {{with .Desks}}<details class="idea"><summary>A new idea</summary>
+    <form method="post" action="/inbox/idea">
+      <textarea name="text" rows="3" required aria-label="A new idea" placeholder="What should be different?"></textarea>
+      <div class="row">
+        {{if eq (len .) 1}}<input type="hidden" name="desk" value="{{index . 0}}">
+        {{else}}<select name="desk" aria-label="Who sorts it">{{range .}}<option>{{.}}</option>{{end}}</select>{{end}}
+        <button class="main">Find a vessel for it</button>
+      </div>
+    </form>
+  </details>{{end}}
 
-  {{if not .Waiting}}<p class="empty">Nothing waits for you.</p>{{end}}
+  <div class="waiting">
+  {{if not .Waiting}}<p class="empty">{{template "mark"}}Nothing waits for you.</p>{{end}}
 
-  {{range .Cards}}<article id="{{.Key}}">
-    <header>
-      <span class="tag">{{if .Question}}Question{{else if .Failed}}Failed{{else}}Review{{end}}</span>
-      <span class="quiet">{{.Age}}</span>
-    </header>
-    <h2>{{.Key.Subject}}</h2>
-    <p class="quiet">{{.Key.Project}}, {{.Key.Vessel}}/{{.Key.Instance}}{{if .Pressing}}, {{.Priority}} priority{{end}}</p>
+  {{range .Cards}}<article id="{{.Key}}"><details class="card">
+    <summary>
+      <span class="about"><span class="tag {{if .Question}}question{{else if .Failed}}failed{{else}}review{{end}}">{{if .Question}}Question{{else if .Failed}}Failed{{else}}Review{{end}}</span> {{.Key.Project}} · {{.Age}}{{if .Pressing}} · <strong>{{.Priority}} priority</strong>{{end}}</span>
+      <h2>{{.Title}}</h2>
+      <span class="do" aria-hidden="true">{{if .Question}}Answer{{else if .Failed}}Try again{{else}}Decide{{end}}</span>
+    </summary>
 
     {{if .Review}}<p class="text">{{.Message}}</p>
     {{else}}<p class="text">{{.Detail}}</p>
@@ -99,15 +105,18 @@
       <label>What should be different? <textarea name="text" rows="3" required></textarea></label>
       <div class="row"><button class="main">Send it back</button></div>
     </form></details>{{end}}
-  </article>
+    <p class="quiet key">{{.Key}}</p>
+  </details></article>
   {{end}}
 
   {{with .Unread}}<section><h2>New reports</h2>{{template "reports" .}}</section>{{end}}
+  </div>
 
-  {{with .Others}}<section><h2>Under way</h2><ul class="list">
-    {{range .}}<li><span>{{.Key.Subject}}</span> <span class="quiet">{{.Key.Project}}, {{.Status}}</span>{{with .Now}}<p>{{.}}</p>{{end}}</li>
+  {{with .Others}}<section class="others"><h2>Under way</h2><ul class="list">
+    {{range .}}<li><span>{{.Title}}</span><p>{{.Key.Project}} · {{.Status}}{{with .Now}}, {{.}}{{end}}</p></li>
     {{end}}</ul></section>{{end}}
 
   {{with .Read}}<details class="read"><summary>Reports you have read</summary>{{template "reports" .}}</details>{{end}}
+  </div>
 </main>
 {{end}}

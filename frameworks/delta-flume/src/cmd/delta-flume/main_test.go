@@ -262,7 +262,7 @@ func TestPushDevices(t *testing.T) {
 	link := strings.TrimSpace(w.must(w.home, "", "dfl inbox --name iphone"))
 	jar, _ := cookiejar.New(nil)
 	p := &phone{T: t, browser: http.Client{Jar: jar}, server: server}
-	if page := p.page("POST", strings.TrimPrefix(link, server)); !strings.Contains(page, "Set it up") {
+	if page := p.page("POST", strings.TrimPrefix(link, server)); !strings.Contains(page, "Turn on notifications") {
 		t.Fatalf("after connecting: %s", page)
 	}
 	page := p.page("POST", "/inbox/messages")

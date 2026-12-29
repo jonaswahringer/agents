@@ -1,37 +1,74 @@
 :root {
   --back: #f6f6f4; --card: #fff; --text: #1b1b1a; --quiet: #62625e; --line: #dcdcd7;
   --main: #1b1b1a; --on-main: #fff; --alert: #a3341f; --alert-back: #fbeeea;
+  --question: #1f56a3; --question-back: #e9f0fa; --review: #22683c; --review-back: #e8f3ea;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --back: #141413; --card: #1f1f1d; --text: #ececea; --quiet: #a3a39d; --line: #383835;
     --main: #ececea; --on-main: #141413; --alert: #f09a86; --alert-back: #33201b;
+    --question: #9dc1f5; --question-back: #1c2838; --review: #93d3a6; --review-back: #1b2d20;
   }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--back); color: var(--text); font: 1rem/1.5 system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
-main { max-width: 42rem; margin: 0 auto; padding: 1.5rem max(1rem, env(safe-area-inset-right)) 6rem max(1rem, env(safe-area-inset-left)); }
+main { max-width: 42rem; margin: 0 auto; padding: 1.25rem max(1rem, env(safe-area-inset-right)) 6rem max(1rem, env(safe-area-inset-left)); }
 main.alone { padding-top: 15vh; }
 .scan { margin-top: 2.5rem; }
 .code { display: block; width: 13rem; margin-top: .75rem; background: #fff; fill: #000; border-radius: .5rem; shape-rendering: crispEdges; }
 h1 { margin: 0 0 1.25rem; font-size: 1.5rem; }
-h2 { margin: 0; font-size: 1.125rem; overflow-wrap: anywhere; }
+h2 { margin: 0; font-size: 1.0625rem; line-height: 1.35; overflow-wrap: anywhere; }
 p { margin: .25rem 0; }
 a { color: inherit; text-underline-offset: .2em; }
 :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 
 .quiet { color: var(--quiet); font-size: .875rem; }
 .text { white-space: pre-wrap; overflow-wrap: anywhere; margin: .75rem 0; }
+.mark { width: 1.5rem; height: 1.5rem; fill: currentColor; }
 .empty { color: var(--quiet); margin: 3rem 0; text-align: center; }
+.empty .mark { display: block; width: 2rem; height: 2rem; margin: 0 auto .75rem; opacity: .5; }
 
-article, .notice { background: var(--card); border: 1px solid var(--line); border-radius: .75rem; padding: 1rem; margin: 0 0 1rem; scroll-margin-top: 1rem; }
+.top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 1rem; margin-bottom: 1rem; }
+.top h1 { display: flex; align-items: center; gap: .5rem; margin: 0; }
+.top a { padding: .625rem 0; }
+.top .icon { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--card); }
+.icon svg { width: 1.375rem; height: 1.375rem; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.on { font-size: 1rem; font-weight: 400; color: var(--quiet); }
+.notice ul { margin: .25rem 0 0; padding-left: 1.25rem; }
+.count { min-width: 1.625rem; padding: 0 .5rem; border-radius: 1rem; background: var(--main); color: var(--on-main); font-size: .875rem; line-height: 1.625rem; text-align: center; }
+
+article, .notice, .idea { background: var(--card); border: 1px solid var(--line); border-radius: .75rem; padding: 1rem; margin: 0 0 .75rem; scroll-margin-top: 1rem; }
 article:target { border-color: var(--text); }
-article header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: .5rem; }
-.tag { font-size: .875rem; font-weight: 600; }
 .notice { background: var(--alert-back); border-color: var(--alert); overflow-wrap: anywhere; }
+.notice.good { background: var(--card); border-color: var(--line); }
 
 /* It lies on top of the page, so nothing moves when it appears. */
 .fresh { position: fixed; bottom: calc(1rem + env(safe-area-inset-bottom)); left: 50%; translate: -50%; width: max-content; max-width: calc(100% - 2rem); z-index: 1; padding: .75rem 1rem; margin: 0; border-radius: .75rem; box-shadow: 0 0 0 .25rem var(--back); background: var(--main); color: var(--on-main); }
+
+summary { padding: .5rem 0; color: var(--quiet); cursor: pointer; }
+
+/* A closed card says what it is and what the user can do. All of it opens it. */
+article:has(> .card) { padding: 0; }
+.card { padding: 0 1rem; }
+.card[open] { padding-bottom: .75rem; }
+.card > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .375rem 1rem; margin: 0 -1rem; padding: .875rem 1rem; border-radius: .75rem; color: inherit; list-style: none; }
+.card > summary::-webkit-details-marker, .idea > summary::-webkit-details-marker { display: none; }
+.card[open] > summary { border-bottom: 1px solid var(--line); border-radius: .75rem .75rem 0 0; }
+.about { grid-column: 1 / -1; color: var(--quiet); font-size: .875rem; }
+.about strong { color: var(--alert); }
+.tag { display: inline-block; margin-right: .25rem; padding: 0 .5rem; border-radius: .375rem; font-weight: 600; }
+.tag.question { background: var(--question-back); color: var(--question); }
+.tag.failed { background: var(--alert-back); color: var(--alert); }
+.tag.review { background: var(--review-back); color: var(--review); }
+.do { padding: .25rem .75rem; border: 1px solid var(--line); border-radius: .5rem; font-size: .875rem; font-weight: 600; white-space: nowrap; }
+.card[open] .do { visibility: hidden; }
+.key { margin-top: .75rem; font-size: .75rem; overflow-wrap: anywhere; }
+
+.idea { padding: 0 1rem; }
+.idea > summary { padding: .75rem 0; color: inherit; font-weight: 600; list-style: none; }
+.idea > summary::before { content: "+"; display: inline-block; width: 1.25rem; }
+.idea[open] { padding-bottom: 1rem; }
+.idea[open] > summary::before { content: "−"; }
 
 .output { border-top: 1px solid var(--line); padding: .75rem 0; margin-top: .75rem; }
 .output > a { font-weight: 600; }
@@ -42,24 +79,26 @@ label { display: block; margin-top: .75rem; }
 textarea { display: block; width: 100%; margin-top: .25rem; padding: .625rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--back); color: inherit; font: inherit; resize: vertical; }
 .row { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
 select { flex: 1; min-width: 0; min-height: 2.75rem; padding: 0 .5rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--back); color: inherit; font: inherit; }
-.idea { margin: 0 0 1.5rem; }
 button { min-height: 2.75rem; padding: 0 1.125rem; border: 1px solid var(--line); border-radius: .5rem; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
 button.main { background: var(--main); border-color: var(--main); color: var(--on-main); }
 button:disabled { opacity: .5; cursor: default; }
-summary { padding: .5rem 0; color: var(--quiet); cursor: pointer; }
 
-section { margin-top: 2rem; }
-.notice { margin-top: 0; }
+.waiting > section, .others, .read { margin-top: 2rem; }
 .list { list-style: none; margin: .5rem 0 0; padding: 0; }
 .list li { padding: .75rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .list p { color: var(--quiet); font-size: .875rem; }
 .list a { font-weight: 600; }
-.read { margin-top: 2rem; }
 
-.top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 1rem; margin-bottom: 1.25rem; }
-.top h1 { margin: 0; }
-.top a { padding: .625rem 0; }
-.notice.good { background: var(--card); border-color: var(--line); }
+/* With room, what goes on by itself stands beside what waits. */
+@media (min-width: 60rem) {
+  main.wide { max-width: 68rem; }
+  .board { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; grid-template-rows: auto auto 1fr; column-gap: 2rem; align-items: start; }
+  .waiting { grid-area: 1 / 1 / -1 / 2; }
+  .idea, .others, .read { grid-column: 2; }
+  .others { margin-top: 1rem; }
+  .read { margin-top: 1rem; }
+}
+
 .button { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 1.125rem; border-radius: .5rem; font-weight: 600; text-decoration: none; }
 .row .button:not(.main) { border: 1px solid var(--line); }
 .button.main { background: var(--main); color: var(--on-main); }

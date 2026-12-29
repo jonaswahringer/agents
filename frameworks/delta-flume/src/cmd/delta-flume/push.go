@@ -61,6 +61,6 @@ func pushTest(ctx context.Context, c call) error {
 	if err := server.TestPush(ctx, *name); err != nil {
 		return err
 	}
-	fmt.Fprintln(c.stdout, "sent; if a device shows \"Decryption Failed\", give it its key again: in the inbox there, open Messages")
+	fmt.Fprintln(c.stdout, "sent; if a device shows \"Decryption Failed\", give it its key again: in the inbox there, open Notifications")
 	return nil
 }

@@ -169,10 +169,10 @@ func (i *Inbox) decide(do decision) func(http.ResponseWriter, *http.Request, str
 		case err == nil:
 			http.Redirect(w, r, Path, http.StatusSeeOther)
 		case errors.Is(err, output.ErrLater), errors.Is(err, flume.ErrEmpty), errors.Is(err, flume.ErrChanged), errors.Is(err, flume.ErrUnknown), errors.Is(err, unit.ErrStatus):
-			i.show(w, r, http.StatusConflict, notice{Text: err.Error(), About: seen.Key.Subject, Typed: text})
+			i.show(w, r, http.StatusConflict, notice{Text: err.Error(), About: seen.Key, Typed: text})
 		default:
 			i.Log.Warn("a decision failed", "key", seen.Key.String(), "by", by, "error", err)
-			i.show(w, r, http.StatusBadGateway, notice{Text: err.Error(), About: seen.Key.Subject, Typed: text})
+			i.show(w, r, http.StatusBadGateway, notice{Text: err.Error(), About: seen.Key, Typed: text})
 		}
 	}
 }
@@ -191,7 +191,7 @@ func (i *Inbox) idea(w http.ResponseWriter, r *http.Request, by string) {
 		i.Log.Warn("cannot take an idea", "by", by, "error", err)
 		i.show(w, r, http.StatusBadGateway, notice{Text: err.Error(), Typed: text})
 	case receipt.Result == api.Dropped:
-		i.show(w, r, http.StatusConflict, notice{Text: "You have had this idea before, and it is " + words(receipt.Status) + ".", About: key.Subject, Typed: text})
+		i.show(w, r, http.StatusConflict, notice{Text: "You have had this idea before, and it is " + words(receipt.Status) + ".", About: key, Typed: text})
 	default:
 		http.Redirect(w, r, Path, http.StatusSeeOther)
 	}

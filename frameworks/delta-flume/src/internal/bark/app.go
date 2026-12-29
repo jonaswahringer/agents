@@ -31,7 +31,7 @@ func App(devices Devices, log *slog.Logger) http.Handler {
 	answer := func(w http.ResponseWriter, err error, good string, data map[string]string) {
 		switch {
 		case errors.Is(err, push.ErrUnknown):
-			say(w, http.StatusNotFound, "this address is not in use; set up messages in your inbox again", nil)
+			say(w, http.StatusNotFound, "this address is not in use; turn on notifications in your inbox again", nil)
 		case err != nil:
 			log.Error("cannot answer the Bark app", "error", err)
 			say(w, http.StatusInternalServerError, "the server cannot do that now", nil)
