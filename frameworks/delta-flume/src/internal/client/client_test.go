@@ -60,3 +60,37 @@ func TestWhatIsWrong(t *testing.T) {
 		}
 	}
 }
+
+// TestALinkToAnotherServer: whoever answers cannot hand on the link and code
+// that another server gave them.
+func TestALinkToAnotherServer(t *testing.T) {
+	var link string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, `{"link":"`+link+`","code":"ABCD-EFGH"}`)
+	}))
+	defer server.Close()
+	c, err := New(server.URL, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ link, says string }{
+		{"/inbox/join/X", ""},
+		{server.URL + "/inbox/join/X", ""},
+		{"https://mini.example.ts.net:7420/inbox/join/X", "its address is https://mini.example.ts.net:7420"},
+		{server.URL + ".example.com/inbox/join/X", "its address is"},
+	} {
+		link = tc.link
+		asked, err := c.AskToJoin(t.Context(), "macbook")
+		if tc.says == "" && (err != nil || asked.Link != server.URL+"/inbox/join/X") {
+			t.Errorf("%s: got %+v, %v", tc.link, asked, err)
+		}
+		if tc.says != "" && (err == nil || !strings.Contains(err.Error(), tc.says) || asked.Link != "") {
+			t.Errorf("%s: got %+v, %v, want %q", tc.link, asked, err, tc.says)
+		}
+	}
+	for a, b := range map[string]string{"https://Mini:443/x": "https://mini", "http://mini:80": "http://mini", "https://mini:80": "https://mini:80"} {
+		if origin(a) != b {
+			t.Errorf("%s is %s, want %s", a, origin(a), b)
+		}
+	}
+}

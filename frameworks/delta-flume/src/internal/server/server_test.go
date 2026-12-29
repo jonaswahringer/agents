@@ -410,8 +410,8 @@ func TestAskingToJoin(t *testing.T) {
 	if code, answer := stranger.call("POST", "/join", `{"name":"My Mac"}`); code != http.StatusBadRequest {
 		t.Errorf("with a name that no token can have: %d %v", code, answer)
 	}
-	code, answer := stranger.call("POST", "/join", `{"name":"device"}`)
-	if link := field(answer, "link"); code != http.StatusOK || !strings.HasPrefix(link, "http://mini:7420/inbox/join/") || field(answer, "name") != "device-2" {
+	code, answer := stranger.call("POST", "/join", `{"name":"macbook"}`)
+	if link := field(answer, "link"); code != http.StatusOK || !strings.HasPrefix(link, "http://mini:7420/inbox/join/") {
 		t.Errorf("asking: %d %v", code, answer)
 	}
 	if code, answer := stranger.call("GET", "/join", ""); code != http.StatusOK || field(answer, "state") != "waiting" {

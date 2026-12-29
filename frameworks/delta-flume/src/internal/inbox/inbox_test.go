@@ -505,7 +505,7 @@ func TestLettingAComputerIn(t *testing.T) {
 	w := newWorld(t)
 	joins := w.inbox.Joins.(*join.Requests)
 	ask := func(hash string) string {
-		one, err := joins.Ask(t.Context(), "macbook", hash)
+		one, err := joins.Ask("macbook", hash)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -513,7 +513,7 @@ func TestLettingAComputerIn(t *testing.T) {
 	}
 	state := func(hash string, want join.State) {
 		t.Helper()
-		if got, err := joins.State(t.Context(), hash); err != nil || got != want {
+		if got, _, err := joins.State(t.Context(), hash); err != nil || got != want {
 			t.Errorf("%s is %q, %v, want %q", hash, got, err, want)
 		}
 	}
@@ -544,12 +544,8 @@ func TestLettingAComputerIn(t *testing.T) {
 	}
 	state("second", join.Ended)
 
-	// Its name was given away while it waited.
 	third := ask("third")
-	if err := w.db.AddToken(t.Context(), access.Token{Name: "macbook-2", Kind: access.Device, Hash: "x"}); err != nil {
-		t.Fatal(err)
-	}
-	if code, page, _ := w.call("POST", third+"/allow", nil); code != http.StatusConflict || !strings.Contains(page, "name is taken") {
-		t.Errorf("a name that is taken by now: %d\n%s", code, page)
+	if code, page, _ := w.call("POST", third+"/allow", nil); code != http.StatusOK || !strings.Contains(page, "macbook-2 is connected") {
+		t.Errorf("a second one with this name: %d\n%s", code, page)
 	}
 }

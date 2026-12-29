@@ -116,16 +116,16 @@ func (s *Server) askToJoin(w http.ResponseWriter, r *http.Request, hash string) 
 	if err := read(w, r, &in); err != nil {
 		return nil, err
 	}
-	one, err := s.Joins.Ask(r.Context(), in.Name, hash)
+	one, err := s.Joins.Ask(in.Name, hash)
 	if err != nil {
 		return nil, err
 	}
-	return api.Joining{Name: one.Name, Link: s.Inbox.Address + inbox.JoinPath(one.ID), Code: one.Code}, nil
+	return api.Joining{Link: s.Inbox.Address + inbox.JoinPath(one.ID), Code: one.Code}, nil
 }
 
 func (s *Server) joined(_ http.ResponseWriter, r *http.Request, hash string) (any, error) {
-	state, err := s.Joins.State(r.Context(), hash)
-	return api.Joined{State: state}, err
+	state, name, err := s.Joins.State(r.Context(), hash)
+	return api.Joined{State: state, Name: name}, err
 }
 
 func (s *Server) trigger(w http.ResponseWriter, r *http.Request, caller access.Token) (any, error) {

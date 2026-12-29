@@ -173,11 +173,7 @@ func newConnection(ctx context.Context, tokens server.Tokens, home home, address
 	if err != nil {
 		return err
 	}
-	taken := map[string]bool{}
-	for _, t := range all {
-		taken[t.Name] = true
-	}
-	token, secret, err := access.New(access.FreeName(machineName(), taken), access.Device, time.Now())
+	token, secret, err := access.New(access.FreeName(machineName(), all), access.Device, time.Now())
 	if err != nil {
 		return err
 	}

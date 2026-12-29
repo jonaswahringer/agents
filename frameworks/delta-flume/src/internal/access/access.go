@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -104,11 +105,11 @@ func IsWhole(kind Kind, secret string) bool {
 	return ok && err == nil && len(b) == secretBytes
 }
 
-// FreeName is name, or name with the first number that makes it one that is
-// not taken.
-func FreeName(name string, taken map[string]bool) string {
+// FreeName is name, or name with the first number that makes it one that no
+// token has.
+func FreeName(name string, all []Token) string {
 	free := name
-	for i := 2; taken[free]; i++ {
+	for i := 2; slices.ContainsFunc(all, func(t Token) bool { return t.Name == free }); i++ {
 		free = fmt.Sprintf("%s-%d", name[:min(len(name), 55)], i)
 	}
 	return free

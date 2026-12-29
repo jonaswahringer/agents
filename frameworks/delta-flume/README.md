@@ -123,7 +123,7 @@ delta-flume connect --server http://100.64.0.1:7420
 delta-flume check
 ```
 
-`connect` shows a code to scan and a link. Open one of them in a browser that has your inbox, such as on your phone, and allow the computer if both show the same short code. Nobody gets in with the address alone. When something is wrong, `check` says what: the server cannot be found, does not answer or is not running, or this computer has no access any more.
+`connect` shows a code to scan and a link. Open one of them in a browser that has your inbox, such as on your phone, and allow the computer if both show the same short code. Nobody gets in with the address alone. Use the address that the server was started with (`--url`, or else `--listen`), because `connect` does not trust a link that leads elsewhere. When something is wrong, `check` says what: the server cannot be found, does not answer or is not running, or this computer has no access any more.
 
 Everyone who uses the server has a **token** of their own, which you can take away without touching the others. `connect` makes one for a computer, and `delta-flume token create` for a script or a node:
 

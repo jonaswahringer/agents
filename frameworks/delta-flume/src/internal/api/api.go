@@ -195,8 +195,6 @@ type AskToJoin struct {
 
 // Joining is a request that waits for the user.
 type Joining struct {
-	// Name can have a number at the end, when there is one like it already.
-	Name string `json:"name"`
 	// Link is where the user decides, in the form that an Invite has.
 	Link string `json:"link"`
 	// Code is what the page behind the link shows too.
@@ -206,6 +204,9 @@ type Joining struct {
 // Joined says what became of a request.
 type Joined struct {
 	State join.State `json:"state"`
+	// Name is the computer's, once it is allowed. It can have a number at the
+	// end, when there was one like it already.
+	Name string `json:"name,omitempty"`
 }
 
 // NewToken asks for a token.

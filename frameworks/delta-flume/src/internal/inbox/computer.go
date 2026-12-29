@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/jonaswahringer/delta-flume/src/internal/access"
 	"github.com/jonaswahringer/delta-flume/src/internal/join"
 )
 
@@ -45,12 +44,9 @@ func (i *Inbox) refuse(w http.ResponseWriter, r *http.Request, by string) {
 }
 
 func (i *Inbox) notJoined(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, join.ErrEnded):
-		i.render(w, http.StatusGone, "message", message{"This request has ended", "It was decided already, or ten minutes have passed. To ask again, run on the new computer: delta-flume connect"})
-	case errors.Is(err, access.ErrTaken):
-		i.render(w, http.StatusConflict, "message", message{"This name is taken by now", "Run it again on the new computer, and it gets another one: delta-flume connect"})
-	default:
+	if !errors.Is(err, join.ErrEnded) {
 		i.fail(w, err)
+		return
 	}
+	i.render(w, http.StatusGone, "message", message{"This request has ended", "It was decided already, or ten minutes have passed. To ask again, run on the new computer: delta-flume connect"})
 }

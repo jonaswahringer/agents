@@ -15,7 +15,6 @@ import (
 
 	"github.com/jonaswahringer/delta-flume/src/internal/access"
 	"github.com/jonaswahringer/delta-flume/src/internal/api"
-	"github.com/jonaswahringer/delta-flume/src/internal/join"
 	"github.com/jonaswahringer/delta-flume/src/internal/project"
 )
 
@@ -154,21 +153,42 @@ func (c *Client) whole(link string) string {
 	return link
 }
 
-// AskToJoin asks the user to let this client in, whose secret is a new one.
+// AskToJoin asks the user to let this client in, whose secret is a new one. It
+// fails when the link leads to another server than this client's. Someone in
+// between could ask there for a computer of their own, and hand on that link
+// and code, which would match.
 func (c *Client) AskToJoin(ctx context.Context, name string) (asked api.Joining, err error) {
 	err = c.call(ctx, quick, http.MethodPost, api.Join, api.AskToJoin{Name: name}, &asked)
 	if err == nil && (asked.Link == "" || asked.Code == "") {
 		err = c.notOurs()
 	}
+	if err != nil {
+		return asked, err
+	}
 	asked.Link = c.whole(asked.Link)
-	return asked, err
+	if own := origin(asked.Link); own != origin(c.server) {
+		return api.Joining{}, fmt.Errorf("the server at %s says that its address is %s; if you know that one, use it instead", c.server, own)
+	}
+	return asked, nil
+}
+
+// origin is the part of an address that names the server, always written in
+// the same way.
+func origin(address string) string {
+	u, err := url.Parse(address)
+	if err != nil {
+		return ""
+	}
+	host := strings.ToLower(u.Host)
+	if port := map[string]string{"http": ":80", "https": ":443"}[u.Scheme]; port != "" {
+		host = strings.TrimSuffix(host, port)
+	}
+	return u.Scheme + "://" + host
 }
 
 // Joined says what became of that.
-func (c *Client) Joined(ctx context.Context) (join.State, error) {
-	var is api.Joined
-	err := c.call(ctx, quick, http.MethodGet, api.Join, nil, &is)
-	return is.State, err
+func (c *Client) Joined(ctx context.Context) (is api.Joined, err error) {
+	return is, c.call(ctx, quick, http.MethodGet, api.Join, nil, &is)
 }
 
 // Me is the token this client uses.

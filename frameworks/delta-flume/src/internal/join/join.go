@@ -27,7 +27,8 @@ type Store interface {
 type Request struct {
 	// ID is in the address of the page where the user decides.
 	ID string
-	// Name is the one that its token will have.
+	// Name is what the computer calls itself. Its token gets a number at the
+	// end, when there is one with this name already.
 	Name string
 	// Code is what the computer and the page both show, so the user knows that
 	// the page is about the computer in front of them.
@@ -71,14 +72,9 @@ type Requests struct {
 	open map[string]*Request // by their ID
 }
 
-// Ask opens a request for a computer whose secret has this hash. When another
-// one has its name already, it gets a number.
-func (r *Requests) Ask(ctx context.Context, name, hash string) (Request, error) {
+// Ask opens a request for a computer whose secret has this hash.
+func (r *Requests) Ask(name, hash string) (Request, error) {
 	if err := access.CheckName(name); err != nil {
-		return Request{}, err
-	}
-	tokens, err := r.Store.Tokens(ctx)
-	if err != nil {
 		return Request{}, err
 	}
 	r.mu.Lock()
@@ -87,16 +83,9 @@ func (r *Requests) Ask(ctx context.Context, name, hash string) (Request, error) 
 	if len(r.open) >= most {
 		return Request{}, ErrFull
 	}
-	taken := map[string]bool{}
-	for _, t := range tokens {
-		taken[t.Name] = true
-	}
-	for _, one := range r.open {
-		taken[one.Name] = taken[one.Name] || !one.refused
-	}
 	code := rand.Text()
 	one := &Request{
-		ID: rand.Text(), Name: access.FreeName(name, taken), Code: code[:4] + "-" + code[4:8],
+		ID: rand.Text(), Name: name, Code: code[:4] + "-" + code[4:8],
 		hash: hash, ends: r.Now().Add(lasts),
 	}
 	if r.open == nil {
@@ -118,21 +107,26 @@ func (r *Requests) Find(id string) (Request, error) {
 	return *one, nil
 }
 
-// Allow lets a computer in. by is the browser it was decided in.
-func (r *Requests) Allow(ctx context.Context, id, by string) (Request, error) {
+// Allow lets a computer in, and returns its token. by is the browser it was
+// decided in.
+func (r *Requests) Allow(ctx context.Context, id, by string) (access.Token, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	one, err := r.waiting(id)
 	if err != nil {
-		return Request{}, err
+		return access.Token{}, err
 	}
-	token := access.Token{Name: one.Name, Kind: access.Device, CreatedAt: r.Now(), Hash: one.hash}
+	tokens, err := r.Store.Tokens(ctx)
+	if err != nil {
+		return access.Token{}, err
+	}
+	token := access.Token{Name: access.FreeName(one.Name, tokens), Kind: access.Device, CreatedAt: r.Now(), Hash: one.hash}
 	if err := r.Store.AddToken(ctx, token); err != nil {
-		return Request{}, err
+		return access.Token{}, err
 	}
 	delete(r.open, id)
-	r.Log.Info("computer connected", "name", one.Name, "by", by)
-	return *one, nil
+	r.Log.Info("computer connected", "name", token.Name, "by", by)
+	return token, nil
 }
 
 // Refuse turns a computer away.
@@ -148,16 +142,17 @@ func (r *Requests) Refuse(id, by string) (Request, error) {
 	return *one, nil
 }
 
-// State tells a computer what became of its request.
-func (r *Requests) State(ctx context.Context, hash string) (State, error) {
+// State tells a computer what became of its request, and once it is allowed,
+// the name of its token.
+func (r *Requests) State(ctx context.Context, hash string) (state State, name string, err error) {
 	if state := r.undecided(hash); state != "" {
-		return state, nil
+		return state, "", nil
 	}
-	_, err := r.Store.Token(ctx, hash)
+	token, err := r.Store.Token(ctx, hash)
 	if errors.Is(err, access.ErrUnknown) {
-		return Ended, nil
+		return Ended, "", nil
 	}
-	return Allowed, err
+	return Allowed, token.Name, err
 }
 
 // undecided is the state of a request that did not lead to a token, or "".

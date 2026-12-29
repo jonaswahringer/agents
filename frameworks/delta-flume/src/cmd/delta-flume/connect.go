@@ -17,7 +17,8 @@ import (
 const connectUsage = `delta-flume connect lets this computer use a server. It shows a link and a code,
 and you allow the computer in your inbox, such as on your phone.
 
-  --server      the server's address, such as https://mini.example.ts.net:7420
+  --server      the server's address, such as https://mini.example.ts.net:7420.
+                It has to be the one that the server was started with.
   --name        what to call this computer (default its own name)
   --with-token  use a token instead, such as a node's. It is read from the input,
                 so that it does not end up in your shell's history. Make one on a
@@ -123,7 +124,7 @@ func askToJoin(ctx context.Context, c call, address, name string) (secret string
 	}
 	fmt.Fprintf(c.stderr, "Open this in a browser that has your inbox, such as on your phone:\n\n  %s\n\n", asked.Link)
 	fmt.Fprint(c.stderr, forPhone(asked.Link, isTerminal(c.stderr)), "\n")
-	fmt.Fprintf(c.stderr, "Allow %s only if you see the same code there: %s\n\nWaiting for you to allow it ...\n", asked.Name, asked.Code)
+	fmt.Fprintf(c.stderr, "Allow %s only if you see the same code there: %s\n\nWaiting for you to allow it ...\n", name, asked.Code)
 
 	ctx, cancel := context.WithTimeoutCause(ctx, askFor, errors.New("not connected: the server no longer answers"))
 	defer cancel()
@@ -133,14 +134,14 @@ func askToJoin(ctx context.Context, c call, address, name string) (secret string
 			return "", me, context.Cause(ctx)
 		case <-time.After(askEvery):
 		}
-		state, err := server.Joined(ctx)
+		is, err := server.Joined(ctx)
 		if err != nil {
 			continue // the network can come back
 		}
-		switch state {
+		switch is.State {
 		case join.Allowed:
 			// From here on the token works, so nothing may keep it from being saved.
-			return secret, access.Token{Name: asked.Name, Kind: access.Device}, nil
+			return secret, access.Token{Name: is.Name, Kind: access.Device}, nil
 		case join.Refused:
 			return "", me, errors.New("not connected: you refused this computer")
 		case join.Ended:

@@ -64,7 +64,7 @@ type Messages interface {
 // Joins lets new computers in. See join.Requests.
 type Joins interface {
 	Find(id string) (join.Request, error)
-	Allow(ctx context.Context, id, by string) (join.Request, error)
+	Allow(ctx context.Context, id, by string) (access.Token, error)
 	Refuse(id, by string) (join.Request, error)
 }
 
