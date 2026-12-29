@@ -1,0 +1,45 @@
+name: Release
+
+# Makes a release that install.sh can download, whenever the program changes.
+# This runs only in jonaswahringer/delta-flume, which gets every change from
+# jonaswahringer/agents.
+on:
+  push:
+    branches: [main]
+    paths:
+      - src/**
+      - vessels/**
+      - go.mod
+      - go.sum
+      - release.sh
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Go comes with the runner, and gets the version that go.mod asks for.
+      - run: go test ./...
+
+      - run: ./release.sh "0.1.$NUMBER" dist
+        env:
+          NUMBER: ${{ github.run_number }}
+
+      - run: gh release create "v0.1.$NUMBER" dist/* --target "$GITHUB_SHA" --title "0.1.$NUMBER" --generate-notes
+        env:
+          NUMBER: ${{ github.run_number }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

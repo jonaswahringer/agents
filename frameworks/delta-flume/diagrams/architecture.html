@@ -269,7 +269,7 @@ td:first-child{width:205px}</style></head>
 <dl class="rows">
 <dt>Inbox</dt><dd>A web page the server shows on any of your devices. It lists what waits for you: proposals for your ideas, PRs, questions and failed units. New reports are there too. A box at the top takes new ideas.</dd>
 <dt>Push</dt><dd>Tells you about every result, question and failure, on all your devices at once. It makes a sound only if something waits for you. A tap opens the inbox. Once it is handled on one device, all of them quietly show “Handled” instead.</dd>
-<dt><span class="num">1</span> Your devices</dt><dd>A computer gets a token, and a browser a link that works once. You can cut off a lost one by itself. Commands hand in work, show the queue and retry. Approving and accepting work only in the inbox.</dd>
+<dt><span class="num">1</span> Your devices</dt><dd>A new computer asks, and you allow it in the inbox. A browser gets in with a link that works once. You can cut off a lost one by itself. Commands hand in work, show the queue and retry. Approving and accepting work only in the inbox.</dd>
 <dt><span class="num">2</span> Scripts</dt><dd>Their token can only hand in work, from any machine.</dd>
 <dt><span class="num">3</span> Nodes</dt><dd>Their token gets work and reports on it. They call the server, never the other way round.</dd>
 <dt><span class="num">4</span> Agents</dt><dd>They get a pass for one unit, which ends with the run. They call only their node, and it hands in for them.</dd></dl>
@@ -298,7 +298,8 @@ td:first-child{width:205px}</style></head>
 <tr><td><code>delta-flume inbox</code></td><td>opens the inbox in a browser</td></tr>
 <tr><td><code>delta-flume project</code></td><td>lets the server work in a project</td></tr>
 <tr><td><code>delta-flume token</code></td><td>makes and removes the access of machines, scripts and browsers</td></tr>
-<tr><td><code>delta-flume connect</code></td><td>uses a token on the machine it is for</td></tr>
+<tr><td><code>delta-flume connect</code></td><td>asks to let a computer in, or uses a token on the machine it is for</td></tr>
+<tr><td><code>delta-flume check</code></td><td>tests the connection of a computer</td></tr>
 <tr><td><code>delta-flume push</code></td><td>sets up the devices that get messages</td></tr></tbody></table></div>
 <p class="lead" style="margin-top:14px">The alias <code>dfl</code> works in front of every command, for example <code>dfl trigger</code> or <code>dfl queue</code>.</p>
 </section></main>

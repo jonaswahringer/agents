@@ -157,10 +157,5 @@ func (i *Inbox) approve(w http.ResponseWriter, r *http.Request, by string) {
 // one's place.
 func (i *Inbox) freeName(r *http.Request, device string) (string, error) {
 	tokens, err := i.Store.Tokens(r.Context())
-	first := browserOn(device)
-	name := first
-	for n := 2; slices.ContainsFunc(tokens, func(t access.Token) bool { return t.Name == name }); n++ {
-		name = fmt.Sprintf("%s-%d", first, n)
-	}
-	return name, err
+	return access.FreeName(browserOn(device), tokens), err
 }

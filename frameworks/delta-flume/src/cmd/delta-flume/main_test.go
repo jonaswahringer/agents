@@ -140,11 +140,11 @@ func TestFromFirstStartToATriggerFromAnotherMachine(t *testing.T) {
 	}
 
 	// The laptop connects with a token of its own.
-	w.fails(laptop, "needs a token", "wrong\n", "dfl connect --server http://"+w.address)
-	w.fails(laptop, "no token", "", "dfl connect --server http://"+w.address)
+	w.fails(laptop, "does not know this token", "wrong\n", "dfl connect --with-token --server http://"+w.address)
+	w.fails(laptop, "no token", "", "dfl connect --with-token --server http://"+w.address)
 	w.fails(laptop, "not connected", "", "dfl token list")
 	secret := w.must(server, "", "dfl token create --name laptop --kind device")
-	if got := w.must(laptop, secret, "dfl connect --server http://"+w.address); !strings.Contains(got, "as laptop (device)") {
+	if got := w.must(laptop, secret, "dfl connect --with-token --server http://"+w.address); !strings.Contains(got, "as laptop (device)") {
 		t.Errorf("connect: %q", got)
 	}
 	if got := w.must(laptop, "", "dfl "+lodash, "two"); got != "updated maintenance/tiro/dependencies/lodash\n" {
@@ -155,7 +155,7 @@ func TestFromFirstStartToATriggerFromAnotherMachine(t *testing.T) {
 	}
 	w.fails(laptop, "cannot retry a unit that is queued", "", "flume retry --key maintenance/tiro/dependencies/lodash")
 	stop()
-	w.fails(laptop, "no server answers", "", "dfl "+lodash, "two")
+	w.fails(laptop, "not running on", "", "dfl "+lodash, "two")
 
 	// The server's own connection follows it to a new address.
 	w.address = freeAddress(t)
@@ -320,8 +320,100 @@ func TestConnectCanBeStopped(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	silent, _ := io.Pipe()
-	if err := run(ctx, whole, []string{"connect", "--server", "http://127.0.0.1:1"}, silent, io.Discard, io.Discard); !errors.Is(err, context.Canceled) {
+	if err := run(ctx, whole, []string{"connect", "--with-token", "--server", "http://127.0.0.1:1"}, silent, io.Discard, io.Discard); !errors.Is(err, context.Canceled) {
 		t.Errorf("got %v", err)
+	}
+}
+
+// asks runs connect on a new computer. It returns the link and the code that
+// it shows, and how it ends.
+func (w *world) asks(home string, flags ...string) (link, code string, ended func() (string, error)) {
+	w.t.Helper()
+	w.t.Setenv("DELTA_FLUME_HOME", home)
+	lines, says := io.Pipe()
+	var out bytes.Buffer
+	done := make(chan error, 1)
+	go func() {
+		err := run(w.t.Context(), whole, append([]string{"connect", "--server", "http://" + w.address}, flags...), nil, &out, says)
+		says.CloseWithError(err)
+		done <- err
+	}()
+	text := bufio.NewScanner(lines)
+	for code == "" && text.Scan() {
+		if line := strings.TrimSpace(text.Text()); strings.HasPrefix(line, "http") {
+			link = line
+		} else if _, after, ok := strings.Cut(line, "same code there: "); ok {
+			code = after
+		}
+	}
+	if link == "" || code == "" {
+		w.t.Fatalf("it shows no link and code: %v", text.Err())
+	}
+	go io.Copy(io.Discard, lines)
+	return link, code, func() (string, error) { err := <-done; return out.String(), err }
+}
+
+// TestANewComputer goes the way that a person does, from connect to check.
+func TestANewComputer(t *testing.T) {
+	defer func(real time.Duration) { askEvery = real }(askEvery)
+	askEvery = 10 * time.Millisecond
+	w := newWorld(t)
+	server := "http://" + w.address
+	defer w.start("--url", server)()
+	jar, _ := cookiejar.New(nil)
+	p := &phone{T: t, browser: http.Client{Jar: jar}, server: server}
+	p.page("POST", strings.TrimPrefix(strings.TrimSpace(w.must(w.home, "", "dfl inbox --name iphone")), server))
+
+	laptop := filepath.Join(t.TempDir(), "laptop")
+	w.fails(laptop, "not connected", "", "dfl check")
+	link, code, ended := w.asks(laptop, "--name", "macbook")
+	path := strings.TrimPrefix(link, server)
+	if page := p.page("GET", path); !strings.Contains(page, "Let macbook in?") || !strings.Contains(page, code) {
+		t.Fatalf("the page does not show the name and the code %s: %s", code, page)
+	}
+	if page := p.page("POST", path+"/refuse"); !strings.Contains(page, "macbook was refused") {
+		t.Errorf("refusing: %s", page)
+	}
+	if out, err := ended(); err == nil || !strings.Contains(err.Error(), "you refused") {
+		t.Errorf("a refused computer: %q, %v", out, err)
+	}
+	if _, err := os.Stat(home(laptop).connectionFile()); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a refused computer has saved something: %v", err)
+	}
+
+	link, _, ended = w.asks(laptop, "--name", "macbook")
+	if page := p.page("POST", strings.TrimPrefix(link, server)+"/allow"); !strings.Contains(page, "macbook is connected") {
+		t.Errorf("allowing: %s", page)
+	}
+	if out, err := ended(); err != nil || out != "connected to "+server+" as macbook (device)\n" {
+		t.Fatalf("an allowed computer: %q, %v", out, err)
+	}
+	if info, err := os.Stat(home(laptop).connectionFile()); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("only the owner may read the token: %v, %v", info, err)
+	}
+	if out := w.must(laptop, "", "dfl check"); !strings.Contains(out, "ok  server  "+server+" answers in ") || !strings.HasSuffix(out, "ok  access  macbook, may do everything\n") {
+		t.Errorf("check: %q", out)
+	}
+	if out := w.must(laptop, "", "dfl connect --server "+server+"/"); !strings.HasPrefix(out, "already connected to "+server+" as macbook") {
+		t.Errorf("connecting again: %q", out)
+	}
+
+	// A computer that also runs a node has two connections.
+	node := w.must(w.home, "", "dfl token create --name builder --kind node")
+	w.must(laptop, node, "dfl connect --with-token --server "+server)
+	if out := w.must(laptop, "", "dfl check"); !strings.Contains(out, "macbook, may do everything") || !strings.HasSuffix(out, "ok  node    builder, may only run agents\n") {
+		t.Errorf("check with a node: %q", out)
+	}
+
+	// It is shut out, and can ask again.
+	w.must(w.home, "", "dfl token remove --name macbook")
+	if out, err := w.on(laptop, "", "dfl check"); err == nil || !strings.Contains(err.Error(), "does not know this token") || !strings.Contains(out, "ok  server") {
+		t.Errorf("check without access: %q, %v", out, err)
+	}
+	link, _, ended = w.asks(laptop, "--name", "macbook")
+	p.page("POST", strings.TrimPrefix(link, server)+"/allow")
+	if out, err := ended(); err != nil || !strings.Contains(out, "as macbook (device)") {
+		t.Errorf("connecting once more: %q, %v", out, err)
 	}
 }
 

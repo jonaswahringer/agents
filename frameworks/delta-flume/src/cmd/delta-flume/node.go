@@ -28,7 +28,7 @@ with it, and go on where they were after the next start.
   --model     the model the agents use (default: the one Claude Code uses)
 
 Pull requests are opened with GitHub's gh, which must be logged in here.
-Connect it first, with a token of the kind node: delta-flume connect
+Connect it first, with a token of the kind node: delta-flume connect --with-token
 `
 
 func runNode(ctx context.Context, c call) error {
@@ -49,7 +49,7 @@ func runNode(ctx context.Context, c call) error {
 	}
 	to, err := readConnection(home.nodeConnection())
 	if errors.Is(err, errNotConnected) {
-		return errors.New("this machine is not a node yet; give delta-flume connect a token of the kind node")
+		return errors.New("this machine is not a node yet; give delta-flume connect --with-token a token of the kind node")
 	}
 	if err != nil {
 		return err

@@ -26,6 +26,7 @@ This repository installs shared agent instructions and skills.
 ## Frameworks
 
 - `frameworks/delta-flume` is published to the read-only repo jonaswahringer/delta-flume by `.github/workflows/publish-delta-flume.yml` on every push to main. Change it here, never there.
+- The published repo makes a release whenever the program changes, and `install.sh` downloads the newest one. `frameworks/delta-flume/.github` runs only there.
 - Keep links inside `frameworks/delta-flume` relative to that folder, so they work in both repos.
 
 ## Documentation

@@ -14,7 +14,7 @@ import (
 type answering func(w http.ResponseWriter, r *http.Request, caller access.Token) (any, error)
 
 // only lets a request through when it shows a token of one of the kinds. It is
-// the only way in: every path of the API is behind it.
+// the only way in: every path of the API is behind it, but for stranger's.
 func (s *Server) only(kinds []access.Kind, next answering) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		caller, err := s.caller(r)
@@ -32,16 +32,34 @@ func (s *Server) only(kinds []access.Kind, next answering) http.Handler {
 			return
 		}
 		answer, err := next(w, r, caller)
-		if err != nil {
-			s.refuse(w, r, err)
-			return
-		}
-		s.answer(w, http.StatusOK, answer)
+		s.reply(w, r, answer, err)
 	})
 }
 
+// stranger lets a computer through that has made a secret and is not known by
+// it yet. It gets the hash of that secret.
+func (s *Server) stranger(next func(w http.ResponseWriter, r *http.Request, hash string) (any, error)) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		secret := access.Bearer(r.Header.Get("Authorization"))
+		if !access.IsWhole(access.Device, secret) {
+			s.refuse(w, r, errWho)
+			return
+		}
+		answer, err := next(w, r, access.Hash(secret))
+		s.reply(w, r, answer, err)
+	})
+}
+
+func (s *Server) reply(w http.ResponseWriter, r *http.Request, answer any, err error) {
+	if err != nil {
+		s.refuse(w, r, err)
+		return
+	}
+	s.answer(w, http.StatusOK, answer)
+}
+
 var (
-	errWho  = errors.New("this needs a token that the server knows; connect this machine with: delta-flume connect")
+	errWho  = errors.New("the server does not know this token, or no longer; connect this computer with: delta-flume connect --server <address>")
 	errKind = errors.New("this token is not allowed to do that")
 )
 
