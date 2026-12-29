@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -17,7 +18,8 @@ import (
 
 // A browser gets in with an invite: a link that works once and for a short
 // time. In exchange it gets a cookie with a token of its own, which only the
-// inbox takes. So no secret has to be typed on a phone.
+// inbox takes. So no secret has to be typed on a phone. For a browser that has no
+// invite, see asks.
 
 // invites are the ones that nobody has used. A restart forgets them.
 type invites struct {
@@ -44,9 +46,8 @@ func (i *Inbox) Invite(device string) string {
 
 // InvitePath is the part of an invite that comes after the server's address.
 func (i *Inbox) InvitePath(device string) string {
-	name := deviceOf(device)
 	secret := rand.Text() // short, so a phone can scan it from a small code
-	i.invites.add(secret, invite{name[:min(len(name), 50)] + suffix, i.Now().Add(inviteLasts)}, i.Now())
+	i.invites.add(secret, invite{browserOn(deviceOf(device)), i.Now().Add(inviteLasts)}, i.Now())
 	return Path + "connect/" + secret
 }
 
@@ -80,17 +81,18 @@ func (v *invites) find(secret string, now time.Time, use bool) (name string, ok 
 	return one.name, true
 }
 
-const suffix = "-browser"
+// A browser is called after its device, such as iphone-browser. One more on the
+// same device is iphone-browser-2.
+var suffixRE = regexp.MustCompile("-browser(-[0-9]+)?$")
+
+func browserOn(device string) string { return device[:min(len(device), 50)] + "-browser" }
 
 // deviceOf is the name of the device that a browser is on.
-func deviceOf(browser string) string { return strings.TrimSuffix(browser, suffix) }
+func deviceOf(browser string) string { return suffixRE.ReplaceAllString(browser, "") }
 
 type message struct{ Title, Text string }
 
-var (
-	usedUp   = message{"This link no longer works", "It works once, and for ten minutes. Make a new one, for example with: delta-flume inbox --name iphone"}
-	notLetIn = message{"This browser is not connected", "On a computer that is, run: delta-flume inbox --name iphone. Use a name of its own for each device. Then open the link here, or scan the code."}
-)
+var usedUp = message{"This link no longer works", "It works once, and for ten minutes. Make a new one, for example with: delta-flume inbox --name iphone"}
 
 // askIn shows a button. Opening the link must not use it up, because apps open
 // links to show a preview.
@@ -150,10 +152,7 @@ func (i *Inbox) letIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	i.Log.Info("browser connected", "name", name)
-	http.SetCookie(w, &http.Cookie{
-		Name: cookie, Value: secret, Path: Path, MaxAge: keepsDays * 24 * 60 * 60,
-		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: strings.HasPrefix(i.Address, "https://"),
-	})
+	i.giveCookie(w, secret)
 	// A new device most likely wants messages too. The page says how to go on
 	// without them.
 	next := Path
@@ -169,17 +168,42 @@ const (
 	keepsDays = 400
 )
 
+func (i *Inbox) giveCookie(w http.ResponseWriter, secret string) {
+	http.SetCookie(w, &http.Cookie{
+		Name: cookie, Value: secret, Path: Path, MaxAge: keepsDays * 24 * 60 * 60,
+		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: strings.HasPrefix(i.Address, "https://"),
+	})
+}
+
+// shown is the secret that a browser sends, or "".
+func shown(r *http.Request) string {
+	c, err := r.Cookie(cookie)
+	if err != nil || !access.IsSecretOf(access.Browser, c.Value) {
+		return ""
+	}
+	return c.Value
+}
+
+// caller is the token of the browser, or access.ErrUnknown when it was not let
+// in.
+func (i *Inbox) caller(r *http.Request) (access.Token, error) {
+	secret := shown(r)
+	if secret == "" {
+		return access.Token{}, access.ErrUnknown
+	}
+	token, err := i.Store.Token(r.Context(), access.Hash(secret))
+	if err == nil && token.Kind != access.Browser {
+		err = access.ErrUnknown
+	}
+	return token, err
+}
+
 // known lets only a browser through that was let in, and says which one it is.
 func (i *Inbox) known(next func(w http.ResponseWriter, r *http.Request, by string)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		shown, err := r.Cookie(cookie)
-		if err != nil || !access.IsSecretOf(access.Browser, shown.Value) {
-			i.render(w, http.StatusUnauthorized, "message", notLetIn)
-			return
-		}
-		token, err := i.Store.Token(r.Context(), access.Hash(shown.Value))
-		if errors.Is(err, access.ErrUnknown) || err == nil && token.Kind != access.Browser {
-			i.render(w, http.StatusUnauthorized, "message", notLetIn)
+		token, err := i.caller(r)
+		if errors.Is(err, access.ErrUnknown) {
+			i.stranger(w, r)
 			return
 		}
 		if err != nil {
