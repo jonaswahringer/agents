@@ -4,7 +4,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="/inbox/style.css">
+<script src="/inbox/shared.js" defer></script>
+<template id="spinner">{{template "spinner"}}</template>
 {{end}}
+
+{{/* logo/spinner.svg. Its movement is in style.css, because pages take no styles of their own. */}}
+{{define "spinner"}}<svg class="spinner" viewBox="-238 -238 476 476" aria-hidden="true"><defs><path id="leaf" d="M77 17.8L165.7 54.6A64 64 0 0 0 249.3 19.9L257.6 0L237 0L231.8-12.7A64 64 0 0 0 148.1-47.3L77-17.8Z"/></defs><g><g transform="rotate(22.5)"><use href="#leaf"/></g><g transform="rotate(67.5)"><use href="#leaf"/></g><g transform="rotate(112.5)"><use href="#leaf"/></g><g transform="rotate(157.5)"><use href="#leaf"/></g><g transform="rotate(202.5)"><use href="#leaf"/></g><g transform="rotate(247.5)"><use href="#leaf"/></g><g transform="rotate(292.5)"><use href="#leaf"/></g><g transform="rotate(337.5)"><use href="#leaf"/></g></g></svg>{{end}}
 
 {{define "message"}}{{template "top"}}
 <title>{{.Title}}</title>
@@ -25,12 +30,13 @@
 {{end}}
 
 {{define "asking"}}{{template "top"}}
-<meta http-equiv="refresh" content="3">
+<noscript><meta http-equiv="refresh" content="3"></noscript>
 <title>Your code</title>
-<main class="alone">
+<main class="alone" data-waits>
   <h1>Enter this code in your inbox</h1>
   <p class="digits">{{.}}</p>
   <p>Open your inbox in a browser that is connected, and enter the code there. This page then turns into your inbox by itself.</p>
+  <p class="under-way">{{template "spinner"}} Waiting for the code</p>
   <p class="quiet">Are you in an app on an iPhone? The compass icon opens Safari. The code works for ten minutes.</p>
 </main>
 {{end}}

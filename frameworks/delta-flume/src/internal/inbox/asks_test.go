@@ -28,6 +28,9 @@ func (w *world) ask() (cookies []*http.Cookie, code string) {
 	if status != http.StatusUnauthorized || found == nil {
 		w.Fatalf("the page with the code: %d\n%s", status, page)
 	}
+	if !strings.Contains(page, "<main class=\"alone\" data-waits>") || !strings.Contains(page, `<noscript><meta http-equiv="refresh"`) {
+		w.Errorf("the page does not wait, with and without scripts:\n%s", page)
+	}
 	return w.cookies, found[1]
 }
 

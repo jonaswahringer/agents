@@ -127,13 +127,13 @@ func (i *Inbox) Handler() http.Handler {
 	mux.HandleFunc("POST "+messagesPath, i.known(i.addMessages))
 	mux.HandleFunc("POST "+messagesPath+"/test", i.known(i.testMessages))
 	mux.HandleFunc("POST "+messagesPath+"/stop", i.known(i.stopMessages))
-	for _, name := range []string{"style.css", "page.js", "messages.js"} {
+	for _, name := range []string{"style.css", "shared.js", "page.js", "messages.js"} {
 		mux.HandleFunc("GET "+Path+name, func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, files, name) })
 	}
 	return guarded(mux)
 }
 
-//go:embed page.html messages.html style.css page.js messages.js
+//go:embed page.html messages.html style.css shared.js page.js messages.js
 var files embed.FS
 
 // guarded keeps other pages from using this one: they can neither send forms
