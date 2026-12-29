@@ -112,6 +112,35 @@ func TestInstallAndUpdate(t *testing.T) {
 	}
 }
 
+// TestNewTerminalsFindIt: what this terminal finds, and what is only in a
+// comment, says nothing about the next one.
+func TestNewTerminalsFindIt(t *testing.T) {
+	for name, set := range map[string]func(c *computer){
+		"an empty home":              func(*computer) {},
+		"this terminal has the path": func(c *computer) { c.path = filepath.Join(c.home, ".local/bin") + ":" + c.path },
+		"the line is a comment": func(c *computer) {
+			os.WriteFile(filepath.Join(c.home, ".zshrc"), []byte("# export PATH=\"$HOME/.local/bin:$PATH\""), 0o600)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newComputer(t, &releases{version: "0.1.7"})
+			os.MkdirAll(c.home, 0o755)
+			set(c)
+			c.must()
+			c.must() // twice adds the line once
+			text, _ := os.ReadFile(filepath.Join(c.home, ".zshrc"))
+			if got := strings.Count("\n"+string(text), "\nexport PATH="); got != 1 {
+				t.Errorf("the line is there %d times: %s", got, text)
+			}
+			next := exec.Command("/bin/sh", "-c", `. "$HOME/.zshrc"; delta-flume version`)
+			next.Env = []string{"HOME=" + c.home, "PATH=/usr/bin:/bin"}
+			if out, err := next.CombinedOutput(); err != nil || string(out) != "delta-flume 0.1.7\n" {
+				t.Errorf("a new terminal: %q, %v", out, err)
+			}
+		})
+	}
+}
+
 func TestInstallLeavesOtherProgramsAlone(t *testing.T) {
 	c := newComputer(t, &releases{version: "0.1.7"})
 	bin, tools := filepath.Join(c.home, ".local/bin"), t.TempDir()

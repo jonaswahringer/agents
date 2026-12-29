@@ -62,9 +62,9 @@ short_name() {
   ln -s delta-flume "$BIN/$name"
 }
 
-# Let new terminals find the program. Prints nothing when they do already.
+# Let new terminals find the program. That this one does already says nothing
+# about them, because its PATH can come from the program that opened it.
 add_to_path() {
-  case ":$PATH:" in *":$BIN:"*) return ;; esac
   case "${SHELL##*/}" in
     zsh) file="${ZDOTDIR:-$HOME}/.zshrc" ;;
     bash) if [ "$(uname -s)" = Darwin ]; then file="$HOME/.bash_profile"; else file="$HOME/.bashrc"; fi ;;
@@ -75,11 +75,14 @@ add_to_path() {
   esac
   # shellcheck disable=SC2016 # the shell that reads the file fills these in
   line='export PATH="$HOME/.local/bin:$PATH"'
-  if ! grep -qsF "$line" "$file"; then
+  if ! grep -qsxF "$line" "$file"; then # the whole line, so not one in a comment
     printf '\n# delta-flume\n%s\n' "$line" >>"$file" || fail "cannot write to $file"
     echo "Added ~/.local/bin to your PATH, in $file."
   fi
-  echo "Open a new terminal first, so that it finds delta-flume."
+  case ":$PATH:" in
+    *":$BIN:"*) ;;
+    *) echo "Open a new terminal first, so that it finds delta-flume." ;;
+  esac
 }
 
 main() {
