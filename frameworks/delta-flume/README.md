@@ -226,6 +226,7 @@ flume retry --key maintenance/tiro/dependencies/lodash --note "the registry is b
 | What happened | What you get |
 |---|---|
 | a PR is ready, an agent asks something, a unit failed | a push with a sound |
+| a computer was let in | a push with a sound, so you notice when it was not you |
 | a new report | a push without one |
 | there was nothing to do | nothing |
 | you have decided, answered, retried or read it, on any device | the push turns into "Handled" on all of them, without a sound |

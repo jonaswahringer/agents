@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jonaswahringer/delta-flume/src/internal/access"
 	"github.com/jonaswahringer/delta-flume/src/internal/push"
 	"github.com/jonaswahringer/delta-flume/src/internal/store"
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
@@ -278,6 +279,49 @@ func TestReportsAndNothingToDo(t *testing.T) {
 	if len(w.rang) > 0 {
 		t.Errorf("it rang for %q", w.rang)
 	}
+}
+
+// TestAComputerWasLetIn: every device hears of it once, also one that was away.
+func TestAComputerWasLetIn(t *testing.T) {
+	w := newWorld(t, "iphone", "ipad")
+	w.links.on = true
+	letIn := func(name string, kind access.Kind, at time.Time) {
+		t.Helper()
+		if err := w.db.AddToken(t.Context(), access.Token{Name: name, Kind: kind, CreatedAt: at, Hash: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	letIn("mini", access.Device, w.now) // the server's own
+	letIn("scan", access.Script, w.now)
+	w.shows("iphone")
+	letIn("studio", access.Device, w.now.Add(time.Minute))
+	w.now = w.now.Add(25 * time.Hour) // no device was there to hear of it
+	w.shows("iphone")
+
+	w.broken["ipad"] = errors.New("away")
+	letIn("macbook", access.Device, w.now)
+	w.look()
+	w.shows("iphone", "macbook was let in")
+	if m := w.one("iphone"); !m.Loud || m.URL != "https://inbox/" || !strings.Contains(m.Body, "token remove --name macbook") {
+		t.Errorf("the message: %+v", m)
+	}
+	delete(w.broken, "ipad")
+	w.now = w.now.Add(2 * time.Minute)
+	w.look()
+	w.shows("ipad", "macbook was let in")
+
+	// It stays as it is, whatever comes later.
+	if err := w.db.RemoveToken(t.Context(), "macbook"); err != nil {
+		t.Fatal(err)
+	}
+	count := w.count
+	w.look()
+	w.now = w.now.Add(25 * time.Hour)
+	w.look()
+	if w.count != count {
+		t.Errorf("it was told again: %d messages, then %d", count, w.count)
+	}
+	w.shows("iphone", "macbook was let in")
 }
 
 func TestLinksToTheInbox(t *testing.T) {

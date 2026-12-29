@@ -116,6 +116,7 @@ type Sent struct {
 type Store interface {
 	Units(ctx context.Context, statuses ...unit.Status) ([]unit.Unit, error)
 	UnreadReports(ctx context.Context) ([]unit.Report, error)
+	Tokens(ctx context.Context) ([]access.Token, error)
 	AddDevice(ctx context.Context, d Device) error
 	RemoveDevice(ctx context.Context, name string) error
 	Devices(ctx context.Context) ([]Device, error)
@@ -302,11 +303,15 @@ func (p *Pusher) round(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	tokens, err := p.Store.Tokens(ctx)
+	if err != nil {
+		return err
+	}
 	last, err := p.sent(ctx)
 	if err != nil {
 		return err
 	}
-	now := p.news(units, reports)
+	now := p.news(units, reports, tokens)
 	// A device that hangs must not hold up the others.
 	var all sync.WaitGroup
 	for _, d := range devices {
@@ -380,7 +385,7 @@ func (p *Pusher) bring(ctx context.Context, d Device, now []news, last map[strin
 		if !goOn || !n.waits || knows(last[n.topic].Mark, n.marks) {
 			continue
 		}
-		goOn = send(n.Message, Sent{Topic: n.topic, About: n.about, Mark: strings.Join(n.marks, " "), Open: true})
+		goOn = send(n.Message, Sent{Topic: n.topic, About: n.about, Mark: strings.Join(n.marks, " "), Open: !n.once})
 	}
 	for topic, s := range last {
 		if !goOn || !s.Open || waits[topic] {
