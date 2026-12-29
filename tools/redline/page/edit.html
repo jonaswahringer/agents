@@ -1,46 +1,57 @@
-<!-- report-blocks: the reader can hide, restore and edit blocks. How to use it: report-blocks.md in the html-communication skill. -->
-<style data-report-blocks>
-[data-block-hide]:not(.rb-peek) { display: none !important; }
-.rb-peek { opacity: .45; }
-.rb-layer { position: absolute; top: 0; left: 0; z-index: 11; font: 1rem/1.4 var(--font); }
-.rb-layer button, .rb-editor button { font: inherit; font-size: .9rem; font-weight: 500; line-height: 1; min-height: 34px; padding: .5rem .8rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--fg); cursor: pointer; }
-.rb-layer button:focus-visible, .rb-editor :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
-.rb-layer [hidden] { display: none !important; }
-.rb-main.rb-main { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
-.rb-tools { position: absolute; display: flex; gap: 4px; }
-.rb-dock { position: fixed; left: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: calc(100vw - 32px); pointer-events: none; }
-.rb-dock > * { pointer-events: auto; }
-.rb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.rb-bar.rb-panel, .rb-toast { padding: 8px; border: 1px solid var(--line); border-radius: calc(var(--radius) + 4px); background: var(--bg); color: var(--fg); }
-.rb-bar > span { padding: 0 6px; color: var(--muted); font-size: .9rem; }
-.rb-toast { display: flex; align-items: center; gap: 10px; padding-left: 14px; font-size: .9rem; }
+<!-- redline: whoever reads this page can hide, restore and edit parts of it. Added by `redline add`. -->
+<style data-redline>
+/* The page's own colors where it has them under these names. A value that is no color falls back to the first one. */
+@property --rl-bg { syntax: "<color>"; inherits: true; initial-value: #fff; }
+@property --rl-fg { syntax: "<color>"; inherits: true; initial-value: #0d0d0d; }
+@property --rl-muted { syntax: "<color>"; inherits: true; initial-value: #6e6e73; }
+@property --rl-surface { syntax: "<color>"; inherits: true; initial-value: #f7f7f8; }
+@property --rl-line { syntax: "<color>"; inherits: true; initial-value: #d6d6d6; }
+@property --rl-accent { syntax: "<color>"; inherits: true; initial-value: #497889; }
+@property --rl-accent-fg { syntax: "<color>"; inherits: true; initial-value: #fff; }
+@property --rl-accent-2 { syntax: "<color>"; inherits: true; initial-value: #2d7c52; }
+@property --rl-link { syntax: "<color>"; inherits: true; initial-value: #1a6468; }
+:root { --rl-bg: var(--bg, light-dark(#fff, #0d0d0d)); --rl-fg: var(--fg, light-dark(#0d0d0d, #ededed)); --rl-muted: var(--muted, light-dark(#6e6e73, #a1a1a6)); --rl-surface: var(--surface, light-dark(#f7f7f8, #1a1a1a)); --rl-line: var(--line, light-dark(#d6d6d6, #333)); --rl-accent: var(--accent, #497889); --rl-accent-fg: var(--accent-fg, #fff); --rl-accent-2: var(--accent-2, light-dark(#2d7c52, #3fac72)); --rl-link: var(--link, light-dark(#1a6468, #6bafc7)); --rl-font: var(--font, system-ui, sans-serif); --rl-font-mono: var(--font-mono, ui-monospace, Menlo, monospace); --rl-radius: var(--radius, 10px); }
+[data-redline-hide]:not(.rl-peek) { display: none !important; }
+.rl-peek { opacity: .45; }
+.rl-layer { position: absolute; top: 0; left: 0; z-index: 11; font: 1rem/1.4 var(--rl-font); }
+.rl-layer button, .rl-editor button { font: inherit; font-size: .9rem; font-weight: 500; line-height: 1; min-height: 34px; padding: .5rem .8rem; border: 1px solid var(--rl-line); border-radius: var(--rl-radius); background: var(--rl-surface); color: var(--rl-fg); cursor: pointer; }
+.rl-layer button:focus-visible, .rl-editor :focus-visible { outline: 2px solid var(--rl-link); outline-offset: 2px; }
+.rl-layer [hidden] { display: none !important; }
+.rl-main.rl-main { background: var(--rl-accent); border-color: var(--rl-accent); color: var(--rl-accent-fg); }
+.rl-tools { position: absolute; display: flex; gap: 4px; }
+.rl-dock { position: fixed; left: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: calc(100vw - 32px); pointer-events: none; }
+.rl-dock > * { pointer-events: auto; }
+.rl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rl-bar.rl-panel, .rl-toast { padding: 8px; border: 1px solid var(--rl-line); border-radius: calc(var(--rl-radius) + 4px); background: var(--rl-bg); color: var(--rl-fg); }
+.rl-bar > span { padding: 0 6px; color: var(--rl-muted); font-size: .9rem; }
+.rl-toast { display: flex; align-items: center; gap: 10px; padding-left: 14px; font-size: .9rem; }
 /* While reading, the pencil is all there is. */
-.rb-layer .rb-mode { position: relative; display: flex; align-items: center; gap: 6px; }
-.rb-bar:not(.rb-open) .rb-mode { padding: 0 9px; border-radius: 99px; background: var(--bg); color: var(--muted); }
-.rb-mode span:empty { display: none; }
-.rb-bar:not(.rb-open) .rb-mode:is(:hover, :focus-visible) { color: var(--fg); }
-.rb-mode svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.rb-unsaved::after { content: ""; position: absolute; top: -2px; right: -2px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent-2); }
+.rl-layer .rl-mode { position: relative; display: flex; align-items: center; gap: 6px; }
+.rl-bar:not(.rl-open) .rl-mode { padding: 0 9px; border-radius: 99px; background: var(--rl-bg); color: var(--rl-muted); }
+.rl-mode span:empty { display: none; }
+.rl-bar:not(.rl-open) .rl-mode:is(:hover, :focus-visible) { color: var(--rl-fg); }
+.rl-mode svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.rl-unsaved::after { content: ""; position: absolute; top: -2px; right: -2px; width: 9px; height: 9px; border-radius: 50%; background: var(--rl-accent-2); }
 @media (prefers-reduced-motion: no-preference) {
-  .rb-layer :is(.rb-bar > *, .rb-tools, .rb-toast) { transition: opacity .16s, display .16s allow-discrete; }
-  .rb-layer [hidden] { opacity: 0; pointer-events: none; }
-  .rb-dock { transition: bottom .16s; }
-  @starting-style { .rb-layer :is(.rb-bar > *, .rb-tools, .rb-toast) { opacity: 0; } }
+  .rl-layer :is(.rl-bar > *, .rl-tools, .rl-toast) { transition: opacity .16s, display .16s allow-discrete; }
+  .rl-layer [hidden] { opacity: 0; pointer-events: none; }
+  .rl-dock { transition: bottom .16s; }
+  @starting-style { .rl-layer :is(.rl-bar > *, .rl-tools, .rl-toast) { opacity: 0; } }
 }
-@media (hover: none) { .rb-layer button, .rb-editor button { min-height: 44px; } .rb-bar:not(.rb-open) .rb-mode { padding: 0 13px; } }
-.rb-on { outline: 2px solid var(--line); outline-offset: 5px; border-radius: 2px; }
-.rb-on:focus-visible { outline-color: var(--link); }
-.rb-edited { box-shadow: -7px 0 0 var(--bg), -9px 0 0 var(--accent-2); }
-.rb-sentence { border-radius: 2px; outline: 2px solid var(--accent); outline-offset: 2px; background: var(--bg); color: var(--fg); white-space: pre-wrap; cursor: text; }
-.rb-editing { display: none !important; }
-.rb-editor { margin: 0 0 1rem; }
-.rb-editor textarea { display: block; box-sizing: border-box; width: 100%; padding: .6rem .7rem; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--bg); color: var(--fg); font: inherit; font-size: max(16px, 1em); resize: vertical; }
-.rb-editor textarea.rb-mono { font-family: var(--font-mono); font-size: 16px; white-space: pre; }
-.rb-editor p { margin: .4rem 0; color: var(--muted); font-size: .85rem; }
-.rb-editor button + button { margin-left: 6px; }
-@media print { .rb-layer, .rb-editor { display: none; } .rb-on { outline: 0; } .rb-edited { box-shadow: none !important; } }
+@media (hover: none) { .rl-layer button, .rl-editor button { min-height: 44px; } .rl-bar:not(.rl-open) .rl-mode { padding: 0 13px; } }
+.rl-on { outline: 2px solid var(--rl-line); outline-offset: 5px; border-radius: 2px; }
+.rl-on:focus-visible { outline-color: var(--rl-link); }
+.rl-edited { box-shadow: -7px 0 0 var(--rl-bg), -9px 0 0 var(--rl-accent-2); }
+.rl-sentence { border-radius: 2px; outline: 2px solid var(--rl-accent); outline-offset: 2px; background: var(--rl-bg); color: var(--rl-fg); white-space: pre-wrap; cursor: text; }
+.rl-editing { display: none !important; }
+.rl-editor { margin: 0 0 1rem; }
+.rl-editor textarea { display: block; box-sizing: border-box; width: 100%; padding: .6rem .7rem; border: 1px solid var(--rl-accent); border-radius: var(--rl-radius); background: var(--rl-bg); color: var(--rl-fg); font: inherit; font-size: max(16px, 1em); resize: vertical; }
+.rl-editor textarea.rl-mono { font-family: var(--rl-font-mono); font-size: 16px; white-space: pre; }
+.rl-editor p { margin: .4rem 0; color: var(--rl-muted); font-size: .85rem; }
+.rl-editor button + button { margin-left: 6px; }
+@media print { .rl-layer, .rl-editor { display: none; } .rl-on { outline: 0; } .rl-edited { box-shadow: none !important; } }
 </style>
-<script data-report-blocks>
+<script data-redline>
 (() => {
   'use strict';
 
@@ -230,7 +241,7 @@
     if (!el.querySelector('td, th, li, p, dt, dd, figcaption')) return el.textContent.replace(/\s+/g, ' ').trim();
     return [...el.children].map(plain).filter(Boolean).join(' ');
   };
-  const rootOf = doc => doc.querySelector('[data-blocks-root]') ?? doc.querySelector('main') ?? doc.querySelector('body');
+  const rootOf = doc => doc.querySelector('[data-redline-root]') ?? doc.querySelector('main') ?? doc.querySelector('body');
 
   function scan(root) {
     const blocks = [];
@@ -238,7 +249,7 @@
     const walk = (parent, box) => {
       for (const el of parent.children) {
         const tag = el.tagName.toLowerCase();
-        if (el.matches('[data-blocks-skip], [hidden]')) continue;
+        if (el.matches('[data-redline-skip], [hidden]')) continue;
         if (/^h[1-6]$/.test(tag)) add(el, 'heading', box);
         else if (/^[uo]l$/.test(tag)) add(el, 'list', box);
         else if (tag === 'table') add(el, 'table', box);
@@ -250,17 +261,37 @@
       }
     };
     walk(root);
-    const used = new Set(blocks.map(b => b.el.dataset.block).filter(Boolean));
+    const used = new Set(blocks.map(b => b.el.dataset.redlineId).filter(Boolean));
     for (const b of blocks) {
-      b.id = b.el.dataset.block;
+      b.id = b.el.dataset.redlineId;
       if (b.id) continue;
       const words = plain(b.el).toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-      const name = b.el.id || [b.el.tagName.toLowerCase(), ...words.slice(0, 5)].join('-').slice(0, 48);
-      b.id = name;
-      for (let n = 2; used.has(b.id); n++) b.id = `${name}-${n}`;
+      b.name = b.el.id || [b.el.tagName.toLowerCase(), ...words.slice(0, 5)].join('-').slice(0, 48);
+      b.id = b.name;
+      for (let n = 2; used.has(b.id); n++) b.id = `${b.name}-${n}`;
       used.add(b.id);
     }
     return blocks;
+  }
+
+  /* A number behind an id only counts blocks that begin alike, so it can mean another block in the next version
+     of a page. A draft remembers the page it was made on as [id, name, print] and finds its blocks again. */
+  const printOf = b => { let sum = 0; for (const c of plain(b.el)) sum = (sum * 31 + c.codePointAt(0)) | 0; return sum; };
+  const outline = blocks => blocks.map(b => [b.id, b.name ?? null, printOf(b)]);
+  /** Which block of this version each one of an earlier version is, by its old id. */
+  function matchUp(before, blocks) {
+    const group = (all, key) => { const by = new Map(); for (const one of all) by.set(key(one), [...(by.get(key(one)) ?? []), one]); return by; };
+    const byName = group(blocks.filter(b => b.name), b => b.name), oldByName = group(before, o => o[1]);
+    const given = new Map(blocks.filter(b => !b.name || b.id === b.el.id).map(b => [b.id, b]));
+    const found = new Map();
+    for (const old of before) {
+      const [id, name, print] = old;
+      const olds = oldByName.get(name), news = byName.get(name ?? id) ?? [];
+      const alike = olds.filter(o => o[2] === print).indexOf(old);
+      const b = given.get(id) ?? (olds.length === 1 && news.length === 1 ? news[0] : news.filter(n => printOf(n) === print)[alike]);
+      if (b) found.set(id, b);
+    }
+    return found;
   }
 
   const level = b => +b.el.tagName[1];
@@ -279,17 +310,34 @@
   const pack = changes => JSON.stringify([...changes].filter(([, c]) => c.hide || c.now !== undefined)
     .map(([id, { hide, was, now }]) => [id, { hide, was, now }]).sort(([a], [b]) => (a < b ? -1 : 1)));
 
+  /* What the lines of a list or table carried, such as an id or a class, is not in their text. So a saved
+     file also holds the original itself, as elements in a <template>, which no browser shows or runs. */
+  const ORIGINAL = 'data-redline-original', hasLines = el => isList(el) || el.tagName === 'TABLE';
+  function putAside(page, b) {
+    const box = document.createElement('template');
+    box.setAttribute(ORIGINAL, b.id);
+    box.content.append(b.el.cloneNode(true));
+    for (const { name } of [...box.content.firstChild.attributes]) box.content.firstChild.removeAttribute(name);
+    page.querySelector('body').append(box);
+  }
+  /** Gives a changed block its original back: the one put aside if it says the same, or else its text. */
+  function bringBack(el, was, original) {
+    if (original?.tagName === el.tagName && hasLines(el) && toText(original) === was) el.replaceChildren(...document.importNode(original, true).childNodes);
+    else fill(el, was);
+  }
+
   function takeFromFile(blocks) {
-    const changes = new Map();
+    const changes = new Map(), aside = new Map();
+    for (const box of document.querySelectorAll(`template[${ORIGINAL}]`)) { aside.set(box.getAttribute(ORIGINAL), box.content.firstElementChild); box.remove(); }
     for (const { el, id } of blocks) {
-      const c = {}, was = el.getAttribute('data-block-was');
-      if (el.getAttribute('data-block-hide') === 'reader') c.hide = true;
+      const c = {}, was = el.getAttribute('data-redline-was');
+      if (el.getAttribute('data-redline-hide') === 'reader') c.hide = true;
       if (was !== null) {
         const now = toText(el);
-        try { if (now !== null) { fill(el, was); c.was = was; c.now = now; } } catch {}
+        try { if (now !== null) { bringBack(el, was, aside.get(id)); c.was = was; c.now = now; } } catch {}
       }
-      el.removeAttribute('data-block-hide');
-      el.removeAttribute('data-block-was');
+      el.removeAttribute('data-redline-hide');
+      el.removeAttribute('data-redline-was');
       if (c.hide || c.was !== undefined) changes.set(id, c);
     }
     return changes;
@@ -301,20 +349,32 @@
     return hidden;
   }
 
+  /** A saved file is always UTF-8, whatever the page was. Browsers look for that only at the start. */
+  function declareUtf8(page) {
+    const all = [...page.querySelectorAll('meta[charset], meta[http-equiv="content-type" i]')];
+    if (all.length === 1 && /charset="?\s*utf-?8\b/i.test(all[0].outerHTML) && page.outerHTML.indexOf(all[0].outerHTML) < 800) return;
+    for (const el of all) el.remove();
+    const meta = document.createElement('meta');
+    meta.setAttribute('charset', 'utf-8');
+    page.querySelector('head').prepend(meta);
+  }
+
   function fileWith(base, changes) {
     const page = base.cloneNode(true), blocks = scan(rootOf(page));
     for (const [b, by] of hiddenBy(blocks, changes)) {
-      by.el.setAttribute('data-block', by.id);
-      b.el.setAttribute('data-block-hide', changes.get(b.id)?.hide ? 'reader' : 'section');
+      by.el.setAttribute('data-redline-id', by.id);
+      b.el.setAttribute('data-redline-hide', changes.get(b.id)?.hide ? 'reader' : 'section');
     }
     for (const b of blocks) {
       const c = changes.get(b.id);
       if (c?.now === undefined || toText(b.el) !== c.was) continue;
+      if (hasLines(b.el)) putAside(page, b);
       fill(b.el, c.now);
-      b.el.setAttribute('data-block', b.id);
-      b.el.setAttribute('data-block-was', c.was);
+      b.el.setAttribute('data-redline-id', b.id);
+      b.el.setAttribute('data-redline-was', c.was);
     }
-    for (const el of page.querySelectorAll('[data-blocks-unsaved]')) el.remove();
+    for (const el of page.querySelectorAll('[data-redline-unsaved]')) el.remove();
+    declareUtf8(page);
     return `<!doctype html>\n${page.outerHTML}`; // a line break after </html> would move into the body
   }
 
@@ -330,23 +390,51 @@
     const original = b => b.text === undefined ? (b.text = !b.base || b.kind === 'box' || b.kind === 'picture' ? null : toText(b.base)) : b.text;
 
     /* A draft in this browser counts only on top of the file it was made on. */
-    const KEY = `report-blocks:${location.pathname}:${document.title}`;
+    const KEY = `redline:${location.pathname}:${document.title}`;
     let changes = saved, files = [pack(saved)];
     try {
       const draft = JSON.parse(localStorage.getItem(KEY));
-      if (draft?.files.includes(files[0])) { changes = new Map(JSON.parse(draft.changes)); files = draft.files; }
+      if (draft?.files.includes(files[0])) {
+        changes = new Map(JSON.parse(draft.changes));
+        files = draft.files;
+        if (draft.page) changes = moveTo(changes, draft.page, new Map(draft.reach));
+      }
     } catch {}
-    const fits = (id, c) => c.now === undefined || (byId.has(id) && original(byId.get(id)) === c.was);
+    /** The changes under the ids of this version. */
+    function moveTo(changes, before, reach) {
+      const found = matchUp(before, blocks), known = new Set(found.values()), moved = new Map();
+      /* Whether a block and all it hid are gone, with nothing new in their place. A rewritten block
+         would show again without a word, so when in doubt it is not gone. */
+      const isGone = (id, from = before.findIndex(o => o[0] === id), to = from + (reach.get(id) ?? 1)) => {
+        const at = o => found.get(o[0]);
+        if (before.slice(from, to).some(at)) return false;
+        const last = before.slice(0, from).findLast(at), next = before.slice(to).find(at);
+        return blocks.slice(last ? blocks.indexOf(at(last)) + 1 : 0, next ? blocks.indexOf(at(next)) : undefined).every(b => known.has(b));
+      };
+      for (const [id, c] of changes) {
+        const old = before.find(o => o[0] === id);
+        const b = old ? found.get(id) ?? (c.now !== undefined && blocks.find(b => b.name === old[1] && !known.has(b) && original(b) === c.now)) : byId.get(id);
+        if (!b && c.hide && old && isGone(id)) continue;
+        let key = b ? b.id : id;
+        while (moved.has(key) || (!b && byId.has(key))) key += '?'; // the id belongs to another block now
+        moved.set(key, c);
+      }
+      return moved;
+    }
+    const fits = (id, c) => byId.has(id) && (c.now === undefined || original(byId.get(id)) === c.was);
     for (const [id, c] of changes) {
       const b = byId.get(id);
-      if (!b) delete c.hide;
       let good = typeof c.now === 'string' && typeof c.was === 'string' && original(b ?? {}) !== c.now; // else the agent has already made this edit
       if (good && fits(id, c)) try { fill(b.base.cloneNode(true), c.now); } catch { good = false; }
       if (!good) { delete c.was; delete c.now; }
       if (!c.hide && c.now === undefined) changes.delete(id);
     }
     let kept = true; // a page in a sandboxed frame has no storage
-    const keep = () => { try { localStorage.setItem(KEY, JSON.stringify({ files, changes: pack(changes) })); } catch { kept = false; } };
+    const here = outline(originals);
+    const keep = () => {
+      const reach = [...changes].filter(([id, c]) => c.hide && byId.has(id)).map(([id]) => [id, covered(blocks, byId.get(id)).length]);
+      try { localStorage.setItem(KEY, JSON.stringify({ files, changes: pack(changes), page: here, reach })); } catch { kept = false; }
+    };
     const textOf = b => { const c = changes.get(b.id); return c?.now !== undefined && fits(b.id, c) ? c.now : original(b); };
 
     /** The block with the reader's text, without what other scripts added to the page. */
@@ -357,24 +445,25 @@
     /* Controls */
     const h = (tag, props, ...kids) => { const el = Object.assign(document.createElement(tag), props); el.append(...kids); return el; };
     const button = (text, act, more) => h('button', { type: 'button', textContent: text, onclick: act, ...more });
-    const tools = h('div', { className: 'rb-tools', hidden: true });
+    const tools = h('div', { className: 'rl-tools', hidden: true });
     const count = h('span');
     const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), line = document.createElementNS(icon.namespaceURI, 'path');
     icon.setAttribute('viewBox', '0 0 16 16');
     icon.setAttribute('aria-hidden', 'true');
     icon.append(line);
-    const modeWord = h('span'), modeButton = button('', () => setMode(!mode), { className: 'rb-mode' });
+    const modeWord = h('span'), modeButton = button('', () => setMode(!mode), { className: 'rl-mode' });
     modeButton.append(icon, modeWord);
     const peekButton = button('Show hidden', () => { peek = !peek; render(); });
-    const more = [count, peekButton, button('Copy edits', copy), button('Save file', save, { className: 'rb-main' }), button('Reset', () => { change(() => changes.clear()); say('Everything is as it was.', true); })];
-    const bar = h('div', { className: 'rb-bar' }, modeButton, ...more);
+    const saveButton = button('Save file', save, { className: 'rl-main' });
+    const more = [count, peekButton, button('Copy edits', copy), saveButton, button('Reset', () => { change(() => changes.clear()); say('Everything is as it was.', true); })];
+    const bar = h('div', { className: 'rl-bar' }, modeButton, ...more);
     bar.setAttribute('role', 'group');
     bar.setAttribute('aria-label', 'Your edits to this report');
     const said = h('div'), undoButton = button('Undo', undo);
-    const toast = h('div', { className: 'rb-toast', hidden: true }, said, undoButton);
+    const toast = h('div', { className: 'rl-toast', hidden: true }, said, undoButton);
     toast.setAttribute('role', 'status');
-    const dock = h('div', { className: 'rb-dock' }, toast, bar);
-    const layer = h('div', { className: 'rb-layer' }, dock, tools);
+    const dock = h('div', { className: 'rl-dock' }, toast, bar);
+    const layer = h('div', { className: 'rl-layer' }, dock, tools);
     layer.setAttribute('data-gloss-skip', '');
     document.body.prepend(layer); // the first tab stop
 
@@ -397,24 +486,25 @@
           b.el.replaceChildren(...asEdited(b).childNodes);
           b.shown = text;
         }
-        b.el.toggleAttribute('data-block-hide', hidden.has(b));
-        b.el.classList.toggle('rb-peek', peek && hidden.has(b));
-        b.el.classList.toggle('rb-edited', mode && text !== original(b));
+        b.el.toggleAttribute('data-redline-hide', hidden.has(b));
+        b.el.classList.toggle('rl-peek', peek && hidden.has(b));
+        b.el.classList.toggle('rl-edited', mode && text !== original(b));
       }
       const all = [...changes], lost = all.filter(([id, c]) => !fits(id, c)).length;
       count.textContent = `${all.length} edit${all.length === 1 ? '' : 's'}${lost ? `, ${lost} no longer fit${lost === 1 ? 's' : ''} this version` : ''}`;
+      const unsaved = pack(changes) !== files.at(-1);
       for (const el of more) el.hidden = !mode || !all.length;
+      saveButton.hidden = !mode || !(all.length || unsaved); // also when the file has an edit that was taken back
       if (!hidden.size) peek = false;
       peekButton.hidden = !mode || !hidden.size;
       peekButton.textContent = peek ? 'Put hidden away' : 'Show hidden';
-      const unsaved = pack(changes) !== files.at(-1);
       modeWord.textContent = mode ? 'Done' : '';
       line.setAttribute('d', mode ? 'M3 8.5l3.5 3.5L13 4.5' : 'M10.5 3l2.5 2.5L5.5 13l-3 .5.5-3z');
-      modeButton.title = `${mode ? 'Back to reading' : 'Edit this report'} (e)${all.length ? ` · ${count.textContent}${unsaved ? ', not saved' : ''}` : ''}`;
+      modeButton.title = `${mode ? 'Back to reading' : 'Edit this report'} (e)${all.length || unsaved ? ` · ${count.textContent}${unsaved ? ', not saved' : ''}` : ''}`;
       modeButton.ariaLabel = mode ? 'Done' : modeButton.title;
-      modeButton.classList.toggle('rb-unsaved', unsaved && !mode);
-      bar.classList.toggle('rb-open', mode);
-      bar.classList.toggle('rb-panel', mode && !!all.length);
+      modeButton.classList.toggle('rl-unsaved', unsaved && !mode);
+      bar.classList.toggle('rl-open', mode);
+      bar.classList.toggle('rl-panel', !saveButton.hidden);
       if (current && !visible(current)) select(null);
       else select(current);
     }
@@ -433,6 +523,7 @@
       keep();
       render();
     }
+    const turns = new Map(), turn = id => turns.set(id, (turns.get(id) ?? 0) + 1); // so the chat knows whether a change is still its own
     const entry = id => { if (!changes.has(id)) changes.set(id, {}); return changes.get(id); };
 
     const words = b => plain(b.base) || b.base.getAttribute('aria-label') || b.base.getAttribute('alt') || '';
@@ -446,13 +537,16 @@
       const b = byId.get(id);
       if (!b || !canHide(b)) throw Error('This block can’t be hidden.');
       const next = blocks[blocks.indexOf(b) + covered(blocks, b).length];
+      turn(id);
       change(() => { entry(id).hide = true; });
       if (mode && current === null) select(next && visible(next) ? next : blocks.find(visible), true);
       say(`Hidden: ${name(b)}`, true);
     }
     function restore(id) {
       const by = hidden.get(byId.get(id));
-      if (by) change(() => { delete entry(by.id).hide; });
+      if (!by) return;
+      turn(by.id);
+      change(() => { delete entry(by.id).hide; });
     }
     /** Gives a block new text. The text that was there first is its original. */
     function setText(id, text) {
@@ -462,6 +556,7 @@
       const copy = b.base.cloneNode(true);
       fill(copy, text);
       const clean = toText(copy) ?? text;
+      turn(id);
       if (clean === textOf(b)) return;
       change(() => {
         const c = entry(id);
@@ -476,12 +571,12 @@
     const blockAt = node => { let el = node; while (el && !byElement.has(el)) el = el.parentElement; return byElement.get(el) ?? null; };
 
     function select(b, focus) {
-      current?.el.classList.remove('rb-on');
+      current?.el.classList.remove('rl-on');
       if (current && current !== b) current.el.removeAttribute('tabindex');
       current = b;
       tools.hidden = !b || !mode || !!editor;
       if (!b) return;
-      b.el.classList.add('rb-on');
+      b.el.classList.add('rl-on');
       if (mode) b.el.tabIndex = 0;
       const by = hidden.get(b);
       const act = [
@@ -512,18 +607,18 @@
       const tops = blocks.filter(visible).map(b => [b, b.el.getBoundingClientRect()]);
       select((tops.find(([, r]) => r.top >= 0) ?? tops.find(([, r]) => r.bottom > 0))?.[0] ?? null);
       current?.el.focus({ preventScroll: true }); // switching never moves the page
-      say(matchMedia('(hover: hover)').matches ? 'Point at a part to change it, or double-click a sentence. Keys: ↑ ↓ Enter Delete, z undoes, e ends.' : 'Tap a part to change it, or double-tap a sentence.');
+      say(matchMedia('(hover: hover)').matches ? 'Point at a part to change it, or double-click a sentence. Keys: ↑ ↓ Enter Delete, z undoes, e ends.' : 'Tap a part to change it.');
     }
 
     /* Editing */
     function edit(b) {
       if (editor && !closeEditor(true)) return;
-      const area = h('textarea', { value: textOf(b), rows: 1, spellcheck: b.kind !== 'code', className: b.kind === 'code' ? 'rb-mono' : '' });
+      const area = h('textarea', { value: textOf(b), rows: 1, spellcheck: b.kind !== 'code', className: b.kind === 'code' ? 'rl-mono' : '' });
       area.setAttribute('aria-label', `Edit ${name(b, 'heading')}`);
       const hint = h('p', { textContent: { table: 'One line per row, with | between cells. ', list: 'One line per item, two spaces deeper for a sub-item. ' }[b.kind] ?? '' });
       if (b.kind !== 'code') hint.append('**bold**, *italic*, `code`, [link](https://…)');
       hint.setAttribute('role', 'status');
-      const box = h('div', { className: 'rb-editor' }, area, hint, button('Keep', () => closeEditor(true), { className: 'rb-main' }), button('Cancel', () => closeEditor(false)));
+      const box = h('div', { className: 'rl-editor' }, area, hint, button('Keep', () => closeEditor(true), { className: 'rl-main' }), button('Cancel', () => closeEditor(false)));
       box.setAttribute('data-gloss-skip', '');
       const fit = () => { area.style.height = 'auto'; area.style.height = `${area.scrollHeight + 2}px`; };
       area.addEventListener('input', fit);
@@ -539,12 +634,12 @@
           catch (error) { hint.textContent = error.message; area.focus(); return false; }
           box.remove();
           bar.hidden = false;
-          b.el.classList.remove('rb-editing');
+          b.el.classList.remove('rl-editing');
           return true;
         },
       };
       bar.hidden = toast.hidden = true; // on a phone they would cover the buttons
-      b.el.classList.add('rb-editing');
+      b.el.classList.add('rl-editing');
       b.el.after(box);
       tools.hidden = true;
       fit();
@@ -559,7 +654,7 @@
       if (!modelLeaf) return;
       const lists = [...leaf.children].filter(isList), kept = [...leaf.childNodes];
       const { before, sentence, after, caret } = sentenceAt(leafText(modelLeaf), placeAt(leaf, x, y));
-      const span = h('span', { className: 'rb-sentence', textContent: sentence });
+      const span = h('span', { className: 'rl-sentence', textContent: sentence });
       try { span.contentEditable = 'plaintext-only'; } catch { span.contentEditable = 'true'; }
       span.setAttribute('role', 'textbox');
       span.setAttribute('aria-label', 'Edit this sentence');
@@ -608,7 +703,8 @@
       return [`Edits to “${document.title}”`, ...[...changes].flatMap(([id, c]) => {
         const b = byId.get(id), extra = b && c.hide ? covered(blocks, b).length - 1 : 0;
         return [
-          c.hide && `Hide [${id}]: ${name(b)}${extra > 0 ? `, with the ${extra} block${extra === 1 ? '' : 's'} in it` : ''}`,
+          c.hide && !b && `Hide [${id}] (not found in this version of the report)`,
+          c.hide && b && `Hide [${id}]: ${name(b)}${extra > 0 ? `, with the ${extra} block${extra === 1 ? '' : 's'} in it` : ''}`,
           c.now !== undefined && `Change [${id}]${fits(id, c) ? '' : ' (made on another version of the report)'}:\n${quote('-', c.was)}\n${quote('+', c.now)}`,
         ].filter(Boolean);
       })].join('\n\n') + '\n';
@@ -624,9 +720,16 @@
       area.select();
       if (document.execCommand('copy')) say('Copied. Paste it to your agent.');
     }
+    let saving = false;
     async function save() {
-      if (!closeEditor(true)) return;
-      const html = fileWith(base, changes);
+      if (saving || !closeEditor(true)) return;
+      saving = true;
+      try { await write(); } finally { saving = false; }
+    }
+    async function write() {
+      // Edits can go on while the file is written, so what is in it is noted now.
+      const html = fileWith(base, changes), fitting = [...changes].filter(([id, c]) => fits(id, c)), left = changes.size - fitting.length;
+      const inFile = pack(new Map(fitting)), parts = hidden.size;
       // Only a file on disk has a name of its own. Elsewhere the address is what the site made up.
       const last = location.protocol === 'file:' ? decodeURIComponent(location.pathname.split('/').pop()) : '';
       let told, file = /\.html?$/i.test(last) ? last : `${document.title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'report'}.html`;
@@ -643,10 +746,10 @@
         setTimeout(() => URL.revokeObjectURL(url), 10000);
         told = `Look in your downloads for ${file}.`; // the page isn't told whether it got there
       }
-      files = [...new Set([...files, pack(new Map([...changes].filter(([id, c]) => fits(id, c))))])].slice(-20);
+      files = [...files.filter(f => f !== inFile), inFile].slice(-20);
       keep();
       render();
-      say(`${told}${hidden.size ? ' Hidden parts are still in it and can be restored.' : ''}`);
+      say(`${told}${parts ? ' Hidden parts are still in it and can be restored.' : ''}${left ? ` Without the ${left === 1 ? 'edit' : `${left} edits`} that no longer fit${left === 1 ? 's' : ''}.` : ''}`);
     }
 
     /* Events */
@@ -660,7 +763,7 @@
       const b = blockAt(e.target);
       if (b && b !== current) select(b);
     });
-    const editing = e => e.target.closest('.rb-editor, .rb-sentence');
+    const editing = e => e.target.closest('.rl-editor, .rl-sentence');
     const quickEdit = e => {
       if (editing(e) || editor?.span || (!mode && e.target.closest('a, button, summary, input, select, textarea, label'))) return;
       const b = blockAt(e.target);
@@ -715,9 +818,33 @@
     addEventListener('resize', place);
     addEventListener('load', place);
 
-    /** For docchat, and for tests. */
-    window.ReportBlocks = {
-      list: () => blocks.map(b => ({ id: b.id, kind: b.kind, text: textOf(b), words: b.kind === 'box' ? '' : words(b), hidden: hidden.has(b), canHide: canHide(b) })),
+    /* What a reader can see: not what the page itself hides, nor what is in a closed <details>. */
+    const isShown = el => {
+      if (el === editor?.block.el) return isShown(el.parentElement); // its text field stands in for it
+      const { display, visibility } = getComputedStyle(el);
+      return display === 'contents' ? visibility === 'visible' && isShown(el.parentElement) : el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+    };
+    /** The visible words of a block when some of its text is hidden, or undefined when all of it shows. */
+    function partly(b) {
+      let some = false;
+      const read = el => [...el.childNodes].map(n => {
+        if (!n.textContent.trim()) return ' ';
+        if (n.nodeType === 3 && (el.tagName !== 'DETAILS' || el.open)) return n.data;
+        if (n.nodeType === 1 && isShown(n)) return read(n);
+        if (n.nodeType === 8) return '';
+        some = true;
+        return ' ';
+      }).join('');
+      const text = read(b.el).replace(/\s+/g, ' ').trim();
+      return some ? text || b.base.getAttribute('aria-label') || '' : undefined;
+    }
+    const about = b => ({ id: b.id, kind: b.kind, text: textOf(b), words: b.kind === 'box' ? '' : words(b), hidden: hidden.has(b), hiddenBy: hidden.get(b)?.id, canHide: canHide(b), turn: turns.get(b.id) });
+
+    /** For the chat, and for tests. */
+    window.Redline = {
+      list: () => blocks.map(about),
+      /** What is on the page now, scrolled to or not. `partly` is there when some of a block isn't. */
+      seen: () => blocks.filter(b => !hidden.has(b) && isShown(b.el)).map(b => ({ ...about(b), partly: partly(b) })),
       show: id => {
         const b = byId.get(id);
         if (!b || !visible(b)) return;
@@ -736,4 +863,4 @@
   else start();
 })();
 </script>
-<!-- /report-blocks -->
+<!-- /redline -->

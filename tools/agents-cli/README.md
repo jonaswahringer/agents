@@ -15,8 +15,8 @@ agents doctor
 ```
 
 Updates restore the local command links as well as the saved skill selection.
-If `furnace` is missing, run `agents update` on that machine, check that
-`~/.local/bin/` is in `PATH`, and use `agents doctor` to inspect its link.
+If `furnace` or `redline` is missing, run `agents update` on that machine, check that
+`~/.local/bin/` is in `PATH`, and use `agents doctor` to inspect the links.
 
 ## See where files come from
 
