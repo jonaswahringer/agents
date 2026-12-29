@@ -263,7 +263,8 @@ func TestDeciding(t *testing.T) {
 	}
 	for err, want := range map[error]int{flume.ErrChanged: http.StatusConflict, errors.New("gh is broken"): http.StatusBadGateway} {
 		w.err = err
-		if code, page, _ := w.call("POST", "/inbox/answer", form("a", "text", "my long answer")); code != want || !strings.Contains(page, err.Error()) || !strings.Contains(page, "my long answer") {
+		w.units = []api.Unit{one("a", unit.InputRequired)}
+		if code, page, _ := w.call("POST", "/inbox/answer", form("a", "text", "my long answer")); code != want || !strings.Contains(page, "<strong>about a:</strong>") || !strings.Contains(page, err.Error()) || !strings.Contains(page, "my long answer") {
 			t.Errorf("%v: got %d\n%s", err, code, page)
 		}
 	}
@@ -297,7 +298,7 @@ func TestThePage(t *testing.T) {
 	_, page, header := w.call("GET", "/inbox/", nil)
 	for _, want := range []string{
 		"<title>(4) Inbox</title>", "&lt;script&gt;alert(1)", "detail of urgent", ">Merge anyway<", ">Merge<", "Drop it, and turn down what it handed in", ">Drop it</button>", "lint failed", "nothing heard from mac",
-		`name="version" value="0123456789abcdef"`, "version 0123456<", `id="maintenance/tiro/dependencies/good"`, "Open the pull request",
+		"<h2>about good</h2>", `<details class="card">`, `name="version" value="0123456789abcdef"`, "version 0123456<", `id="maintenance/tiro/dependencies/good"`, "Open the pull request",
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("%q is missing", want)
@@ -333,7 +334,7 @@ func TestTheNewestIsFirst(t *testing.T) {
 	}
 	w.units = []api.Unit{at("oldest", unit.Critical, 3*time.Hour), at("newest", unit.Normal, 0), at("middle", unit.High, time.Hour)}
 	_, page, _ := w.call("GET", "/inbox/", nil)
-	newest, middle, oldest := strings.Index(page, "<h2>newest"), strings.Index(page, "<h2>middle"), strings.Index(page, "<h2>oldest")
+	newest, middle, oldest := strings.Index(page, "tiro/dependencies/newest\"><details"), strings.Index(page, "tiro/dependencies/middle\"><details"), strings.Index(page, "tiro/dependencies/oldest\"><details")
 	if newest < 0 || newest > middle || middle > oldest {
 		t.Errorf("the newest is not first: %d, %d, %d", newest, middle, oldest)
 	}
@@ -464,7 +465,7 @@ func TestMessagesOnThisDevice(t *testing.T) {
 			}
 		}
 	}
-	shows("GET", "/inbox/messages", http.StatusOK, "Set it up", "Not now")
+	shows("GET", "/inbox/messages", http.StatusOK, "Turn on notifications", "Skip for now")
 	w.phone.err = push.ErrAway
 	shows("POST", "/inbox/messages", http.StatusConflict, "start it with --url")
 	w.phone.err = nil
@@ -495,5 +496,5 @@ func TestMessagesOnThisDevice(t *testing.T) {
 		t.Errorf("a device without its app comes to %q", to)
 	}
 	shows("POST", "/inbox/messages/stop", http.StatusSeeOther)
-	shows("GET", "/inbox/messages", http.StatusOK, "Set it up")
+	shows("GET", "/inbox/messages", http.StatusOK, "Turn on notifications")
 }

@@ -32,26 +32,30 @@ type page struct {
 	Others       []other
 }
 
-// notice says that something did not work. Typed is what the user had written,
-// so it is not lost.
-type notice struct{ Text, About, Typed string }
+// notice says that something did not work. About is the unit it is about, if
+// there is one. Typed is what the user had written, so it is not lost.
+type notice struct {
+	Text  string
+	About unit.Key
+	Typed string
+}
 
 // card is a unit that waits for the user. Exactly one of the three is true.
 type card struct {
 	unit.Unit
 	Question, Failed, Review bool
-	Age                      string
+	Title, Age               string
 }
 
 type report struct {
 	unit.Report
-	Age string
+	Title, Age string
 }
 
 // other is a unit that goes on by itself.
 type other struct {
-	Key         unit.Key
-	Status, Now string
+	Key                unit.Key
+	Title, Status, Now string
 }
 
 func newPage(units []api.Unit, unread, read []unit.Report, now time.Time) (page, error) {
@@ -59,11 +63,11 @@ func newPage(units []api.Unit, unread, read []unit.Report, now time.Time) (page,
 	p := page{State: fmt.Sprintf("%x", sha256.Sum256(all))}
 	for _, u := range units {
 		if !u.NeedsHuman() {
-			p.Others = append(p.Others, other{u.Key, words(u.Status), u.Waits})
+			p.Others = append(p.Others, other{u.Key, title(u.Key, u.Message), words(u.Status), u.Waits})
 			continue
 		}
 		p.Cards = append(p.Cards, card{
-			Unit: u.Unit, Age: ago(now.Sub(u.UpdatedAt)),
+			Unit: u.Unit, Title: title(u.Key, u.Message), Age: ago(now.Sub(u.UpdatedAt)),
 			Question: u.Status == unit.InputRequired, Failed: u.Status == unit.Failed, Review: u.Status == unit.InReview,
 		})
 	}
@@ -71,10 +75,10 @@ func newPage(units []api.Unit, unread, read []unit.Report, now time.Time) (page,
 		return b.UpdatedAt.Compare(a.UpdatedAt)
 	})
 	for _, r := range unread {
-		p.Unread = append(p.Unread, report{r, ago(now.Sub(r.At))})
+		p.Unread = append(p.Unread, report{r, title(r.Key, r.Message), ago(now.Sub(r.At))})
 	}
 	for _, r := range read {
-		p.Read = append(p.Read, report{r, ago(now.Sub(r.At))})
+		p.Read = append(p.Read, report{r, title(r.Key, r.Message), ago(now.Sub(r.At))})
 	}
 	return p, err
 }
@@ -84,6 +88,21 @@ func newPage(units []api.Unit, unread, read []unit.Report, now time.Time) (page,
 func (c card) Pressing() bool { return c.Priority > unit.Normal }
 
 func words(s unit.Status) string { return strings.ReplaceAll(string(s), "_", " ") }
+
+// About names the unit that the notice is about, as the rest of the page does.
+func (p page) About() string {
+	for _, c := range p.Cards {
+		if c.Key == p.Notice.About {
+			return c.Title
+		}
+	}
+	for _, o := range p.Others {
+		if o.Key == p.Notice.About {
+			return o.Title
+		}
+	}
+	return p.Notice.About.Subject
+}
 
 // Waiting is how much there is to do.
 func (p page) Waiting() int { return len(p.Cards) + len(p.Unread) }

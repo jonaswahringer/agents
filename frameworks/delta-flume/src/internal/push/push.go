@@ -53,7 +53,7 @@ var (
 	// ErrUnknown: no device has this name.
 	ErrUnknown = errors.New("there is no such device")
 	// ErrNone: there is no device to send anything to.
-	ErrNone = errors.New("there is no device yet; open the inbox on one, and set up messages there")
+	ErrNone = errors.New("there is no device yet; open the inbox on one, and turn on notifications there")
 	// ErrAway: no device can reach the server.
 	ErrAway = errors.New("your devices cannot reach this server; start it with --url and the address they reach it at")
 	// ErrNotYet: the app on the device has not registered.

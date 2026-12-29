@@ -182,9 +182,9 @@ schedule: every sunday at 05:00      # or: every day at …, every month at …
 
 The agent then looks for work itself, and the next round updates the PR of the last one while it is open. Until that round is over, you cannot accept the PR in your inbox. The time is the server's local one. A new schedule waits for its first time, a round that was missed while the server was off starts late, and none starts while the last one is still queued, running or asking you something.
 
-**An idea needs no vessel.** Write it into the box at the top of your inbox. A triage agent compares it with what your vessels cover and proposes where it goes, with which priority and in which words. Nothing starts before you accept that. When no vessel fits, it asks you. For this, one of your projects needs a triage instance, such as `.delta-flume/vessels/triage/ideas.md`.
+**An idea needs no vessel.** Write it into **A new idea** at the top of your inbox. A triage agent compares it with what your vessels cover and proposes where it goes, with which priority and in which words. Nothing starts before you accept that. When no vessel fits, it asks you. For this, one of your projects needs a triage instance, such as `.delta-flume/vessels/triage/ideas.md`.
 
-**Your inbox** is a web page on the server, at `/inbox/`. It shows what waits for you, and you decide right there, on a phone or a computer:
+**Your inbox** is a web page on the server, at `/inbox/`. It lists what waits for you, each with a short title. Open one to read it and decide right there, on a phone or a computer:
 
 | What waits | What you can do |
 |---|---|
@@ -209,7 +209,7 @@ flume queue
 flume retry --key maintenance/tiro/dependencies/lodash --note "the registry is back"
 ```
 
-**Your phone and computer tell you** when something waits. This works with [Bark](https://bark.day.app), an app for iPhone, iPad and Mac, and needs no other server. You set it up on the device itself, in its inbox under **Messages on this device**: a tap adds delta-flume to Bark, then you copy a key into it and send a test.
+**Your phone and computer tell you** when something waits. This works with [Bark](https://bark.day.app), an app for iPhone, iPad and Mac, and needs no other server. You set it up on the device itself, in its inbox: the bell at the top opens **Notifications**. A tap connects Bark, then you copy a key into it and send a test.
 
 | What happened | What you get |
 |---|---|
