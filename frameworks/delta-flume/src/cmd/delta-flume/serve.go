@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"os"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -19,6 +18,7 @@ import (
 	"github.com/jonaswahringer/delta-flume/src/internal/flume"
 	"github.com/jonaswahringer/delta-flume/src/internal/github"
 	"github.com/jonaswahringer/delta-flume/src/internal/inbox"
+	"github.com/jonaswahringer/delta-flume/src/internal/join"
 	"github.com/jonaswahringer/delta-flume/src/internal/lock"
 	"github.com/jonaswahringer/delta-flume/src/internal/output"
 	"github.com/jonaswahringer/delta-flume/src/internal/project"
@@ -105,7 +105,8 @@ func serve(ctx context.Context, c call) (err error) {
 	intake := &delta.Intake{Store: db, Vessels: flow, Log: log, Now: time.Now}
 	routes.Intake = intake
 	outside := strings.TrimSuffix(*reach, "/")
-	box := &inbox.Inbox{Flume: flow, Triage: &delta.Triage{Intake: intake, Vessels: flow}, Store: db, Address: outside, Log: log, Now: time.Now}
+	joins := &join.Requests{Store: db, Log: log, Now: time.Now}
+	box := &inbox.Inbox{Flume: flow, Joins: joins, Triage: &delta.Triage{Intake: intake, Vessels: flow}, Store: db, Address: outside, Log: log, Now: time.Now}
 	pusher := &push.Pusher{Store: db, Service: bark.New(apple), Address: outside, Inbox: box, Log: log, Now: time.Now}
 	box.Messages = pusher
 	go pusher.Keep(ctx, 5*time.Second)
@@ -116,7 +117,7 @@ func serve(ctx context.Context, c call) (err error) {
 		projects.Refresh(ctx)
 		clock.Keep(ctx, 30*time.Second)
 	}()
-	api := &server.Server{Store: db, Projects: projects, Intake: intake, Flume: flow, Push: pusher, Inbox: box, App: bark.App(pusher, log), Log: log, Now: time.Now}
+	api := &server.Server{Store: db, Projects: projects, Intake: intake, Flume: flow, Push: pusher, Inbox: box, Joins: joins, App: bark.App(pusher, log), Log: log, Now: time.Now}
 	go projects.KeepFresh(ctx, 2*time.Minute, func(err error) {
 		if ctx.Err() == nil {
 			log.Warn("cannot fetch", "error", err)
@@ -172,11 +173,11 @@ func newConnection(ctx context.Context, tokens server.Tokens, home home, address
 	if err != nil {
 		return err
 	}
-	name := machineName()
-	for i := 2; slices.ContainsFunc(all, func(t access.Token) bool { return t.Name == name }); i++ {
-		name = fmt.Sprintf("%s-%d", machineName(), i)
+	taken := map[string]bool{}
+	for _, t := range all {
+		taken[t.Name] = true
 	}
-	token, secret, err := access.New(name, access.Device, time.Now())
+	token, secret, err := access.New(access.FreeName(machineName(), taken), access.Device, time.Now())
 	if err != nil {
 		return err
 	}
@@ -197,7 +198,7 @@ func machineName() string {
 	name, _, _ = strings.Cut(strings.ToLower(name), ".")
 	name = strings.Trim(regexp.MustCompile(`[^a-z0-9-]+`).ReplaceAllString(name, "-"), "-")
 	if name == "" || len(name) > 55 { // leaves room for a number
-		return "server"
+		return "computer"
 	}
 	return name
 }

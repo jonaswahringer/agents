@@ -44,7 +44,7 @@ type connection struct {
 }
 
 // errNotConnected: there is no connection yet.
-var errNotConnected = errors.New("this machine is not connected to a server; run: delta-flume connect")
+var errNotConnected = errors.New("this machine is not connected to a server; run: delta-flume connect --server <address>")
 
 func readConnection(path string) (c connection, err error) {
 	text, err := os.ReadFile(path)
@@ -85,18 +85,24 @@ func writeConnection(path string, c connection) error {
 // dial returns a client for the server this machine is connected to. A script
 // that has no home sets DELTA_FLUME_SERVER and DELTA_FLUME_TOKEN instead.
 func dial() (*client.Client, error) {
+	c, err := commandsConnection()
+	if err != nil {
+		return nil, err
+	}
+	return client.New(c.Server, c.Token)
+}
+
+func commandsConnection() (connection, error) {
 	c := connection{os.Getenv("DELTA_FLUME_SERVER"), os.Getenv("DELTA_FLUME_TOKEN")}
 	switch {
 	case (c.Server == "") != (c.Token == ""):
-		return nil, errors.New("set both DELTA_FLUME_SERVER and DELTA_FLUME_TOKEN, or neither")
+		return c, errors.New("set both DELTA_FLUME_SERVER and DELTA_FLUME_TOKEN, or neither")
 	case c.Server == "":
 		home, err := findHome()
 		if err != nil {
-			return nil, err
+			return c, err
 		}
-		if c, err = readConnection(home.connectionFile()); err != nil {
-			return nil, err
-		}
+		return readConnection(home.connectionFile())
 	}
-	return client.New(c.Server, c.Token)
+	return c, nil
 }

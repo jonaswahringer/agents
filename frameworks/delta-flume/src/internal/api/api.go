@@ -1,9 +1,11 @@
 // Package api holds what goes over the line between the server and its
-// callers. It is JSON over HTTP, and every request carries a token.
+// callers. It is JSON over HTTP, and every request carries a token. Only a request
+// to Join carries one that the server does not know yet.
 package api
 
 import (
 	"github.com/jonaswahringer/delta-flume/src/internal/access"
+	"github.com/jonaswahringer/delta-flume/src/internal/join"
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
 )
 
@@ -35,6 +37,9 @@ const (
 	PushTest    = "/push/test"
 	// Invites: POST a NewInvite, get an Invite.
 	Invites = "/invites"
+	// Join: POST an AskToJoin with a new secret as the token, get a Joining;
+	// GET with the same secret, get a Joined.
+	Join = "/join"
 	// Me: GET the token the caller is using.
 	Me = "/me"
 )
@@ -181,6 +186,26 @@ type Invite struct {
 	// Link is where to open it. It is only a path when the server does not
 	// know at which address the user's devices reach it.
 	Link string `json:"link"`
+}
+
+// AskToJoin is a computer that wants to connect under this name.
+type AskToJoin struct {
+	Name string `json:"name"`
+}
+
+// Joining is a request that waits for the user.
+type Joining struct {
+	// Name can have a number at the end, when there is one like it already.
+	Name string `json:"name"`
+	// Link is where the user decides, in the form that an Invite has.
+	Link string `json:"link"`
+	// Code is what the page behind the link shows too.
+	Code string `json:"code"`
+}
+
+// Joined says what became of a request.
+type Joined struct {
+	State join.State `json:"state"`
 }
 
 // NewToken asks for a token.

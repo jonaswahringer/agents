@@ -19,6 +19,7 @@ import (
 	"github.com/jonaswahringer/delta-flume/src/internal/delta"
 	"github.com/jonaswahringer/delta-flume/src/internal/flume"
 	"github.com/jonaswahringer/delta-flume/src/internal/inbox"
+	"github.com/jonaswahringer/delta-flume/src/internal/join"
 	"github.com/jonaswahringer/delta-flume/src/internal/output"
 	"github.com/jonaswahringer/delta-flume/src/internal/project"
 	"github.com/jonaswahringer/delta-flume/src/internal/push"
@@ -40,6 +41,7 @@ type Server struct {
 	Flume    *flume.Flume
 	Push     *push.Pusher
 	Inbox    *inbox.Inbox
+	Joins    *join.Requests
 	// App answers the app that shows messages. See bark.App.
 	App http.Handler
 	Log *slog.Logger
@@ -47,7 +49,8 @@ type Server struct {
 }
 
 // Handler is the API as an HTTP handler, and the inbox. It says who may use each
-// path of the API; the inbox and the app for messages have doors of their own.
+// path of the API; the inbox and the app for messages have doors of their own,
+// and a computer that is not connected yet can ask to be.
 func (s *Server) Handler() http.Handler {
 	var (
 		device  = []access.Kind{access.Device}
@@ -75,6 +78,8 @@ func (s *Server) Handler() http.Handler {
 		"DELETE " + api.PushDevices + "/{name}": s.only(device, s.removePushDevice),
 		"POST " + api.PushTest:                  s.only(device, s.testPush),
 		"POST " + api.Invites:                   s.only(device, s.invite),
+		"POST " + api.Join:                      s.stranger(s.askToJoin),
+		"GET " + api.Join:                       s.stranger(s.joined),
 		inbox.Path:                              s.Inbox.Handler(),
 		push.AppPath:                            s.App,
 		"GET /{$}":                              http.RedirectHandler(inbox.Path, http.StatusSeeOther),
@@ -104,6 +109,23 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request, caller access.To
 		link = s.Inbox.InvitePath(in.Name)
 	}
 	return api.Invite{Link: link}, nil
+}
+
+func (s *Server) askToJoin(w http.ResponseWriter, r *http.Request, hash string) (any, error) {
+	var in api.AskToJoin
+	if err := read(w, r, &in); err != nil {
+		return nil, err
+	}
+	one, err := s.Joins.Ask(r.Context(), in.Name, hash)
+	if err != nil {
+		return nil, err
+	}
+	return api.Joining{Name: one.Name, Link: s.Inbox.Address + inbox.JoinPath(one.ID), Code: one.Code}, nil
+}
+
+func (s *Server) joined(_ http.ResponseWriter, r *http.Request, hash string) (any, error) {
+	state, err := s.Joins.State(r.Context(), hash)
+	return api.Joined{State: state}, err
 }
 
 func (s *Server) trigger(w http.ResponseWriter, r *http.Request, caller access.Token) (any, error) {
@@ -275,6 +297,7 @@ var codes = []struct {
 	{push.ErrNotYet, http.StatusConflict},
 	{unit.ErrOldRun, http.StatusConflict},
 	{unit.ErrStatus, http.StatusConflict},
+	{join.ErrFull, http.StatusTooManyRequests},
 	{access.ErrLast, http.StatusConflict},
 }
 

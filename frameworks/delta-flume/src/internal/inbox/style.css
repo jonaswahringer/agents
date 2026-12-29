@@ -16,6 +16,7 @@ main { max-width: 42rem; margin: 0 auto; padding: 1.25rem max(1rem, env(safe-are
 main.alone { padding-top: 15vh; }
 .scan { margin-top: 2.5rem; }
 .code { display: block; width: 13rem; margin-top: .75rem; background: #fff; fill: #000; border-radius: .5rem; shape-rendering: crispEdges; }
+.same { margin: 1.25rem 0; font: 600 1.75rem/1 ui-monospace, monospace; letter-spacing: .05em; }
 h1 { margin: 0 0 1.25rem; font-size: 1.5rem; }
 h2 { margin: 0; font-size: 1.0625rem; line-height: 1.35; overflow-wrap: anywhere; }
 p { margin: .25rem 0; }

@@ -98,38 +98,50 @@ One program runs the fixed parts, under three names: **`delta`** routes the work
 
 [diagrams/architecture.html](diagrams/architecture.html) draws it, from the big picture down to what runs on which machine.
 
-On the machine that is always on:
+**On every computer,** install it with one command. The same one updates it:
 
 ```
-go build -o ~/.local/bin/delta-flume ./src/cmd/delta-flume
-for name in delta flume dfl; do ln -sf delta-flume ~/.local/bin/$name; done
+curl -fsSL https://raw.githubusercontent.com/jonaswahringer/delta-flume/main/install.sh | sh
+```
 
+It puts the program for macOS or Linux into `~/.local/bin`, and checks that the download is not damaged. To build it yourself, you need Go: `go build -o ~/.local/bin/delta-flume ./src/cmd/delta-flume`.
+
+**On the one that is always on,** start the server and connect a browser to your inbox:
+
+```
 delta-flume serve --listen 100.64.0.1:7420
 delta-flume project add --name tiro --repo git@github.com:me/tiro.git
+delta-flume inbox --name iphone
 ```
 
 The server listens on one address in your private network, such as Tailscale, and refuses an address the internet could reach. Without `--listen`, only its own machine reaches it.
 
-Every other machine and script gets a **token** of its own, which you can take away without touching the others:
+**On every other computer,** connect it, and test the connection whenever you like:
+
+```
+delta-flume connect --server http://100.64.0.1:7420
+delta-flume check
+```
+
+`connect` shows a code to scan and a link. Open one of them in a browser that has your inbox, such as on your phone, and allow the computer if both show the same short code. Nobody gets in with the address alone. When something is wrong, `check` says what: the server cannot be found, does not answer or is not running, or this computer has no access any more.
+
+Everyone who uses the server has a **token** of their own, which you can take away without touching the others. `connect` makes one for a computer, and `delta-flume token create` for a script or a node:
 
 | Kind | For | May |
 |---|---|---|
 | `device` | your own computers | do everything |
 | `script` | a scan or a CI job | only hand in work |
 | `node` | a machine that runs agents | only fetch work, report on it, and read what the vessels of every project cover |
-| `browser` | a browser that you connect to the inbox | only what the inbox shows |
+| `browser` | a browser that you connect to the inbox | what the inbox shows, and let in a computer |
 
-```
-delta-flume token create --name macbook --kind device    # on a connected machine
-delta-flume connect --server http://100.64.0.1:7420      # on the new one; asks for the token
-```
+`delta-flume token list` shows them, and `delta-flume token remove --name macbook` shuts one out.
 
 If you lose every `device` token, move `~/.delta-flume/connection.json` away on the server's machine and start the server again. It makes a new one.
 
-**A machine that runs agents** needs Claude Code 2.1.355 or newer, logged in, and a token of its own:
+**A machine that runs agents** needs Claude Code 2.1.355 or newer, logged in. Connect the computer first, and then its node, which has a token of its own:
 
 ```
-delta-flume token create --name mac-mini --kind node | delta-flume connect --server http://100.64.0.1:7420
+delta-flume token create --name mac-mini --kind node | delta-flume connect --with-token --server http://100.64.0.1:7420
 delta-flume node --capacity 2
 ```
 
@@ -200,7 +212,7 @@ You always accept exactly the version you saw, and an open page never changes un
 delta-flume inbox --name iphone
 ```
 
-A script or another website cannot decide for you: the inbox takes only browsers that you connected, and only its own page can send a decision. Whoever holds one of these browsers can decide as you do. Each browser needs a name of its own; a second one with the same name takes the place of the first. Browsers show the inbox's cookie to every other server on the same host name, so run none there that you don't trust. If you lose a phone, `delta-flume token remove --name iphone-browser` shuts it out, and `delta-flume push remove --name iphone` stops its messages.
+A script or another website cannot decide for you: the inbox takes only browsers that you connected, and only its own page can send a decision. Whoever holds one of these browsers can decide as you do, and let in a computer that can do everything. Each browser needs a name of its own; a second one with the same name takes the place of the first. Browsers show the inbox's cookie to every other server on the same host name, so run none there that you don't trust. If you lose a phone, `delta-flume token remove --name iphone-browser` shuts it out, and `delta-flume push remove --name iphone` stops its messages.
 
 See the work and what it waits for in the terminal, and try failed work again:
 

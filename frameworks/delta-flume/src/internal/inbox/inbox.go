@@ -19,6 +19,7 @@ import (
 	"github.com/jonaswahringer/delta-flume/src/internal/access"
 	"github.com/jonaswahringer/delta-flume/src/internal/api"
 	"github.com/jonaswahringer/delta-flume/src/internal/flume"
+	"github.com/jonaswahringer/delta-flume/src/internal/join"
 	"github.com/jonaswahringer/delta-flume/src/internal/output"
 	"github.com/jonaswahringer/delta-flume/src/internal/push"
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
@@ -60,6 +61,13 @@ type Messages interface {
 	Remove(ctx context.Context, device string) error
 }
 
+// Joins lets new computers in. See join.Requests.
+type Joins interface {
+	Find(id string) (join.Request, error)
+	Allow(ctx context.Context, id, by string) (join.Request, error)
+	Refuse(id, by string) (join.Request, error)
+}
+
 // Inbox serves the page.
 type Inbox struct {
 	Flume  Flume
@@ -67,6 +75,8 @@ type Inbox struct {
 	Store  Store
 	// Messages sets up the messages on a device.
 	Messages Messages
+	// Joins are the computers that ask to be let in.
+	Joins Joins
 	// Address is where the user's devices reach the server, such as
 	// http://100.64.0.1:7420. It is empty when they cannot.
 	Address string
@@ -108,6 +118,9 @@ func (i *Inbox) Handler() http.Handler {
 	mux.HandleFunc("GET "+Path+"reports/{id}", i.known(i.report))
 	mux.HandleFunc("GET "+Path+"connect/{secret}", i.askIn)
 	mux.HandleFunc("POST "+Path+"connect/{secret}", i.letIn)
+	mux.HandleFunc("GET "+JoinPath("{id}"), i.known(i.computer))
+	mux.HandleFunc("POST "+JoinPath("{id}")+"/allow", i.known(i.allow))
+	mux.HandleFunc("POST "+JoinPath("{id}")+"/refuse", i.known(i.refuse))
 	for path, do := range map[string]decision{
 		"answer":    i.Flume.Answer,
 		"revise":    i.Flume.Revise,

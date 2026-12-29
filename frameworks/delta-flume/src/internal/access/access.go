@@ -28,6 +28,19 @@ const (
 	Browser Kind = "browser"
 )
 
+// May says what a token of this kind lets its owner do.
+func (k Kind) May() string {
+	switch k {
+	case Device:
+		return "may do everything"
+	case Script:
+		return "may only hand in work"
+	case Node:
+		return "may only run agents"
+	}
+	return "may only use the inbox"
+}
+
 // ParseKind reads the name of a kind that a user can make a token for.
 func ParseKind(s string) (Kind, error) {
 	switch k := Kind(s); k {
@@ -74,8 +87,31 @@ func New(name string, kind Kind, now time.Time) (token Token, secret string, err
 	if err := CheckName(name); err != nil {
 		return token, "", err
 	}
-	secret = start(kind) + base64.RawURLEncoding.EncodeToString(random())
+	secret = NewSecret(kind)
 	return Token{Name: name, Kind: kind, CreatedAt: now, Hash: Hash(secret)}, secret, nil
+}
+
+// NewSecret makes the secret of a token.
+func NewSecret(kind Kind) string {
+	return start(kind) + base64.RawURLEncoding.EncodeToString(random())
+}
+
+// IsWhole says whether a secret has the form that NewSecret gives it, so that
+// nobody can come with a short one of their own.
+func IsWhole(kind Kind, secret string) bool {
+	rest, ok := strings.CutPrefix(secret, start(kind))
+	b, err := base64.RawURLEncoding.DecodeString(rest)
+	return ok && err == nil && len(b) == secretBytes
+}
+
+// FreeName is name, or name with the first number that makes it one that is
+// not taken.
+func FreeName(name string, taken map[string]bool) string {
+	free := name
+	for i := 2; taken[free]; i++ {
+		free = fmt.Sprintf("%s-%d", name[:min(len(name), 55)], i)
+	}
+	return free
 }
 
 // start is how every secret of a kind begins. It makes one easy to spot, for a
@@ -85,8 +121,10 @@ func start(kind Kind) string { return "dfl_" + string(kind) + "_" }
 // IsSecretOf says whether a secret was made for this kind of token.
 func IsSecretOf(kind Kind, secret string) bool { return strings.HasPrefix(secret, start(kind)) }
 
+const secretBytes = 32
+
 func random() []byte {
-	b := make([]byte, 32)
+	b := make([]byte, secretBytes)
 	rand.Read(b) // never fails
 	return b
 }

@@ -5,17 +5,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/access"
 	"github.com/jonaswahringer/delta-flume/src/internal/api"
+	"github.com/jonaswahringer/delta-flume/src/internal/join"
 	"github.com/jonaswahringer/delta-flume/src/internal/project"
 )
 
@@ -36,6 +36,8 @@ func New(server, secret string) (*Client, error) {
 	// server that has stopped since, and a request on it would just fail.
 	fresh := http.DefaultTransport.(*http.Transport).Clone()
 	fresh.DisableKeepAlives = true
+	// In a private network, a computer that is on answers sooner than this.
+	fresh.DialContext = (&net.Dialer{Timeout: 10 * time.Second}).DialContext
 	return &Client{server: u.Scheme + "://" + u.Host, secret: secret, http: &http.Client{
 		Transport: fresh,
 		// A token must not follow a redirect to somewhere else.
@@ -141,21 +143,42 @@ func (c *Client) TestPush(ctx context.Context, name string) error {
 func (c *Client) Invite(ctx context.Context, name string) (link string, err error) {
 	var made api.Invite
 	err = c.call(ctx, quick, http.MethodPost, api.Invites, api.NewInvite{Name: name}, &made)
-	if strings.HasPrefix(made.Link, "/") {
-		made.Link = c.server + made.Link
+	return c.whole(made.Link), err
+}
+
+// whole completes a link of a server that does not know its own address.
+func (c *Client) whole(link string) string {
+	if strings.HasPrefix(link, "/") {
+		return c.server + link
 	}
-	return made.Link, err
+	return link
+}
+
+// AskToJoin asks the user to let this client in, whose secret is a new one.
+func (c *Client) AskToJoin(ctx context.Context, name string) (asked api.Joining, err error) {
+	err = c.call(ctx, quick, http.MethodPost, api.Join, api.AskToJoin{Name: name}, &asked)
+	if err == nil && (asked.Link == "" || asked.Code == "") {
+		err = c.notOurs()
+	}
+	asked.Link = c.whole(asked.Link)
+	return asked, err
+}
+
+// Joined says what became of that.
+func (c *Client) Joined(ctx context.Context) (join.State, error) {
+	var is api.Joined
+	err := c.call(ctx, quick, http.MethodGet, api.Join, nil, &is)
+	return is.State, err
 }
 
 // Me is the token this client uses.
 func (c *Client) Me(ctx context.Context) (token access.Token, err error) {
-	return token, c.call(ctx, quick, http.MethodGet, api.Me, nil, &token)
+	err = c.call(ctx, quick, http.MethodGet, api.Me, nil, &token)
+	if err == nil && token.Name == "" {
+		err = c.notOurs()
+	}
+	return token, err
 }
-
-// Refused is the error when the server answered no, and would again.
-type Refused struct{ why string }
-
-func (r *Refused) Error() string { return r.why }
 
 // call makes one request. in is sent as JSON unless it is nil, and the answer
 // is read into out unless that is nil.
@@ -179,22 +202,22 @@ func (c *Client) call(ctx context.Context, limit time.Duration, method, path str
 		request.Header.Set("Content-Type", "application/json")
 	}
 	answer, err := c.http.Do(request)
-	if errors.Is(err, syscall.ECONNREFUSED) {
-		return fmt.Errorf("no server answers on %s; start one with: delta-flume serve", c.server)
-	}
 	if err != nil {
-		return err
+		return c.unreached(err)
 	}
 	defer answer.Body.Close()
 	if answer.StatusCode != http.StatusOK {
 		var refused api.Error
 		if err := json.NewDecoder(answer.Body).Decode(&refused); err != nil || refused.Error == "" {
-			return fmt.Errorf("%s answered %s", c.server, answer.Status)
+			return c.strange(answer.StatusCode)
 		}
 		// The server's own trouble can pass, and so can a token that it does
-		// not know. Neither is an answer.
-		if answer.StatusCode >= 500 || answer.StatusCode == http.StatusUnauthorized {
-			return errors.New(refused.Error)
+		// not know. Neither is a refusal.
+		switch {
+		case answer.StatusCode >= 500:
+			return fmt.Errorf("the server has a problem: %s", refused.Error)
+		case answer.StatusCode == http.StatusUnauthorized:
+			return &Unknown{refused.Error}
 		}
 		return &Refused{refused.Error}
 	}
@@ -202,7 +225,7 @@ func (c *Client) call(ctx context.Context, limit time.Duration, method, path str
 		return nil
 	}
 	if err := json.NewDecoder(answer.Body).Decode(out); err != nil {
-		return fmt.Errorf("read the answer of %s: %w", c.server, err)
+		return fmt.Errorf("%w (%w)", c.notOurs(), err)
 	}
 	return nil
 }

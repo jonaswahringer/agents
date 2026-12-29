@@ -25,6 +25,16 @@
 </main>
 {{end}}
 
+{{define "computer"}}{{template "top"}}
+<title>Let {{.Name}} in?</title>
+<main class="alone">
+  <h1>Let {{.Name}} in?</h1>
+  <p>This computer can then do everything, also let in others. Allow it only if it shows the same code:</p>
+  <p class="same">{{.Code}}</p>
+  <form method="post" class="row"><button class="main" formaction="{{.Path}}/allow">Allow</button><button formaction="{{.Path}}/refuse">Refuse</button></form>
+</main>
+{{end}}
+
 {{define "seen"}}<input type="hidden" name="key" value="{{.Key}}"><input type="hidden" name="run" value="{{.Run}}">{{end}}
 
 {{define "drop"}}{{if .With "waiting"}}Drop it, and turn down what it handed in{{else}}Drop it{{end}}{{end}}

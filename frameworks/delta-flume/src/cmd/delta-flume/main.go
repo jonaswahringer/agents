@@ -53,7 +53,8 @@ var commands = []command{
 	{whole, "serve", "run the server", serve},
 	{whole, "node", "run agents on this machine", runNode},
 	{whole, claude.WebCheck, "", checkWeb},
-	{whole, "connect", "let this machine use a server", connect},
+	{whole, "connect", "let this computer use a server", connect},
+	{whole, "check", "test the connection to the server", check},
 	{whole, "project add", "let the server work in a project", projectAdd},
 	{whole, "project list", "show the projects", projectList},
 	{whole, "token create", "make a token for another machine or a script", tokenCreate},
@@ -62,6 +63,7 @@ var commands = []command{
 	{whole, "push list", "show the devices that get messages", pushList},
 	{whole, "push remove", "make a device get no more messages", pushRemove},
 	{whole, "push test", "send a message to one or all of them", pushTest},
+	{whole, "version", "show which version this is", showVersion},
 }
 
 const (

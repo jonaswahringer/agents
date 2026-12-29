@@ -16,6 +16,7 @@ import (
 	"github.com/jonaswahringer/delta-flume/src/internal/access"
 	"github.com/jonaswahringer/delta-flume/src/internal/api"
 	"github.com/jonaswahringer/delta-flume/src/internal/flume"
+	"github.com/jonaswahringer/delta-flume/src/internal/join"
 	"github.com/jonaswahringer/delta-flume/src/internal/push"
 	"github.com/jonaswahringer/delta-flume/src/internal/store"
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
@@ -121,7 +122,8 @@ func newWorld(t *testing.T) *world {
 	}
 	t.Cleanup(func() { db.Close() })
 	w := &world{T: t, db: db, decisions: new(decisions), now: time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)}
-	w.inbox = &Inbox{Flume: w.decisions, Triage: &w.desks, Messages: &w.phone, Store: db, Address: "http://mini:7420", Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }}
+	joins := &join.Requests{Store: db, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }}
+	w.inbox = &Inbox{Joins: joins, Flume: w.decisions, Triage: &w.desks, Messages: &w.phone, Store: db, Address: "http://mini:7420", Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }}
 	return w
 }
 
@@ -497,4 +499,57 @@ func TestMessagesOnThisDevice(t *testing.T) {
 	}
 	shows("POST", "/inbox/messages/stop", http.StatusSeeOther)
 	shows("GET", "/inbox/messages", http.StatusOK, "Turn on notifications")
+}
+
+func TestLettingAComputerIn(t *testing.T) {
+	w := newWorld(t)
+	joins := w.inbox.Joins.(*join.Requests)
+	ask := func(hash string) string {
+		one, err := joins.Ask(t.Context(), "macbook", hash)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return JoinPath(one.ID)
+	}
+	state := func(hash string, want join.State) {
+		t.Helper()
+		if got, err := joins.State(t.Context(), hash); err != nil || got != want {
+			t.Errorf("%s is %q, %v, want %q", hash, got, err, want)
+		}
+	}
+	first := ask("first")
+	if code, page, _ := w.call("GET", first, nil); code != http.StatusUnauthorized || strings.Contains(page, "macbook") {
+		t.Errorf("a stranger sees the request: %d\n%s", code, page)
+	}
+	if code, _, _ := w.call("POST", first+"/allow", nil); code != http.StatusUnauthorized {
+		t.Errorf("a stranger may allow: %d", code)
+	}
+	w.connect("iphone")
+	if code, _, _ := w.call("POST", first+"/allow", nil, "Origin", "http://evil.example"); code != http.StatusForbidden {
+		t.Errorf("another website may allow: %d", code)
+	}
+	state("first", join.Waiting)
+	if code, page, _ := w.call("POST", first+"/allow", nil); code != http.StatusOK || !strings.Contains(page, "macbook is connected") {
+		t.Errorf("allowing: %d\n%s", code, page)
+	}
+	state("first", join.Allowed)
+	if code, page, _ := w.call("POST", first+"/allow", nil); code != http.StatusGone || !strings.Contains(page, "has ended") {
+		t.Errorf("allowing twice: %d\n%s", code, page)
+	}
+
+	second := ask("second")
+	w.now = w.now.Add(10*time.Minute + time.Second)
+	if code, _, _ := w.call("GET", second, nil); code != http.StatusGone {
+		t.Errorf("after ten minutes: %d", code)
+	}
+	state("second", join.Ended)
+
+	// Its name was given away while it waited.
+	third := ask("third")
+	if err := w.db.AddToken(t.Context(), access.Token{Name: "macbook-2", Kind: access.Device, Hash: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if code, page, _ := w.call("POST", third+"/allow", nil); code != http.StatusConflict || !strings.Contains(page, "name is taken") {
+		t.Errorf("a name that is taken by now: %d\n%s", code, page)
+	}
 }

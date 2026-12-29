@@ -19,6 +19,7 @@ import (
 	"github.com/jonaswahringer/delta-flume/src/internal/delta"
 	"github.com/jonaswahringer/delta-flume/src/internal/flume"
 	"github.com/jonaswahringer/delta-flume/src/internal/inbox"
+	"github.com/jonaswahringer/delta-flume/src/internal/join"
 	"github.com/jonaswahringer/delta-flume/src/internal/project"
 	"github.com/jonaswahringer/delta-flume/src/internal/push"
 	"github.com/jonaswahringer/delta-flume/src/internal/store"
@@ -92,7 +93,8 @@ func newServer(t *testing.T) (*store.DB, map[access.Kind]caller) {
 		Store: db, Projects: projects{}, Types: vessels.Files, Log: log, Now: clock,
 	})}
 	s.Intake = &delta.Intake{Store: db, Vessels: s.Flume, Log: log, Now: clock}
-	s.Inbox = &inbox.Inbox{Flume: s.Flume, Store: db, Address: "http://mini:7420", Log: log, Now: clock}
+	s.Joins = &join.Requests{Store: db, Log: log, Now: clock}
+	s.Inbox = &inbox.Inbox{Flume: s.Flume, Store: db, Joins: s.Joins, Address: "http://mini:7420", Log: log, Now: clock}
 	s.Push = &push.Pusher{Store: db, Service: pushes{}, Address: "http://mini:7420", Inbox: s.Inbox, Log: log, Now: clock}
 	s.Inbox.Messages, s.App = s.Push, http.NotFoundHandler()
 	if err := db.AddDevice(t.Context(), push.Device{Name: "iphone", Code: "secret", Address: "x", Key: "secret"}); err != nil {
@@ -390,5 +392,32 @@ func TestPushDevices(t *testing.T) {
 	}
 	if code, _ := device.call("DELETE", "/push/devices/watch", ""); code != http.StatusNotFound {
 		t.Errorf("an unknown device: got %d", code)
+	}
+}
+
+// TestAskingToJoin: anyone on the network may ask, and gets nothing else by it.
+func TestAskingToJoin(t *testing.T) {
+	_, callers := newServer(t)
+	stranger := callers[""]
+	if code, _ := stranger.call("POST", "/join", `{"name":"macbook"}`); code != http.StatusUnauthorized {
+		t.Errorf("without a secret: %d", code)
+	}
+	stranger.secret = "dfl_device_short"
+	if code, _ := stranger.call("POST", "/join", `{"name":"macbook"}`); code != http.StatusUnauthorized {
+		t.Errorf("with a secret that is easy to guess: %d", code)
+	}
+	stranger.secret = access.NewSecret(access.Device)
+	if code, answer := stranger.call("POST", "/join", `{"name":"My Mac"}`); code != http.StatusBadRequest {
+		t.Errorf("with a name that no token can have: %d %v", code, answer)
+	}
+	code, answer := stranger.call("POST", "/join", `{"name":"device"}`)
+	if link := field(answer, "link"); code != http.StatusOK || !strings.HasPrefix(link, "http://mini:7420/inbox/join/") || field(answer, "name") != "device-2" {
+		t.Errorf("asking: %d %v", code, answer)
+	}
+	if code, answer := stranger.call("GET", "/join", ""); code != http.StatusOK || field(answer, "state") != "waiting" {
+		t.Errorf("before the user decides: %d %v", code, answer)
+	}
+	if code, _ := stranger.call("GET", "/me", ""); code != http.StatusUnauthorized {
+		t.Errorf("it is let in without the user: %d", code)
 	}
 }

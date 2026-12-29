@@ -16,7 +16,8 @@ const tokenCreateUsage = `delta-flume token create makes a token and prints it o
           script  a scan or CI job: it can only hand in work
           node    a machine that runs agents
 
-Give it to the other machine with: delta-flume connect
+Give it to the other machine with: delta-flume connect --with-token
+One of your own computers needs none: delta-flume connect asks for you.
 `
 
 func tokenCreate(ctx context.Context, c call) error {
