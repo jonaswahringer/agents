@@ -61,6 +61,7 @@
   .mech { fill: var(--c-soft); stroke: var(--c-muted); stroke-width: 1.3; }
   .policy { fill: var(--c-card); stroke: var(--c-policy); stroke-width: 2; }
   .vessel { fill: var(--c-card); stroke: var(--c-purpose); stroke-width: 2.2; }
+  .planned { stroke-dasharray: 6 4; }
   .gw { fill: var(--c-policy); fill-opacity: .3; stroke: none; }
   .edge { stroke: var(--c-muted); stroke-width: 1.5; fill: none; marker-end: url(#arr); }
   .bus { stroke: var(--c-muted); stroke-width: 2.5; fill: none; }
@@ -154,19 +155,19 @@
   <div class="panel ours">
     <h2>delta-flume</h2>
     <p>Each responsibility gets a vessel with the same blueprint: gateway, agent loop, land. A human routes loose work in and decides what lands.</p>
-    <svg viewBox="0 0 1000 250" role="img" aria-label="Typed triggers go straight to vessels; loose triggers pass triage and a human route; vessels pass a human land decision before output">
+    <svg viewBox="0 0 1000 300" role="img" aria-label="Typed triggers go straight to vessels; loose triggers pass triage and a human route; vessels pass a human land decision before output">
       <rect class="outside" x="10" y="20" width="160" height="62" rx="8"/>
       <text class="t" x="22" y="44">Typed trigger</text>
-      <text class="s" x="22" y="66">schedule, PR, CI, a go</text>
+      <text class="s" x="22" y="66">schedule, script, a go</text>
 
       <rect class="outside" x="10" y="160" width="160" height="62" rx="8"/>
       <text class="t" x="22" y="184">Loose trigger</text>
-      <text class="s" x="22" y="206">email, bug report, idea</text>
+      <text class="s" x="22" y="206">idea, later email</text>
 
       <path class="edge" d="M170,191 H203"/>
       <rect class="mech" x="205" y="168" width="110" height="46" rx="8"/>
       <text class="t" x="260" y="196" text-anchor="middle">Triage</text>
-      <g class="kind s"><circle cx="297" cy="168" r="8.5"/><text x="297" y="172" text-anchor="middle">s</text></g><g class="kind h"><circle cx="315" cy="168" r="8.5"/><text x="315" y="172" text-anchor="middle">h</text></g>
+      <g class="kind s"><circle cx="315" cy="168" r="8.5"/><text x="315" y="172" text-anchor="middle">s</text></g>
 
       <path class="edge" d="M315,191 H340"/>
       <path class="policy" d="M376,161 L412,191 L376,221 L340,191 Z"/>
@@ -176,7 +177,7 @@
       <text class="e" x="376" y="240" text-anchor="middle">now typed</text>
 
       <path class="edge" d="M170,51 H438"/>
-      <line class="bus" x1="440" y1="26" x2="440" y2="226"/>
+      <line class="bus" x1="440" y1="26" x2="440" y2="276"/>
 
       <path class="edge" d="M440,26 H463"/>
       <rect class="vessel" x="465" y="6" width="290" height="40" rx="10"/>
@@ -187,44 +188,51 @@
       <path class="edge" d="M440,76 H463"/>
       <rect class="vessel" x="465" y="56" width="290" height="40" rx="10"/>
       <rect class="gw" x="466" y="57" width="16" height="38" rx="8"/>
-      <text class="t" x="494" y="81">Implement</text>
-      <text class="s" x="610" y="81">agreed change</text>
+      <text class="t" x="494" y="81">Research</text>
+      <text class="s" x="610" y="81">answers with evidence</text>
 
       <path class="edge" d="M440,126 H463"/>
-      <rect class="vessel" x="465" y="106" width="290" height="40" rx="10"/>
+      <rect class="vessel planned" x="465" y="106" width="290" height="40" rx="10"/>
       <rect class="gw" x="466" y="107" width="16" height="38" rx="8"/>
-      <text class="t" x="494" y="131">Testing</text>
-      <text class="s" x="610" y="131">sharp, compact tests</text>
+      <text class="t" x="494" y="131">Implement</text>
+      <text class="s" x="610" y="131">agreed change</text>
 
       <path class="edge" d="M440,176 H463"/>
-      <rect class="vessel" x="465" y="156" width="290" height="40" rx="10"/>
+      <rect class="vessel planned" x="465" y="156" width="290" height="40" rx="10"/>
       <rect class="gw" x="466" y="157" width="16" height="38" rx="8"/>
-      <text class="t" x="494" y="181">Prototype</text>
-      <text class="s" x="610" y="181">try UI/UX ideas</text>
+      <text class="t" x="494" y="181">Testing</text>
+      <text class="s" x="610" y="181">sharp, compact tests</text>
 
       <path class="edge" d="M440,226 H463"/>
-      <rect class="vessel" x="465" y="206" width="290" height="40" rx="10"/>
+      <rect class="vessel planned" x="465" y="206" width="290" height="40" rx="10"/>
       <rect class="gw" x="466" y="207" width="16" height="38" rx="8"/>
-      <text class="t" x="494" y="231">Meta</text>
-      <text class="s" x="610" y="231">improve the process</text>
+      <text class="t" x="494" y="231">Prototype</text>
+      <text class="s" x="610" y="231">try UI/UX ideas</text>
 
-      <line class="bus" x1="778" y1="26" x2="778" y2="226"/>
+      <path class="edge" d="M440,276 H463"/>
+      <rect class="vessel planned" x="465" y="256" width="290" height="40" rx="10"/>
+      <rect class="gw" x="466" y="257" width="16" height="38" rx="8"/>
+      <text class="t" x="494" y="281">Meta</text>
+      <text class="s" x="610" y="281">improve the process</text>
+
+      <line class="bus" x1="778" y1="26" x2="778" y2="276"/>
       <path class="edge" d="M755,26 H776"/>
       <path class="edge" d="M755,76 H776"/>
       <path class="edge" d="M755,126 H776"/>
       <path class="edge" d="M755,176 H776"/>
       <path class="edge" d="M755,226 H776"/>
+      <path class="edge" d="M755,276 H776"/>
 
-      <path class="edge" d="M778,126 H796"/>
-      <path class="policy" d="M834,90 L870,126 L834,162 L798,126 Z"/>
-      <text class="t" x="834" y="131" text-anchor="middle">Land</text>
-      <g class="kind h"><circle cx="852" cy="94" r="8.5"/><text x="852" y="98" text-anchor="middle">h</text></g><g class="kind d"><circle cx="870" cy="104" r="8.5"/><text x="870" y="108" text-anchor="middle">d</text></g>
-      <text class="s" x="834" y="182" text-anchor="middle">a human decides</text>
+      <path class="edge" d="M778,151 H796"/>
+      <path class="policy" d="M834,115 L870,151 L834,187 L798,151 Z"/>
+      <text class="t" x="834" y="156" text-anchor="middle">Land</text>
+      <g class="kind h"><circle cx="852" cy="119" r="8.5"/><text x="852" y="123" text-anchor="middle">h</text></g><g class="kind d"><circle cx="870" cy="129" r="8.5"/><text x="870" y="133" text-anchor="middle">d</text></g>
+      <text class="s" x="834" y="207" text-anchor="middle">a human decides</text>
 
-      <path class="edge" d="M870,126 H888"/>
-      <rect class="outside" x="890" y="101" width="100" height="50" rx="8"/>
-      <text class="t" x="940" y="131" text-anchor="middle">Output</text>
-      <text class="s" x="940" y="170" text-anchor="middle">PR, report, issue</text>
+      <path class="edge" d="M870,151 H888"/>
+      <rect class="outside" x="890" y="126" width="100" height="50" rx="8"/>
+      <text class="t" x="940" y="156" text-anchor="middle">Output</text>
+      <text class="s" x="940" y="195" text-anchor="middle">PR, report</text>
     </svg>
 
     <div class="inner">
@@ -302,7 +310,7 @@
   </div>
 
   <div class="foot">
-    <span><span class="k d">d</span> deterministic &nbsp; <span class="k s">s</span> stochastic &nbsp; <span class="k h">h</span> human</span>
+    <span><span class="k d">d</span> deterministic &nbsp; <span class="k s">s</span> stochastic &nbsp; <span class="k h">h</span> human &nbsp; · &nbsp; dashed vessels are planned</span>
     <span>Details: <a href="overview.html">overview.html</a> · <a href="blueprint.html">blueprint.html</a></span>
   </div>
 </div>
