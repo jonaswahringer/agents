@@ -207,6 +207,7 @@ func TestWhoMayDoWhat(t *testing.T) {
 		allowed            []access.Kind
 	}{
 		{"GET", "/me", "", []access.Kind{device, script, node}},
+		{"GET", "/version", "", []access.Kind{device, script, node}},
 		{"POST", "/triggers", body("x"), []access.Kind{device, script}},
 		{"GET", "/units", "", []access.Kind{device}},
 		{"POST", "/units/retry", `{"key":"maintenance/tiro/dependencies/failed","note":""}`, []access.Kind{device}},

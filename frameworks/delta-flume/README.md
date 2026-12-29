@@ -98,13 +98,13 @@ One program runs the fixed parts, under three names: **`delta`** routes the work
 
 [diagrams/architecture.html](diagrams/architecture.html) draws it, from the big picture down to what runs on which machine.
 
-**On every computer,** install it with one command. The same one updates it:
+**On every computer,** install it with one command:
 
 ```
 curl -fsSL https://raw.githubusercontent.com/jonaswahringer/delta-flume/main/install.sh | sh
 ```
 
-It puts the program for macOS or Linux into `~/.local/bin`, and checks that the download is not damaged. To build it yourself, you need Go: `go build -o ~/.local/bin/delta-flume ./src/cmd/delta-flume`.
+It puts the program for macOS or Linux into `~/.local/bin`, and checks that the download is not damaged. `delta-flume update` gets the newest version later; restart a server or a node to use it. To build it yourself, you need Go: `go build -o ~/.local/bin/delta-flume ./src/cmd/delta-flume`.
 
 **On the one that is always on,** start the server and connect a browser to your inbox:
 
@@ -123,7 +123,7 @@ delta-flume connect --server http://100.64.0.1:7420
 delta-flume check
 ```
 
-`connect` shows a code to scan and a link. Open one of them in a browser that has your inbox, such as on your phone, and allow the computer if both show the same short code. Nobody gets in with the address alone. Use the address that the server was started with (`--url`, or else `--listen`), because `connect` does not trust a link that leads elsewhere. When something is wrong, `check` says what: the server cannot be found, does not answer or is not running, or this computer has no access any more.
+`connect` shows a code to scan and a link. Open one of them in a browser that has your inbox, such as on your phone, and allow the computer if both show the same short code. Nobody gets in with the address alone. Use the address that the server was started with (`--url`, or else `--listen`), because `connect` does not trust a link that leads elsewhere. When something is wrong, `check` says what: the server cannot be found, does not answer or is not running, or this computer has no access any more. It also says when this computer or the server needs an update.
 
 Everyone who uses the server has a **token** of their own, which you can take away without touching the others. `connect` makes one for a computer, and `delta-flume token create` for a script or a node:
 

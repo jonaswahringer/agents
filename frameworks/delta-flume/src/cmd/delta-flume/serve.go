@@ -117,7 +117,7 @@ func serve(ctx context.Context, c call) (err error) {
 		projects.Refresh(ctx)
 		clock.Keep(ctx, 30*time.Second)
 	}()
-	api := &server.Server{Store: db, Projects: projects, Intake: intake, Flume: flow, Push: pusher, Inbox: box, Joins: joins, App: bark.App(pusher, log), Log: log, Now: time.Now}
+	api := &server.Server{Store: db, Projects: projects, Intake: intake, Flume: flow, Push: pusher, Version: version, Inbox: box, Joins: joins, App: bark.App(pusher, log), Log: log, Now: time.Now}
 	go projects.KeepFresh(ctx, 2*time.Minute, func(err error) {
 		if ctx.Err() == nil {
 			log.Warn("cannot fetch", "error", err)

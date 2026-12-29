@@ -63,6 +63,7 @@ var commands = []command{
 	{whole, "push list", "show the devices that get messages", pushList},
 	{whole, "push remove", "make a device get no more messages", pushRemove},
 	{whole, "push test", "send a message to one or all of them", pushTest},
+	{whole, "update", "get the newest version of this program", update},
 	{whole, "version", "show which version this is", showVersion},
 }
 
@@ -74,6 +75,9 @@ const (
 // errUsage is an error whose explanation has been printed already.
 var errUsage = errors.New("wrong usage")
 
+// errSaid is an error that was printed already.
+var errSaid = errors.New("it did not work")
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	context.AfterFunc(ctx, stop) // a second Ctrl-C ends the program at once
@@ -83,6 +87,8 @@ func main() {
 	switch {
 	case errors.Is(err, errUsage):
 		os.Exit(2)
+	case errors.Is(err, errSaid):
+		os.Exit(1)
 	case err != nil:
 		fmt.Fprintf(os.Stderr, "%s: %v\n", name, err)
 		os.Exit(1)

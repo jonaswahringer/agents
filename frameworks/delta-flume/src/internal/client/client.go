@@ -191,6 +191,14 @@ func (c *Client) Joined(ctx context.Context) (is api.Joined, err error) {
 	return is, c.call(ctx, quick, http.MethodGet, api.Join, nil, &is)
 }
 
+// Version is the version of the server's program. An older server fails with
+// NotOurs, because it cannot tell.
+func (c *Client) Version(ctx context.Context) (string, error) {
+	var is api.Versioned
+	err := c.call(ctx, quick, http.MethodGet, api.Version, nil, &is)
+	return is.Version, err
+}
+
 // Me is the token this client uses.
 func (c *Client) Me(ctx context.Context) (token access.Token, err error) {
 	err = c.call(ctx, quick, http.MethodGet, api.Me, nil, &token)

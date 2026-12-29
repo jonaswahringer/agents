@@ -40,6 +40,8 @@ const (
 	// Join: POST an AskToJoin with a new secret as the token, get a Joining;
 	// GET with the same secret, get a Joined.
 	Join = "/join"
+	// Version: GET a Versioned.
+	Version = "/version"
 	// Me: GET the token the caller is using.
 	Me = "/me"
 )
@@ -207,6 +209,11 @@ type Joined struct {
 	// Name is the computer's, once it is allowed. It can have a number at the
 	// end, when there was one like it already.
 	Name string `json:"name,omitempty"`
+}
+
+// Versioned is the version of the server's program, such as 0.1.3.
+type Versioned struct {
+	Version string `json:"version"`
 }
 
 // NewToken asks for a token.
