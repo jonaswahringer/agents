@@ -11,6 +11,8 @@ on:
       - vessels/**
       - go.mod
       - go.sum
+      - install.go
+      - install.sh
       - release.sh
       - .github/workflows/release.yml
   workflow_dispatch:

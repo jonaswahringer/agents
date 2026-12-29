@@ -23,6 +23,13 @@ type Unknown struct{ why string }
 
 func (u *Unknown) Error() string { return u.why }
 
+// NotOurs is the error when something answers that does not know what was asked.
+type NotOurs struct{ server string }
+
+func (n *NotOurs) Error() string {
+	return n.server + " is not a delta-flume server, or an older one than this program; is the address right, and the server up to date?"
+}
+
 const sameNetwork = "is this computer in the same private network? If you use Tailscale, is it on?"
 
 // unreached says in plain words why a request got no answer.
@@ -59,10 +66,7 @@ func (c *Client) strange(status int) error {
 	return fmt.Errorf("%s answered %d %s; is that the address of delta-flume?", c.server, status, http.StatusText(status))
 }
 
-// notOurs: something answers that does not know what was asked.
-func (c *Client) notOurs() error {
-	return fmt.Errorf("%s is not a delta-flume server, or an older one than this program; is the address right, and the server up to date?", c.server)
-}
+func (c *Client) notOurs() error { return &NotOurs{c.server} }
 
 func (c *Client) notRunning() error {
 	if u, err := url.Parse(c.server); err == nil && network.Loopback(u.Hostname()) {

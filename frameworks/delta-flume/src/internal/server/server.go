@@ -42,6 +42,8 @@ type Server struct {
 	Push     *push.Pusher
 	Inbox    *inbox.Inbox
 	Joins    *join.Requests
+	// Version is that of the program.
+	Version string
 	// App answers the app that shows messages. See bark.App.
 	App http.Handler
 	Log *slog.Logger
@@ -61,6 +63,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	for path, handler := range map[string]http.Handler{
 		"GET " + api.Me:                         s.only(anyone, s.me),
+		"GET " + api.Version:                    s.only(anyone, s.version),
 		"POST " + api.Triggers:                  s.only(handsIn, s.trigger),
 		"GET " + api.Units:                      s.only(device, s.units),
 		"POST " + api.Retry:                     s.only(device, s.retry),
@@ -91,6 +94,10 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) me(_ http.ResponseWriter, _ *http.Request, caller access.Token) (any, error) {
 	return caller, nil
+}
+
+func (s *Server) version(http.ResponseWriter, *http.Request, access.Token) (any, error) {
+	return api.Versioned{Version: s.Version}, nil
 }
 
 func (s *Server) invite(w http.ResponseWriter, r *http.Request, caller access.Token) (any, error) {

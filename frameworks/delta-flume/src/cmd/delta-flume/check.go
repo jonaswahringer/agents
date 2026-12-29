@@ -10,7 +10,7 @@ import (
 )
 
 const checkUsage = `delta-flume check tests the connection of this computer: whether the server
-answers, and whether it lets this computer in. A computer that runs agents has a
+answers, whether it lets this computer in, and whether both have the same version. A computer that runs agents has a
 second connection, for its node, and that is tested as well.
 `
 
@@ -31,10 +31,11 @@ func check(ctx context.Context, c call) error {
 		err = nil // and one can run nothing else
 	}
 	if err == nil && commands != (connection{}) {
-		err = try(ctx, c, "access", commands)
+		err = try(ctx, c, "access", commands, true)
 	}
 	if nodeErr == nil && node != (connection{}) {
-		nodeErr = try(ctx, c, "node", node)
+		// Once is enough to compare the versions with the same server.
+		nodeErr = try(ctx, c, "node", node, node.Server != commands.Server)
 	}
 	if err != nil && nodeErr != nil && err.Error() == nodeErr.Error() {
 		return err // it is the same server, so once is enough
@@ -43,7 +44,7 @@ func check(ctx context.Context, c call) error {
 }
 
 // try uses a connection once, and prints what works. what is its line's name.
-func try(ctx context.Context, c call, what string, to connection) error {
+func try(ctx context.Context, c call, what string, to connection, versions bool) error {
 	server, err := client.New(to.Server, to.Token)
 	if err != nil {
 		return err
@@ -58,5 +59,12 @@ func try(ctx context.Context, c call, what string, to connection) error {
 		return err
 	}
 	fmt.Fprintf(c.stdout, "ok  %-7s %s, %s\n", what, me.Name, me.Kind.May())
-	return nil
+	if !versions {
+		return nil
+	}
+	line, err := compareVersions(ctx, server)
+	if line != "" {
+		fmt.Fprintln(c.stdout, line)
+	}
+	return err
 }
