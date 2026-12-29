@@ -11,7 +11,7 @@ Needs Node 22, and `chat` a signed-in `claude` command. `agents update` installs
 
 ## Edit a page
 
-`add` puts one script into the page, about 47 KB (15 KB compressed). There is no server: the page works from a file, and reads normally without JavaScript. Running `add` again updates it.
+`add` puts one script into the page, about 50 KB (16 KB compressed). There is no server: the page works from a file, and reads normally without JavaScript. Running `add` again updates it.
 
 The page opens for reading, with only a faint pencil at the bottom left. A dot on it means there are edits that aren't saved.
 

@@ -28,19 +28,21 @@ test('add puts editing before the last </body>, once', () => {
 
 test('a page it can’t handle stays as it is, and the others still get done', () => {
   const CUT = '<body>\n<!-- redline: x -->\n<style data-redline>\n</style>\n<p>Mine</p>\n</body>\n';
-  const bad = page('bad.html', '<p>No body end</p>\n'), cut = page('cut.html', CUT), good = page('good.html', '<body><p>Hi</p></body>');
-  const { status, stderr } = run('add', bad, cut, join(folder, 'none.html'), good);
+  const FRAME = `<body><p>x</p><iframe srcdoc="<body>y</body>"></iframe>`;
+  const frame = page('frame.html', FRAME), bad = page('bad.html', '<p>No body end</p>\n'), cut = page('cut.html', CUT), good = page('good.html', '<body><p>Hi</p></body>');
+  const { status, stderr } = run('add', frame, bad, cut, join(folder, 'none.html'), good);
   expect(status).toBe(1);
   expect(stderr).toMatch(/bad\.html: it has no <\/body>[^]*cut\.html: .*changed by hand[^]*none\.html: no such file/);
   expect(readFileSync(bad, 'utf8')).toBe('<p>No body end</p>\n');
   expect(readFileSync(cut, 'utf8')).toBe(CUT);
+  expect(readFileSync(frame, 'utf8')).toBe(FRAME);
   expect(readFileSync(good, 'utf8')).toContain('<!-- redline: ');
 });
 
 test('the end of the body is found wherever the page says </body>, and nothing else is touched', () => {
   const start = '<!doctype html>\n<body>\n<p>İstanbul ẞ</p>\n';
   const mine = '<!-- redline: my own note -->\n<p>Keep this</p>\n<!-- /redline -->\n';
-  for (const [inner, end] of [['', '</BODY></html>'], [mine, '</body>\n'], ['<script>x = "</body>"</script>\n', '</body ><!-- the </body> is above -->']]) {
+  for (const [inner, end] of [['', '</BODY></html>'], [mine, '</body>\n'], ['<script>x = "</body>"</script>\n', '</body ><!-- the </body> is above -->'], ['', '</body>\n<p title=it\'s data-x="</body>">after</p>']]) {
     const file = page('ends.html', start + inner + end);
     for (let i = 0; i < 2; i++) {
       expect(run('add', file).status).toBe(0);

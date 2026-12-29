@@ -103,10 +103,10 @@
         const b = now();
         if (!b || b.hidden || b.text !== block.text) return settle('The block has changed since. Ask again.');
         if (action === 'hide') blocks.hide(block.id); else blocks.setText(block.id, text);
-        const accepted = now().text;
+        const accepted = now();
         settle('Accepted.', attempt(() => {
           const b = now();
-          if (action === 'hide' ? b.hiddenBy !== block.id : b.text !== accepted) return settle('The block has changed since, so it stays as it is.');
+          if (b.turn !== accepted.turn || (action === 'hide' ? b.hiddenBy !== block.id : b.text !== accepted.text)) return settle('The block has changed since, so it stays as it is.');
           if (action === 'hide') blocks.restore(block.id); else blocks.setText(block.id, block.text);
           settle('Undone.');
         }));

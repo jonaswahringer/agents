@@ -110,6 +110,7 @@ test('a page in an older encoding is served as it reads', async () => {
     ['declared', Buffer.from('<meta charset="windows-1252"><body><p>caf\xe9 \x93x\x94</p></body>', 'latin1')],
     ['not declared', Buffer.from('<body><p>caf\xe9 \x93x\x94</p></body>', 'latin1')],
     ['UTF-16', Buffer.from('\ufeff<body><p>café “x”</p></body>', 'utf16le')],
+    ['declared elsewhere', Buffer.from('<!-- <meta charset="windows-1252"> --><meta name="description" content="on charset=latin1"><script>"<meta charset=latin1>"</script><meta content="text/html; charset=utf-8" http-equiv=Content-Type><body><p>café “x”</p></body>')],
     ['UTF-8', Buffer.from('<body><p>café “x”</p></body>')],
   ]) {
     writeFileSync(file, bytes);

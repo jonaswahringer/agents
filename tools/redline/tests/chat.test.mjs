@@ -69,10 +69,10 @@ describe.skipIf(!findBrowser())('chat in a browser', () => {
 
   test('the agent gets only what is on the screen', async () => {
     const file = join(folder, 'hidden.html');
-    writeFileSync(file, `<!doctype html><title>Hidden</title><style>.off { display: none } .clear { visibility: hidden } .through { display: contents }</style><body><main>
+    writeFileSync(file, `<!doctype html><title>Hidden</title><style>.off { display: none } .clear { visibility: hidden } .through { display: contents } .faint { opacity: 0 }</style><body><main>
       <p>Seen one. <span hidden>SECRET a</span></p><p class="off">SECRET b</p><p><strong class="off">SECRET c</strong> Seen two.</p>
       <ul><li>Seen three</li><li class="off">SECRET d</li></ul><details><summary>Closed</summary><p>SECRET e</p></details><details open><summary>Open</summary><p>Seen four</p></details>
-      <p class="clear">SECRET f</p><div class="through"><p><em class="through">Seen five</em></p></div></main></body>`);
+      <p class="clear">SECRET f</p><p class="faint">SECRET g</p><p><span class="through clear">SECRET h</span> Seen six</p><details>SECRET i<summary>Folded</summary>SECRET j</details><div class="through"><p><em class="through">Seen five</em></p></div></main></body>`);
     const own = await startChat(file, ['--agent', 'fake']);
     try {
       const page = await browser.page();
@@ -83,7 +83,7 @@ describe.skipIf(!findBrowser())('chat in a browser', () => {
       await ask(page, 'What is here?');
       const sent = await page.run(() => window.sent);
       expect(sent).not.toMatch(/secret/i);
-      for (const n of ['one', 'two', 'three', 'four', 'five']) expect(sent).toContain(`Seen ${n}`);
+      for (const n of ['one', 'two', 'three', 'four', 'five', 'six']) expect(sent).toContain(`Seen ${n}`);
       // A part of which only some is on the screen can be hidden, but not rewritten unseen.
       const { id, text: written } = JSON.parse(sent).document[0];
       expect(id).not.toBe(hideFirst);
@@ -112,6 +112,13 @@ describe.skipIf(!findBrowser())('chat in a browser', () => {
     await last('Undo');
     expect(await text(page)).toBe('Mine.');
     expect(await note()).toContain('changed since');
+
+    // Hidden by a suggestion, shown again, and hidden once more by the reader.
+    await suggest({ block: QUEUE, action: 'hide' });
+    await page.run(id => { window.Redline.restore(id); window.Redline.hide(id); }, QUEUE);
+    await last('Undo');
+    expect(await edits(page)).toContain(`Hide [${QUEUE}]`);
+    await page.run(id => window.Redline.restore(id), QUEUE);
 
     // Hidden by a suggestion, shown again, and then hidden with its section by the reader.
     await suggest({ block: QUEUE, action: 'hide' });

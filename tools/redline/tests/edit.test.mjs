@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, setDefaultTimeout, test } from 'bun:test';
+import { addTo } from '../src/add.mjs';
 import { findBrowser, openBrowser } from './browser.mjs';
 import { BROWSER_TIMEOUT, local, SAMPLE } from './helpers.mjs';
 
@@ -284,6 +285,35 @@ test('a hidden part that is missing from a new version is dropped only when it i
   // Without its heading a section is still there.
   const headless = await next(html => html.replace('<h2 id="options">Options</h2>', ''));
   assert.match(headless.edits, /^Hide \[options\] \(not found/m);
+});
+
+test('edits follow their blocks into any new version, or are listed as not found', async () => {
+  // Blocks that begin alike, some of them the same, at random deleted, moved, added and rewritten.
+  let seed = 7;
+  const random = n => { seed = (seed * 48271) % 2147483647; return seed % n; };
+  const file = join(folder, 'versions.html'), alike = n => `<p>All of these begin alike, number ${n}.</p>`;
+  const write = lines => { writeFileSync(file, `<!doctype html><title>V</title><body><main>${lines.join('')}</main></body>`); addTo(file); };
+  for (let round = 0; round < 25; round++) {
+    const lines = Array.from({ length: 7 }, (_, i) => (random(4) ? alike(random(3) ? i : 0) : `<p>Own words ${i} here.</p>`));
+    write(lines);
+    const page = await open({}, file), pick = random(lines.length), other = (pick + 1 + random(lines.length - 1)) % lines.length;
+    await page.run((a, b) => { const all = window.Redline.list(); window.Redline.hide(all[a].id); window.Redline.setText(all[b].id, 'All of these begin alike, but mine.'); }, pick, other);
+    const next = [...lines], [gone] = next.splice(random(next.length), 1);
+    if (random(2)) next.splice(random(next.length + 1), 0, random(2) ? alike(90 + round) : '<p>Something new.</p>');
+    if (random(3) === 0) next.push(next.shift());
+    write(next);
+    const again = await browser.page({ context: page.context });
+    await again.go(pathToFileURL(file).href);
+    const { hidden, says, edits } = await again.run(() => ({ hidden: window.Redline.list().filter(b => b.hidden).map(b => b.words), says: window.Redline.list().filter(b => b.text.endsWith('but mine.')).map(b => b.words), edits: window.Redline.describe() }));
+    const about = `${round}: hide ${lines[pick]}, change ${lines[other]}\n${lines.join('\n')}\n->\n${next.join('\n')}\n${edits}`;
+    const plain = html => html.replace(/<[^>]*>/g, ''), count = (all, one) => all.filter(l => l === one).length;
+    for (const text of hidden) assert.equal(text, plain(lines[pick]), `only what was hidden is hidden. ${about}`);
+    for (const text of says) assert.equal(text, plain(lines[other]), `only what was changed is changed. ${about}`);
+    if (!hidden.length && !/^Hide .*not found/m.test(edits)) assert.ok(gone === lines[pick] && count(next, gone) < count(lines, gone), `a hide is dropped only for a deleted block. ${about}`);
+    assert.match(edits, /^Change /m, about);
+    healthy(again);
+    await Promise.all([page.close(), again.close()]);
+  }
 });
 
 test('a saved list or table gives back what each line was', async () => {

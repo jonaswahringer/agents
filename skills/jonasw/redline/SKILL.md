@@ -13,7 +13,7 @@ description: Use when the user wants to edit a finished HTML page or report in t
 | Wants to ask an agent about a page | `redline chat <page.html>`. It starts a server on this machine and uses their Claude login, so start it only when they ask |
 | Pastes edits, or gives you a page they saved | Apply them, see below |
 
-`add` puts about 47 KB of code into the page (15 KB compressed). Don't write or change that code by hand. If the command is missing, `agents update` installs it; it needs Node 22. How it looks to the reader, and what keeps the chat safe: [tools/redline/README.md](../../../tools/redline/README.md).
+`add` puts about 50 KB of code into the page (16 KB compressed). Don't write or change that code by hand. If the command is missing, `agents update` installs it; it needs Node 22. How it looks to the reader, and what keeps the chat safe: [tools/redline/README.md](../../../tools/redline/README.md).
 
 Tell the user once: double-click a sentence to edit it, or use the pencil or the `e` key for the rest.
 

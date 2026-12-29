@@ -266,12 +266,32 @@
       b.id = b.el.dataset.redlineId;
       if (b.id) continue;
       const words = plain(b.el).toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-      const name = b.el.id || [b.el.tagName.toLowerCase(), ...words.slice(0, 5)].join('-').slice(0, 48);
-      b.id = name;
-      for (let n = 2; used.has(b.id); n++) b.id = `${name}-${n}`;
+      b.name = b.el.id || [b.el.tagName.toLowerCase(), ...words.slice(0, 5)].join('-').slice(0, 48);
+      b.id = b.name;
+      for (let n = 2; used.has(b.id); n++) b.id = `${b.name}-${n}`;
       used.add(b.id);
     }
     return blocks;
+  }
+
+  /* A number behind an id only counts blocks that begin alike, so it can mean another block in the next version
+     of a page. A draft remembers the page it was made on as [id, name, print] and finds its blocks again. */
+  const printOf = b => { let sum = 0; for (const c of plain(b.el)) sum = (sum * 31 + c.codePointAt(0)) | 0; return sum; };
+  const outline = blocks => blocks.map(b => [b.id, b.name ?? null, printOf(b)]);
+  /** Which block of this version each one of an earlier version is, by its old id. */
+  function matchUp(before, blocks) {
+    const group = (all, key) => { const by = new Map(); for (const one of all) by.set(key(one), [...(by.get(key(one)) ?? []), one]); return by; };
+    const byName = group(blocks.filter(b => b.name), b => b.name), oldByName = group(before, o => o[1]);
+    const given = new Map(blocks.filter(b => !b.name || b.id === b.el.id).map(b => [b.id, b]));
+    const found = new Map();
+    for (const old of before) {
+      const [id, name, print] = old;
+      const olds = oldByName.get(name), news = byName.get(name ?? id) ?? [];
+      const alike = olds.filter(o => o[2] === print).indexOf(old);
+      const b = given.get(id) ?? (olds.length === 1 && news.length === 1 ? news[0] : news.filter(n => printOf(n) === print)[alike]);
+      if (b) found.set(id, b);
+    }
+    return found;
   }
 
   const level = b => +b.el.tagName[1];
@@ -371,37 +391,49 @@
 
     /* A draft in this browser counts only on top of the file it was made on. */
     const KEY = `redline:${location.pathname}:${document.title}`;
-    let changes = saved, files = [pack(saved)], order = [], reach = new Map();
+    let changes = saved, files = [pack(saved)];
     try {
       const draft = JSON.parse(localStorage.getItem(KEY));
       if (draft?.files.includes(files[0])) {
         changes = new Map(JSON.parse(draft.changes));
         files = draft.files;
-        [order, reach] = [[...draft.order], new Map(draft.reach)];
+        if (draft.page) changes = moveTo(changes, draft.page, new Map(draft.reach));
       }
     } catch {}
-    /** Whether a block and all it hid are gone from this version, with nothing new in their place. A rewritten
-        block has a new id, so it would show again without a word. When in doubt, it is not gone. */
-    const isGone = id => {
-      const from = order.indexOf(id), to = from + (reach.get(id) ?? 1);
-      if (from < 0 || order.slice(from, to).some(o => byId.has(o))) return false;
-      const before = order.slice(0, from).findLast(o => byId.has(o)), after = order.slice(to).find(o => byId.has(o));
-      const between = blocks.slice(before ? blocks.indexOf(byId.get(before)) + 1 : 0, after ? blocks.indexOf(byId.get(after)) : undefined);
-      return between.every(b => order.includes(b.id));
-    };
+    /** The changes under the ids of this version. */
+    function moveTo(changes, before, reach) {
+      const found = matchUp(before, blocks), known = new Set(found.values()), moved = new Map();
+      /* Whether a block and all it hid are gone, with nothing new in their place. A rewritten block
+         would show again without a word, so when in doubt it is not gone. */
+      const isGone = (id, from = before.findIndex(o => o[0] === id), to = from + (reach.get(id) ?? 1)) => {
+        const at = o => found.get(o[0]);
+        if (before.slice(from, to).some(at)) return false;
+        const last = before.slice(0, from).findLast(at), next = before.slice(to).find(at);
+        return blocks.slice(last ? blocks.indexOf(at(last)) + 1 : 0, next ? blocks.indexOf(at(next)) : undefined).every(b => known.has(b));
+      };
+      for (const [id, c] of changes) {
+        const old = before.find(o => o[0] === id);
+        const b = old ? found.get(id) ?? (c.now !== undefined && blocks.find(b => b.name === old[1] && !known.has(b) && original(b) === c.now)) : byId.get(id);
+        if (!b && c.hide && old && isGone(id)) continue;
+        let key = b ? b.id : id;
+        while (moved.has(key) || (!b && byId.has(key))) key += '?'; // the id belongs to another block now
+        moved.set(key, c);
+      }
+      return moved;
+    }
     const fits = (id, c) => byId.has(id) && (c.now === undefined || original(byId.get(id)) === c.was);
     for (const [id, c] of changes) {
       const b = byId.get(id);
-      if (!b && c.hide && isGone(id)) { changes.delete(id); continue; }
       let good = typeof c.now === 'string' && typeof c.was === 'string' && original(b ?? {}) !== c.now; // else the agent has already made this edit
       if (good && fits(id, c)) try { fill(b.base.cloneNode(true), c.now); } catch { good = false; }
       if (!good) { delete c.was; delete c.now; }
       if (!c.hide && c.now === undefined) changes.delete(id);
     }
     let kept = true; // a page in a sandboxed frame has no storage
+    const here = outline(originals);
     const keep = () => {
       const reach = [...changes].filter(([id, c]) => c.hide && byId.has(id)).map(([id]) => [id, covered(blocks, byId.get(id)).length]);
-      try { localStorage.setItem(KEY, JSON.stringify({ files, changes: pack(changes), order: blocks.map(b => b.id), reach })); } catch { kept = false; }
+      try { localStorage.setItem(KEY, JSON.stringify({ files, changes: pack(changes), page: here, reach })); } catch { kept = false; }
     };
     const textOf = b => { const c = changes.get(b.id); return c?.now !== undefined && fits(b.id, c) ? c.now : original(b); };
 
@@ -491,6 +523,7 @@
       keep();
       render();
     }
+    const turns = new Map(), turn = id => turns.set(id, (turns.get(id) ?? 0) + 1); // so the chat knows whether a change is still its own
     const entry = id => { if (!changes.has(id)) changes.set(id, {}); return changes.get(id); };
 
     const words = b => plain(b.base) || b.base.getAttribute('aria-label') || b.base.getAttribute('alt') || '';
@@ -504,13 +537,16 @@
       const b = byId.get(id);
       if (!b || !canHide(b)) throw Error('This block can’t be hidden.');
       const next = blocks[blocks.indexOf(b) + covered(blocks, b).length];
+      turn(id);
       change(() => { entry(id).hide = true; });
       if (mode && current === null) select(next && visible(next) ? next : blocks.find(visible), true);
       say(`Hidden: ${name(b)}`, true);
     }
     function restore(id) {
       const by = hidden.get(byId.get(id));
-      if (by) change(() => { delete entry(by.id).hide; });
+      if (!by) return;
+      turn(by.id);
+      change(() => { delete entry(by.id).hide; });
     }
     /** Gives a block new text. The text that was there first is its original. */
     function setText(id, text) {
@@ -520,6 +556,7 @@
       const copy = b.base.cloneNode(true);
       fill(copy, text);
       const clean = toText(copy) ?? text;
+      turn(id);
       if (clean === textOf(b)) return;
       change(() => {
         const c = entry(id);
@@ -784,22 +821,24 @@
     /* What a reader can see: not what the page itself hides, nor what is in a closed <details>. */
     const isShown = el => {
       if (el === editor?.block.el) return isShown(el.parentElement); // its text field stands in for it
-      return getComputedStyle(el).display === 'contents' ? isShown(el.parentElement) : el.checkVisibility({ visibilityProperty: true });
+      const { display, visibility } = getComputedStyle(el);
+      return display === 'contents' ? visibility === 'visible' && isShown(el.parentElement) : el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
     };
     /** The visible words of a block when some of its text is hidden, or undefined when all of it shows. */
     function partly(b) {
       let some = false;
       const read = el => [...el.childNodes].map(n => {
-        if (n.nodeType === 3) return n.data;
-        if (n.nodeType !== 1 || !n.textContent.trim()) return '';
-        if (isShown(n)) return read(n);
+        if (!n.textContent.trim()) return ' ';
+        if (n.nodeType === 3 && (el.tagName !== 'DETAILS' || el.open)) return n.data;
+        if (n.nodeType === 1 && isShown(n)) return read(n);
+        if (n.nodeType === 8) return '';
         some = true;
         return ' ';
       }).join('');
       const text = read(b.el).replace(/\s+/g, ' ').trim();
       return some ? text || b.base.getAttribute('aria-label') || '' : undefined;
     }
-    const about = b => ({ id: b.id, kind: b.kind, text: textOf(b), words: b.kind === 'box' ? '' : words(b), hidden: hidden.has(b), hiddenBy: hidden.get(b)?.id, canHide: canHide(b) });
+    const about = b => ({ id: b.id, kind: b.kind, text: textOf(b), words: b.kind === 'box' ? '' : words(b), hidden: hidden.has(b), hiddenBy: hidden.get(b)?.id, canHide: canHide(b), turn: turns.get(b.id) });
 
     /** For the chat, and for tests. */
     window.Redline = {
