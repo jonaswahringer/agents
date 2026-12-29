@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tea shop · Slow mornings</title>
+<style>
+/* Default palette for html-communication.
+   Neutral grays with the Wahringer OG brand colors on the accents:
+   slate #497889 and green #3fac72, sampled from the logo. Text-weight
+   shades are darkened or lightened from those two so they clear 4.5:1.
+
+   A project brand file (.agents/html-brand.css) has this same shape:
+   it sets these tokens and nothing else. No element selectors, no layout.
+   Only tokens it wants to change need to appear; the rest fall through.
+   Most brand files only need --accent, --accent-fg, --accent-2, and --link.
+
+   --bg          page background
+   --fg          body text
+   --muted       secondary text, captions, table header text
+   --surface     cards, callouts, table header fill
+   --line        borders, rules, dividers (a hairline, not a control boundary)
+   --accent      primary action fills
+   --accent-fg   text on an accent fill
+   --accent-2    secondary accent: a second emphasis or a positive state
+   --accent-soft tinted accent background
+   --link        links, so a brand can differ from its action color
+   --code-bg     code and pre background
+   --font        body type stack
+   --font-mono   code type stack
+   --radius      corner radius for surfaces and buttons
+   --gloss-hit      fill behind the words a glossary jump lands on
+   --gloss-hit-fg   text on that fill
+   --gloss-hit-ring hairline around it, and the halo it collapses from
+   --gloss-hit-soft tint for an entry whose term isn't written out
+   --gloss-hit-bar  bar down the edge of that entry
+   --gloss-hit-focus focus ring while the marked element holds focus
+   (see glossary-links.md)
+*/
+
+:root {
+  color-scheme: light dark;
+
+  --bg: #ffffff;
+  --fg: #0d0d0d;
+  --muted: #6e6e73;
+  --surface: #f7f7f8;
+  --line: #d6d6d6;
+
+  --accent: #497889;
+  --accent-fg: #ffffff;
+  --accent-2: #2d7c52;
+  --accent-soft: #eef3f5;
+  --link: #1a6468;
+
+  --code-bg: #f2f2f2;
+
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  --radius: 10px;
+
+  --gloss-hit: #fde9ab;
+  --gloss-hit-fg: #241a00;
+  --gloss-hit-ring: rgba(191, 140, 20, 0.35);
+  --gloss-hit-soft: rgba(253, 233, 171, 0.45);
+  --gloss-hit-bar: #e0ad35;
+  --gloss-hit-focus: #a87500;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d0d0d;
+    --fg: #ededed;
+    --muted: #a1a1a6;
+    --surface: #1a1a1a;
+    --line: #333333;
+
+    --accent: #497889;
+    --accent-fg: #ffffff;
+    --accent-2: #3fac72;
+    --accent-soft: #16242a;
+    --link: #6bafc7;
+
+    --code-bg: #161616;
+
+    --gloss-hit: #e7c977;
+    --gloss-hit-fg: #1a1305;
+    --gloss-hit-ring: rgba(255, 220, 140, 0.25);
+    --gloss-hit-soft: rgba(231, 201, 119, 0.16);
+    --gloss-hit-bar: #c99c34;
+    --gloss-hit-focus: #d8a63f;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 2rem 1.25rem 7rem; background: var(--bg); color: var(--fg); font: 17px/1.6 var(--font); -webkit-text-size-adjust: 100%; }
+main { max-width: 44rem; margin: 0 auto; }
+h1 { font-size: 1.9rem; line-height: 1.25; margin: 0 0 .4rem; }
+h2 { font-size: 1.25rem; margin: 2.5rem 0 .75rem; padding-top: 1.4rem; border-top: 1px solid var(--line); }
+h3 { font-size: 1rem; margin: 1.6rem 0 .4rem; }
+p, ul, ol, table, pre, aside, figure { margin: 0 0 1rem; }
+ul, ol { padding-left: 1.3rem; }
+a { color: var(--link); }
+.meta { color: var(--muted); font-size: .9rem; }
+code { font: .875em var(--font-mono); background: var(--code-bg); padding: .1em .35em; border-radius: 4px; }
+pre { background: var(--code-bg); border: 1px solid var(--line); border-radius: var(--radius); padding: .9rem 1rem; overflow-x: auto; }
+pre code { background: none; padding: 0; }
+table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+th, td { text-align: left; padding: .55rem .75rem .55rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-size: .85rem; }
+.num { text-align: right; padding-right: 0; }
+aside { background: var(--accent-soft); border-radius: var(--radius); padding: .9rem 1.1rem; }
+aside > :last-child { margin: 0; }
+figure svg { display: block; width: 100%; height: auto; }
+figcaption { color: var(--muted); font-size: .9rem; }
+</style>
+</head>
+<body>
+<main data-gloss-root>
+  <h1>Slow mornings come from one kettle</h1>
+  <p class="meta">A made-up report about a made-up tea shop, to try the blocks on.</p>
+  <p>Between 8 and 9 a guest waits <strong>eleven minutes</strong> for a pot. Seven of them are spent waiting for the kettle, not for the staff. A second kettle would <em>halve</em> the wait; see <a href="#options">the options</a>.</p>
+  <aside>
+    <p><strong>Not checked:</strong> weekends, because the shop was closed on both.</p>
+    <p>The numbers come from four weekday mornings.</p>
+  </aside>
+
+  <h2>What we saw</h2>
+  <p>The queue starts at 8:10 and is gone by 9:05.</p>
+  <ul>
+    <li>The kettle boils nine times an hour.</li>
+    <li>Each boil fills three pots:
+      <ul>
+        <li>one large</li>
+        <li>two small</li>
+      </ul>
+    </li>
+    <li>Nobody refills it <code>before</code> it is empty.</li>
+  </ul>
+  <h3>Where the minutes go</h3>
+  <table>
+    <thead><tr><th>Step</th><th class="num">Minutes</th></tr></thead>
+    <tbody>
+      <tr><td>Order</td><td class="num">1</td></tr>
+      <tr><td>Kettle</td><td class="num">7</td></tr>
+      <tr><td>Steeping</td><td class="num">3</td></tr>
+    </tbody>
+  </table>
+  <figure>
+    <svg viewBox="0 0 440 44" role="img" aria-label="Order 1, kettle 7, steeping 3 minutes"><rect width="40" height="28" fill="var(--line)"/><rect x="42" width="278" height="28" fill="var(--accent)"/><rect x="322" width="118" height="28" fill="var(--accent-2)"/></svg>
+    <figcaption>One pot, eleven minutes: the kettle is the long part.</figcaption>
+  </figure>
+
+  <h2 id="options">Options</h2>
+  <p>Both options keep the menu as it is.</p>
+  <ol>
+    <li>Buy a second kettle.</li>
+    <li>Start the first boil at 7:50.</li>
+  </ol>
+  <pre><code>wait = order + boil + steep
+     = 1 + 7 + 3</code></pre>
+  <p>This line has a <span class="meta">styled word</span>, so it can be hidden but not edited.</p>
+
+  <h2>Words used here</h2>
+  <dl>
+    <div data-gloss="Boil|boils"><dt>Boil</dt><dd>One kettle, filled and brought to 95 degrees.</dd></div>
+  </dl>
+</main>
+</body>
+</html>
