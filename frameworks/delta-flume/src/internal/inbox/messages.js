@@ -11,14 +11,3 @@ for (const button of document.querySelectorAll("[data-copy]")) {
     if (copied) button.textContent = "Copied";
   });
 }
-
-// The app connects while the user is there, or shortly after.
-if (document.querySelector("main[data-waits]")) {
-  const look = async () => {
-    if (document.visibilityState !== "visible") return;
-    const answer = await fetch("/inbox/messages").catch(() => null); // tried again soon
-    if (answer?.ok && !(await answer.text()).includes("data-waits")) location.replace("/inbox/messages");
-  };
-  document.addEventListener("visibilitychange", look);
-  setInterval(look, 2_000);
-}

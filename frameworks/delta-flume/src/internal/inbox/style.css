@@ -109,3 +109,38 @@ button:disabled { opacity: .5; cursor: default; }
 dl { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; margin: .75rem 0; }
 dt { color: var(--quiet); }
 dd { margin: 0; font-weight: 600; }
+
+/* The spinner of logo/spinner.svg: the flower turns, and a wave runs around it. */
+.spinner { width: 1.75rem; height: 1.75rem; fill: currentColor; }
+.spinner > g { animation: turn 12.8s linear infinite; }
+.spinner use { animation: grow 1.6s calc((var(--leaf) - 8) * .2s) linear infinite; }
+.spinner g g:nth-child(1) { --leaf: 1; }
+.spinner g g:nth-child(2) { --leaf: 2; }
+.spinner g g:nth-child(3) { --leaf: 3; }
+.spinner g g:nth-child(4) { --leaf: 4; }
+.spinner g g:nth-child(5) { --leaf: 5; }
+.spinner g g:nth-child(6) { --leaf: 6; }
+.spinner g g:nth-child(7) { --leaf: 7; }
+.spinner g g:nth-child(8) { --leaf: 8; }
+@keyframes turn { to { transform: rotate(1turn); } }
+@keyframes grow {
+  0%, 100% { transform: rotate(0deg) scale(.8, .78); }
+  18.75% { transform: rotate(.9deg) scale(.8, .78); }
+  25% { transform: rotate(1.2deg) scale(.8, .78); }
+  31.25% { transform: rotate(1.3deg) scale(.81, .81); }
+  37.5% { transform: rotate(1.2deg) scale(.86, .87); }
+  43.75% { transform: rotate(.7deg) scale(.91, .94); }
+  50% { transform: rotate(0deg) scale(.93, .97); }
+  56.25% { transform: rotate(-.7deg) scale(.91, .94); }
+  62.5% { transform: rotate(-1.2deg) scale(.86, .87); }
+  68.75% { transform: rotate(-1.3deg) scale(.81, .81); }
+  75% { transform: rotate(-1.2deg) scale(.8, .78); }
+  81.25% { transform: rotate(-.9deg) scale(.8, .78); }
+}
+@media (prefers-reduced-motion: reduce) { .spinner > g, .spinner use { animation: none; } }
+/* It takes the place of the button's words, so nothing moves. */
+button[aria-busy] { position: relative; color: transparent; }
+button[aria-busy]:disabled { opacity: 1; }
+button .spinner { position: absolute; inset: 0; margin: auto; fill: var(--text); }
+button.main .spinner { fill: var(--on-main); }
+.under-way { display: flex; align-items: center; gap: .625rem; margin: 1.5rem 0; }

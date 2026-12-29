@@ -1,6 +1,5 @@
 // The page works without this. It opens the card that a link leads to, says when
-// an open page is old, keeps what is typed, and makes a second tap on a button
-// do nothing.
+// an open page is old, and keeps what is typed. See also shared.js.
 
 const main = document.querySelector("main");
 const loaded = Date.now();
@@ -32,6 +31,7 @@ setInterval(look, 30_000);
 // What is typed into one form stays when another one is sent, or the page loads
 // again. The browser forgets it with the tab.
 let sent;
+document.addEventListener("submit", (event) => (sent = event.target));
 const boxes = [...document.querySelectorAll("textarea")];
 const place = ({ form }) => [form.getAttribute("action"), form.elements.key?.value, form.elements.run?.value].join(" ");
 for (const box of boxes) {
@@ -43,14 +43,4 @@ for (const box of boxes) {
 }
 window.addEventListener("pagehide", () => {
   for (const box of boxes) if (box.form !== sent && box.value) sessionStorage.setItem(place(box), box.value);
-});
-
-document.addEventListener("submit", (event) => {
-  sent = event.target;
-  // Later, because a disabled button is not sent along.
-  setTimeout(() => document.querySelectorAll("button").forEach((button) => (button.disabled = true)));
-});
-// The browser can show the old page again when the user goes back.
-window.addEventListener("pageshow", (event) => {
-  if (event.persisted) location.reload();
 });
