@@ -3,12 +3,16 @@ package push
 import (
 	"crypto/sha256"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
+	"github.com/jonaswahringer/delta-flume/src/internal/access"
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
 )
 
-// news is what the user should know about one unit, or about a report.
+// news is what the user should know about one unit, a report, or a computer
+// that was let in.
 type news struct {
 	Message
 	// topic is the same for everything about a unit until it starts from
@@ -20,10 +24,25 @@ type news struct {
 	// waits is false for a pull request whose checks run. There is nothing to
 	// say about it, but it is not handled either.
 	waits bool
+	// once is for what is only told. Nothing takes its place later.
+	once bool
 }
 
-// news lists what the user has to decide, and what they have not read.
-func (p *Pusher) news(units []unit.Unit, reports []unit.Report) (all []news) {
+// recent is how long a computer that was let in is news. So a device that was
+// away still hears of it, and a new one does not hear of all the old ones.
+const recent = 24 * time.Hour
+
+// news lists what the user has to decide, what they have not read, and who got
+// access.
+func (p *Pusher) news(units []unit.Unit, reports []unit.Report, tokens []access.Token) (all []news) {
+	computers := slices.DeleteFunc(slices.Clone(tokens), func(t access.Token) bool { return t.Kind != access.Device })
+	slices.SortFunc(computers, func(a, b access.Token) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	for i, t := range computers {
+		// The first one is the server's own, which nobody let in.
+		if i > 0 && p.Now().Sub(t.CreatedAt) < recent {
+			all = append(all, p.letIn(t))
+		}
+	}
 	for _, u := range units {
 		topic, waits := u.Key.String()+" "+u.Branch, u.With(unit.Waiting)
 		if !u.NeedsHuman() {
@@ -56,6 +75,19 @@ func (p *Pusher) news(units []unit.Unit, reports []unit.Report) (all []news) {
 	return all
 }
 
+// letIn tells of a computer. If the user did not do it, someone else has one of
+// their browsers.
+func (p *Pusher) letIn(t access.Token) news {
+	return news{
+		Message: Message{
+			Title: t.Name + " was let in",
+			Body:  "This computer can do everything. If that was not you, run on another one: delta-flume token remove --name " + t.Name,
+			URL:   p.Inbox.Home(), Loud: true,
+		},
+		topic: "let in " + t.Hash, about: t.Name, marks: []string{mark(0, t.Hash)}, waits: true, once: true,
+	}
+}
+
 // mark is short, because the store keeps it. With the run in it, a second
 // failure for the same reason is something new.
 func mark(run int, what ...string) string {
@@ -73,7 +105,7 @@ func where(o unit.Output) string {
 func tell(topic string, k unit.Key, m Message, marks ...string) news {
 	about := fmt.Sprintf("%s (%s)", cut(k.Subject, 60), k.Project)
 	m.Title, m.Body = m.Title+": "+about, cut(m.Body, 600)
-	return news{m, topic, about, marks, true}
+	return news{Message: m, topic: topic, about: about, marks: marks, waits: true}
 }
 
 // asks says what a unit needs from a human, and what they should know for it.
