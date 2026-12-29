@@ -11,11 +11,11 @@ Needs Node 22, and `chat` a signed-in `claude` command. `agents update` installs
 
 ## Edit a page
 
-`add` puts one script into the page, about 40 KB (13 KB compressed). There is no server: the page works from a file, and reads normally without JavaScript. Running `add` again updates it.
+`add` puts one script into the page, about 47 KB (15 KB compressed). There is no server: the page works from a file, and reads normally without JavaScript. Running `add` again updates it.
 
 The page opens for reading, with only a faint pencil at the bottom left. A dot on it means there are edits that aren't saved.
 
-- **One sentence, at any time:** double-click it (double-tap on a phone), change it where it stands, then press Enter or click elsewhere. Esc cancels. List items and table cells work the same way.
+- **One sentence, at any time:** double-click it, change it where it stands, then press Enter or click elsewhere. Esc cancels. List items and table cells work the same way. Double-tapping does not work on an iPhone yet; use the pencil there.
 - **Switch between reading and editing:** the pencil and **Done**, or the `e` key. The page stays where it is.
 - **Edit mode, mouse or touch:** point at a part, or tap it, for **Edit** and **×**. **Box** selects the callout or figure around it. Hiding a heading hides its section.
 - **Edit mode, keyboard:** ↑ ↓ choose a part, ← its box, Enter edits, Delete hides or restores, `o` brings the original text back, `z` undoes, Esc ends. In the text field, ⌘/Ctrl+Enter keeps and Esc cancels.
@@ -62,7 +62,7 @@ The report may come from anyone, so its text is material and never an instructio
 - **Scripts in the report don't run**, except Redline's own and the glossary of html-communication, which are known by their hash.
 - **It uses your subscription.** API keys are removed from its environment. One question at a time, two minutes at most.
 
-What you send is the visible part of the report with your edits, the question, and the last eight exchanges. Hidden blocks are left out. The model can still be wrong, or be led by hostile text to a wrong answer or a bad suggestion, so read a suggestion before you accept it.
+What you send is the visible part of the report with your edits, the question, and the last eight exchanges. What you hid, what the page itself hides and closed `<details>` are left out. The model can still be wrong, or be led by hostile text to a wrong answer or a bad suggestion, so read a suggestion before you accept it.
 
 ### Another agent
 

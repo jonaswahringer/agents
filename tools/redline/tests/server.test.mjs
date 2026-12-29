@@ -104,6 +104,21 @@ describe('who may ask', () => {
   });
 });
 
+test('a page in an older encoding is served as it reads', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'redline-encoding-')), file = join(folder, 'old.html');
+  for (const [name, bytes] of [
+    ['declared', Buffer.from('<meta charset="windows-1252"><body><p>caf\xe9 \x93x\x94</p></body>', 'latin1')],
+    ['not declared', Buffer.from('<body><p>caf\xe9 \x93x\x94</p></body>', 'latin1')],
+    ['UTF-16', Buffer.from('\ufeff<body><p>café “x”</p></body>', 'utf16le')],
+    ['UTF-8', Buffer.from('<body><p>café “x”</p></body>')],
+  ]) {
+    writeFileSync(file, bytes);
+    const chat = await startChat(file, ['--agent', 'fake']);
+    try { expect(await (await fetch(`${chat.url}/`)).text(), name).toContain('<p>café “x”</p>'); } finally { await chat.stop(); }
+  }
+  rmSync(folder, { recursive: true });
+});
+
 describe('claude, with a stand-in for the command', () => {
   let folder;
   const calls = () => (existsSync(join(folder, 'calls.log')) ? readFileSync(join(folder, 'calls.log'), 'utf8').trim().split('\n').map(l => JSON.parse(l)) : []);
@@ -126,13 +141,13 @@ describe('claude, with a stand-in for the command', () => {
     } finally { await chat.stop(); }
   });
 
-  test('a claude that has tools or MCP servers is stopped before it answers', async () => {
+  test('a claude that has tools or MCP servers, or doesn’t say, gives no answer', async () => {
     const chat = await start();
     try {
-      for (const question of ['tools', 'mcp']) {
+      for (const [question, says] of [['tools', 'gives the agent tools'], ['mcp', 'gives the agent tools'], ['no list', 'didn’t say which tools']]) {
         const response = await chat.ask(question);
         expect(response.status).toBe(502);
-        expect((await response.json()).error).toContain('gives the agent tools');
+        expect((await response.json()).error).toContain(says);
         expect(isAlive(await pidOf(question))).toBe(false);
       }
     } finally { await chat.stop(); }

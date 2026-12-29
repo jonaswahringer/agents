@@ -251,6 +251,115 @@ test('a draft survives closing the page, and is dropped once the edits are in th
   assert.equal(await done.run(() => window.Redline.describe().trim()), 'Edits to “Tea shop · Slow mornings”');
 });
 
+test('a hidden part that is missing from a new version is dropped only when it is gone', async () => {
+  const file = join(folder, 'missing.html');
+  copyFileSync(report, file);
+  const first = await open({}, file), aside = 'aside-not-checked-weekends-because-the', queue = 'p-the-queue-starts-at-8';
+  await first.run((...ids) => ids.forEach(id => window.Redline.hide(id)), aside, queue, 'options');
+  const next = async change => {
+    writeFileSync(file, change(readFileSync(file, 'utf8')));
+    const page = await browser.page({ context: first.context });
+    await page.go(pathToFileURL(file).href);
+    const [edits, count] = await page.run(() => [window.Redline.describe(), document.querySelector('.rl-bar > span').textContent]);
+    healthy(page);
+    return { page, edits, count };
+  };
+  // Rewritten, it shows again, so the reader hears that the hide found nothing.
+  const rewritten = await next(html => html.replace('<p>The queue starts at 8:10', '<p>By 9:05 the queue is gone; it starts at 8:10').replace('<h2 id="options">Options', '<h2>Choices'));
+  assert.equal(await shown(rewritten.page, 'By 9:05'), true);
+  assert.match(rewritten.edits, /^Hide \[p-the-queue-starts-at-8\] \(not found in this version of the report\)$/m);
+  assert.match(rewritten.edits, /^Hide \[options\] \(not found/m);
+  assert.match(rewritten.edits, /^Hide \[aside-[a-z-]+\]: box/m);
+  assert.equal(rewritten.count, '3 edits, 2 no longer fit this version');
+  // It stays in the draft, also after another edit, until it fits again.
+  await rewritten.page.run(() => window.Redline.setText('p-both-options-keep-the-menu', 'The menu stays.'));
+  const back = await next(html => html.replace('<p>By 9:05 the queue is gone; it starts at 8:10', '<p>The queue starts at 8:10').replace('<h2>Choices', '<h2 id="options">Options'));
+  assert.equal(await shown(back.page, 'The queue starts'), false);
+  assert.equal(back.count, '4 edits');
+  // Deleted, there is nothing left to do.
+  await back.page.run(() => window.Redline.undo() ?? window.Redline.hide('aside-not-checked-weekends-because-the'));
+  const done = await next(html => html.replace(/<aside>[^]*?<\/aside>/, '').replace(/ *<p>The queue starts[^]*?<\/p>\n/, ''));
+  assert.doesNotMatch(done.edits, /aside|queue/);
+  assert.match(done.edits, /^Hide \[options\]: section/m);
+  // Without its heading a section is still there.
+  const headless = await next(html => html.replace('<h2 id="options">Options</h2>', ''));
+  assert.match(headless.edits, /^Hide \[options\] \(not found/m);
+});
+
+test('a saved list or table gives back what each line was', async () => {
+  const file = join(folder, 'lines.html');
+  const list = '<ul>\n<li id="first" class="a">One</li>\n<li class="b" title="t">Two</li>\n</ul>', table = '<table><tbody><tr id="r1" class="x"><td class="n">1</td><td>a</td></tr><tr class="y"><td>2</td><td>b</td></tr></tbody></table>';
+  writeFileSync(file, `<!doctype html><title>Lines</title><body><main>${list}${table}</main></body>`);
+  execFileSync(local('../redline'), ['add', file]);
+  const page = await open({}, file);
+  const html = await page.run(() => { window.Redline.setText('ul-one-two', '- Two'); window.Redline.setText('table-1-a-2-b', '2 | b'); return window.Redline.html(); });
+  writeFileSync(file, html);
+  assert.equal(await (await open({}, file)).run(() => window.Redline.html()), html, 'saving again changes nothing');
+  execFileSync(local('../redline'), ['add', file]);
+  assert.equal(readFileSync(file, 'utf8').match(/<style data-redline/g).length, 1, 'a saved page is updated, not doubled');
+  const again = await open({}, file);
+  const main = () => again.run(() => document.querySelector('main').innerHTML.replace(/ (class|data-redline-id|tabindex)="(|rl-[^"]*|ul-one-two|table-1-a-2-b)"/g, ''));
+  assert.equal(await main(), '<ul><li class="b" title="t">Two</li></ul><table><tbody><tr class="y"><td>2</td><td>b</td></tr></tbody></table>');
+  assert.equal(await again.run(() => document.querySelectorAll('template').length), 0);
+  await again.run(() => { window.Redline.setText('ul-one-two', '- One\n- Two'); window.Redline.setText('table-1-a-2-b', '1 | a\n2 | b'); });
+  assert.equal((await main()).replace(/\n/g, ''), (list + table).replace(/\n/g, ''));
+  assert.doesNotMatch(await again.run(() => window.Redline.html()), /<template data|data-redline-was="/);
+  // An original that doesn't match its text is not used.
+  writeFileSync(file, html.replace('class="a">One</li>', 'class="a">Else</li>'));
+  const forged = await open({}, file);
+  await forged.run(() => window.Redline.setText('ul-one-two', '- One\n- Two'));
+  assert.doesNotMatch(await forged.run(() => document.querySelector('main').textContent), /Else/);
+  healthy(again);
+  healthy(forged);
+});
+
+test('Save keeps track of what is in the file', async () => {
+  const page = await open();
+  await page.run(() => {
+    window.files = [];
+    window.showSaveFilePicker = async () => ({ name: 'x.html', createWritable: async () => ({ write: async html => { await new Promise(r => { window.finish = r; }); window.files.push(html); }, close: async () => {} }) });
+    window.Redline.hide('options');
+  });
+  const saveIt = async () => {
+    await page.click('.rl-bar button', 'Save file');
+    await page.until(() => window.finish);
+  };
+  const saved = async n => { await page.run(() => { window.finish(); window.finish = null; }); await page.until(n => window.files.length === n && /^Saved/.test(document.querySelector('.rl-toast').textContent), n); };
+  const dot = async () => { await page.key('e'); const on = await page.run(() => !!document.querySelector('.rl-unsaved')); await page.key('e'); return on; };
+  await page.click('.rl-mode');
+  // An edit made while the file is being written is not in it.
+  await saveIt();
+  await page.run(() => window.Redline.setText('p-the-queue-starts-at-8', 'Later.'));
+  await saved(1);
+  assert.doesNotMatch(await page.run(() => window.files[0]), /Later\./);
+  assert.equal(await dot(), true);
+  await saveIt();
+  await saved(2);
+  assert.equal(await dot(), false);
+  // Taking the last edit back leaves it in the file, so there is still something to save.
+  await page.run(() => { window.Redline.restore('options'); window.Redline.setText('p-the-queue-starts-at-8', 'The queue starts at 8:10 and is gone by 9:05.'); });
+  assert.equal(await dot(), true);
+  await saveIt();
+  await saved(3);
+  assert.doesNotMatch(await page.run(() => window.files[2]), /data-redline-(was|hide)=/);
+  assert.equal(await page.run(() => [...document.querySelectorAll('.rl-bar button')].filter(b => !b.hidden).length), 1);
+  healthy(page);
+});
+
+test('a page in an older encoding is saved as UTF-8 and says so', async () => {
+  for (const meta of ['<meta charset="windows-1252">', '<meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">', '']) {
+    const file = join(folder, 'old encoding.html');
+    writeFileSync(file, Buffer.from(`<!doctype html><html><head><title>Caf\xe9</title>${meta}</head><body><p>caf\xe9 one</p><p>two</p></body></html>`, 'latin1'));
+    execFileSync(local('../redline'), ['add', file]);
+    const page = await open({}, file);
+    const html = await page.run(() => { window.Redline.hide('p-two'); return window.Redline.html(); });
+    writeFileSync(file, html);
+    const again = await open({}, file);
+    assert.deepEqual(await again.run(() => [document.characterSet, document.title, document.querySelector('p').textContent]), ['UTF-8', 'Café', 'café one'], meta);
+    assert.equal(await again.run(() => window.Redline.html()), html, 'saving again changes nothing');
+  }
+});
+
 describe('hostile text', () => {
   const ATTACKS = [
     '<img src=x onerror="alert(1)">', '<script>alert(1)</script>', '</textarea><script>alert(1)</script>', '--><script>alert(1)</script>',

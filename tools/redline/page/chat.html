@@ -49,7 +49,7 @@
     const ui = h('div', { className: 'rl-chat' }, open, panel);
     ui.setAttribute('data-gloss-skip', '');
     document.body.append(ui);
-    add('p', 'rl-chat-note', 'Answers come from this report as you see it. Hidden parts are left out. Changes happen only when you accept them.');
+    add('p', 'rl-chat-note', 'Answers come from this report as you see it. Hidden and folded parts are left out. Changes happen only when you accept them.');
 
     function add(tag, className, ...kids) { const el = h(tag, { className }, ...kids); log.append(el); el.scrollIntoView({ block: 'nearest' }); return el; }
     function toggle(on) {
@@ -62,7 +62,9 @@
     async function ask() {
       const question = area.value.trim();
       if (!question || asking) return;
-      const seen = blocks.list().filter(b => !b.hidden);
+      // An id can repeat the first words of a block, so one that is partly hidden goes by a number.
+      const seen = blocks.seen().map((b, i) => ({ ...b, sent: b.partly === undefined ? b.id : `~${i + 1}` }));
+      const tell = b => ({ id: b.sent, kind: b.kind, text: b.partly === undefined ? b.text : null, words: b.partly === undefined ? b.words : b.kind === 'box' ? '' : b.partly, canHide: b.canHide });
       asking = new AbortController();
       area.value = '';
       send.hidden = true;
@@ -72,12 +74,12 @@
       try {
         const response = await fetch('/ask', {
           method: 'POST', headers: { 'content-type': 'application/json' }, signal: asking.signal,
-          body: JSON.stringify({ question, document: seen.map(({ id, kind, text, words, canHide }) => ({ id, kind, text, words, canHide })), conversation: turns }),
+          body: JSON.stringify({ question, document: seen.map(tell), conversation: turns }),
         });
         const reply = await response.json();
         if (!response.ok) throw Error(reply.error);
         add('div', 'rl-chat-answer', reply.answer);
-        for (const edit of reply.edits) offer(edit, seen.find(b => b.id === edit.block));
+        for (const edit of reply.edits) offer(edit, seen.find(b => b.sent === edit.block));
         if (reply.left) add('p', 'rl-chat-note', `${reply.left} suggestion${reply.left === 1 ? ' does' : 's do'} not fit this report and ${reply.left === 1 ? 'was' : 'were'} left out.`);
         turns.push({ question, answer: reply.answer });
       } catch (error) {
@@ -101,9 +103,15 @@
         const b = now();
         if (!b || b.hidden || b.text !== block.text) return settle('The block has changed since. Ask again.');
         if (action === 'hide') blocks.hide(block.id); else blocks.setText(block.id, text);
-        settle('Accepted.', attempt(() => { if (action === 'hide') blocks.restore(block.id); else blocks.setText(block.id, block.text); settle('Undone.'); }));
+        const accepted = now().text;
+        settle('Accepted.', attempt(() => {
+          const b = now();
+          if (action === 'hide' ? b.hiddenBy !== block.id : b.text !== accepted) return settle('The block has changed since, so it stays as it is.');
+          if (action === 'hide') blocks.restore(block.id); else blocks.setText(block.id, block.text);
+          settle('Undone.');
+        }));
       }), true), button('Reject', () => settle('Rejected.')), button('Show', () => blocks.show(block.id)));
-      add('div', 'rl-chat-edit', title, h('pre', { textContent: block.text ?? block.words }), ...(action === 'change' ? [h('pre', { textContent: text })] : []), state, choices);
+      add('div', 'rl-chat-edit', title, h('pre', { textContent: block.partly ?? block.text ?? block.words }), ...(action === 'change' ? [h('pre', { textContent: text })] : []), state, choices);
     }
 
     panel.addEventListener('keydown', e => {

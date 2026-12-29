@@ -67,6 +67,60 @@ describe.skipIf(!findBrowser())('chat in a browser', () => {
     });
   }
 
+  test('the agent gets only what is on the screen', async () => {
+    const file = join(folder, 'hidden.html');
+    writeFileSync(file, `<!doctype html><title>Hidden</title><style>.off { display: none } .clear { visibility: hidden } .through { display: contents }</style><body><main>
+      <p>Seen one. <span hidden>SECRET a</span></p><p class="off">SECRET b</p><p><strong class="off">SECRET c</strong> Seen two.</p>
+      <ul><li>Seen three</li><li class="off">SECRET d</li></ul><details><summary>Closed</summary><p>SECRET e</p></details><details open><summary>Open</summary><p>Seen four</p></details>
+      <p class="clear">SECRET f</p><div class="through"><p><em class="through">Seen five</em></p></div></main></body>`);
+    const own = await startChat(file, ['--agent', 'fake']);
+    try {
+      const page = await browser.page();
+      await page.go(`${own.url}/`);
+      await page.run(() => { const real = window.fetch; window.fetch = (url, options) => { window.sent = options.body; return real(url, options); }; });
+      await page.click('.rl-chat-open');
+      const hideFirst = await page.run(() => { window.Redline.hide('p-seen-five'); window.Redline.restore('p-seen-five'); return window.Redline.list()[0].id; });
+      await ask(page, 'What is here?');
+      const sent = await page.run(() => window.sent);
+      expect(sent).not.toMatch(/secret/i);
+      for (const n of ['one', 'two', 'three', 'four', 'five']) expect(sent).toContain(`Seen ${n}`);
+      // A part of which only some is on the screen can be hidden, but not rewritten unseen.
+      const { id, text: written } = JSON.parse(sent).document[0];
+      expect(id).not.toBe(hideFirst);
+      expect(written).toBe(null);
+      await ask(page, JSON.stringify({ answer: 'Hide it?', edits: [{ block: id, action: 'hide' }] }));
+      await page.click('.rl-chat-edit button', 'Accept');
+      expect(await edits(page)).toContain(`Hide [${hideFirst}]`);
+      expect(page.errors).toEqual([]);
+    } finally { await own.stop(); }
+  });
+
+  test('Undo on an accepted suggestion never takes back what came after it', async () => {
+    const page = await browser.page();
+    await page.go(`${chat.url}/`);
+    await page.click('.rl-chat-open');
+    const last = word => page.run(word => [...document.querySelectorAll('.rl-chat-edit button')].findLast(b => b.textContent === word)?.click(), word);
+    const suggest = async edit => { await ask(page, JSON.stringify({ answer: 'So.', edits: [edit] })); await last('Accept'); };
+    const note = () => page.run(() => [...document.querySelectorAll('.rl-chat-edit .rl-chat-note')].at(-1).textContent);
+
+    const first = await text(page);
+    await suggest({ block: QUEUE, action: 'change', text: 'Theirs.' });
+    await last('Undo');
+    expect(await text(page)).toBe(first);
+    await suggest({ block: QUEUE, action: 'change', text: 'Theirs.' });
+    await page.run(id => window.Redline.setText(id, 'Mine.'), QUEUE);
+    await last('Undo');
+    expect(await text(page)).toBe('Mine.');
+    expect(await note()).toContain('changed since');
+
+    // Hidden by a suggestion, shown again, and then hidden with its section by the reader.
+    await suggest({ block: QUEUE, action: 'hide' });
+    await page.run(id => { window.Redline.restore(id); window.Redline.hide('h2-what-we-saw'); }, QUEUE);
+    await last('Undo');
+    expect(await edits(page)).toContain('Hide [h2-what-we-saw]');
+    expect(page.errors).toEqual([]);
+  });
+
   test('hostile text and hostile answers change nothing by themselves', async () => {
     const page = await browser.page();
     await page.go(`${chat.url}/`);

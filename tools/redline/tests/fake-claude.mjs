@@ -19,7 +19,7 @@ if (question === 'family') {
   note(child.pid, 'child');
 }
 note(process.pid, 'claude');
-out({ type: 'system', subtype: 'init', tools: question === 'tools' ? ['Bash', 'StructuredOutput'] : ['StructuredOutput'], mcp_servers: question === 'mcp' ? [{ name: 'mail' }] : [] });
+if (question !== 'no list') out({ type: 'system', subtype: 'init', tools: question === 'tools' ? ['Bash', 'StructuredOutput'] : ['StructuredOutput'], mcp_servers: question === 'mcp' ? [{ name: 'mail' }] : [] });
 if (['hang', 'stubborn', 'tools', 'mcp'].includes(question)) setInterval(() => {}, 1000);
 else if (question === 'signed out') { result({ is_error: true, result: 'Not logged in · Please run /login' }); process.exitCode = 1; }
 else if (question === 'crash') { process.stderr.write('secret detail'); process.exitCode = 3; }

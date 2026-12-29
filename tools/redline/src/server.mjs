@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { basename, resolve } from 'node:path';
 import { AgentError, converse, readRequest } from './conversation.mjs';
+import { decode } from './decode.mjs';
 import { buildPage } from './page.mjs';
 
 /** There is no login, and whoever can ask uses this account's agent. So it never listens on the network. */
@@ -10,7 +11,7 @@ const MAX_BODY = 1024 * 1024;
 
 export async function startServer({ report, agent, port, allowScripts }) {
   const file = resolve(report);
-  const build = () => buildPage(readFileSync(file, 'utf8'), { allowScripts });
+  const build = () => buildPage(decode(readFileSync(file)), { allowScripts });
   const { blockedScripts } = build(); // fails now rather than in the browser
   const path = `/${encodeURIComponent(basename(file))}`;
   let running, hosts;

@@ -47,7 +47,7 @@ async function run(binary, cwd, { model, system, prompt, schema }, signal) {
   const limit = setTimeout(() => { failed ??= new AgentError('Claude took too long and was stopped.'); stop(); }, TIMEOUT_MS);
   signal.addEventListener('abort', stop, { once: true });
 
-  let said = '', result;
+  let said = '', result, checked = false;
   child.stderr.setEncoding('utf8').on('data', d => { said = (said + d).slice(-2000); });
   child.stdin.on('error', () => {}); // it may end before it has read everything
   child.stdin.end(prompt);
@@ -59,15 +59,16 @@ async function run(binary, cwd, { model, system, prompt, schema }, signal) {
     for await (const line of lines) {
       let message;
       try { message = JSON.parse(line); } catch { continue; }
-      if (message.type === 'system' && message.subtype === 'init' && !hasNoTools(message)) {
-        failed = new AgentError('This version of Claude Code gives the agent tools, so it was stopped.');
-        break;
+      if (message.type === 'system' && message.subtype === 'init') {
+        checked = hasNoTools(message);
+        if (!checked) { failed = new AgentError('This version of Claude Code gives the agent tools, so it was stopped.'); break; }
       }
       if (message.type === 'result') { result = message; break; }
     }
     signal.throwIfAborted();
     if (failed) throw failed;
     if (!result || result.is_error || result.subtype !== 'success') throw failure(`${result?.result ?? ''} ${said}`);
+    if (!checked) throw new AgentError('This version of Claude Code didn’t say which tools the agent has, so its answer was left out.');
     return result.structured_output;
   } finally {
     clearTimeout(limit);

@@ -290,14 +290,31 @@
   const pack = changes => JSON.stringify([...changes].filter(([, c]) => c.hide || c.now !== undefined)
     .map(([id, { hide, was, now }]) => [id, { hide, was, now }]).sort(([a], [b]) => (a < b ? -1 : 1)));
 
+  /* What the lines of a list or table carried, such as an id or a class, is not in their text. So a saved
+     file also holds the original itself, as elements in a <template>, which no browser shows or runs. */
+  const ORIGINAL = 'data-redline-original', hasLines = el => isList(el) || el.tagName === 'TABLE';
+  function putAside(page, b) {
+    const box = document.createElement('template');
+    box.setAttribute(ORIGINAL, b.id);
+    box.content.append(b.el.cloneNode(true));
+    for (const { name } of [...box.content.firstChild.attributes]) box.content.firstChild.removeAttribute(name);
+    page.querySelector('body').append(box);
+  }
+  /** Gives a changed block its original back: the one put aside if it says the same, or else its text. */
+  function bringBack(el, was, original) {
+    if (original?.tagName === el.tagName && hasLines(el) && toText(original) === was) el.replaceChildren(...document.importNode(original, true).childNodes);
+    else fill(el, was);
+  }
+
   function takeFromFile(blocks) {
-    const changes = new Map();
+    const changes = new Map(), aside = new Map();
+    for (const box of document.querySelectorAll(`template[${ORIGINAL}]`)) { aside.set(box.getAttribute(ORIGINAL), box.content.firstElementChild); box.remove(); }
     for (const { el, id } of blocks) {
       const c = {}, was = el.getAttribute('data-redline-was');
       if (el.getAttribute('data-redline-hide') === 'reader') c.hide = true;
       if (was !== null) {
         const now = toText(el);
-        try { if (now !== null) { fill(el, was); c.was = was; c.now = now; } } catch {}
+        try { if (now !== null) { bringBack(el, was, aside.get(id)); c.was = was; c.now = now; } } catch {}
       }
       el.removeAttribute('data-redline-hide');
       el.removeAttribute('data-redline-was');
@@ -312,6 +329,16 @@
     return hidden;
   }
 
+  /** A saved file is always UTF-8, whatever the page was. Browsers look for that only at the start. */
+  function declareUtf8(page) {
+    const all = [...page.querySelectorAll('meta[charset], meta[http-equiv="content-type" i]')];
+    if (all.length === 1 && /charset="?\s*utf-?8\b/i.test(all[0].outerHTML) && page.outerHTML.indexOf(all[0].outerHTML) < 800) return;
+    for (const el of all) el.remove();
+    const meta = document.createElement('meta');
+    meta.setAttribute('charset', 'utf-8');
+    page.querySelector('head').prepend(meta);
+  }
+
   function fileWith(base, changes) {
     const page = base.cloneNode(true), blocks = scan(rootOf(page));
     for (const [b, by] of hiddenBy(blocks, changes)) {
@@ -321,11 +348,13 @@
     for (const b of blocks) {
       const c = changes.get(b.id);
       if (c?.now === undefined || toText(b.el) !== c.was) continue;
+      if (hasLines(b.el)) putAside(page, b);
       fill(b.el, c.now);
       b.el.setAttribute('data-redline-id', b.id);
       b.el.setAttribute('data-redline-was', c.was);
     }
     for (const el of page.querySelectorAll('[data-redline-unsaved]')) el.remove();
+    declareUtf8(page);
     return `<!doctype html>\n${page.outerHTML}`; // a line break after </html> would move into the body
   }
 
@@ -342,22 +371,38 @@
 
     /* A draft in this browser counts only on top of the file it was made on. */
     const KEY = `redline:${location.pathname}:${document.title}`;
-    let changes = saved, files = [pack(saved)];
+    let changes = saved, files = [pack(saved)], order = [], reach = new Map();
     try {
       const draft = JSON.parse(localStorage.getItem(KEY));
-      if (draft?.files.includes(files[0])) { changes = new Map(JSON.parse(draft.changes)); files = draft.files; }
+      if (draft?.files.includes(files[0])) {
+        changes = new Map(JSON.parse(draft.changes));
+        files = draft.files;
+        [order, reach] = [[...draft.order], new Map(draft.reach)];
+      }
     } catch {}
-    const fits = (id, c) => c.now === undefined || (byId.has(id) && original(byId.get(id)) === c.was);
+    /** Whether a block and all it hid are gone from this version, with nothing new in their place. A rewritten
+        block has a new id, so it would show again without a word. When in doubt, it is not gone. */
+    const isGone = id => {
+      const from = order.indexOf(id), to = from + (reach.get(id) ?? 1);
+      if (from < 0 || order.slice(from, to).some(o => byId.has(o))) return false;
+      const before = order.slice(0, from).findLast(o => byId.has(o)), after = order.slice(to).find(o => byId.has(o));
+      const between = blocks.slice(before ? blocks.indexOf(byId.get(before)) + 1 : 0, after ? blocks.indexOf(byId.get(after)) : undefined);
+      return between.every(b => order.includes(b.id));
+    };
+    const fits = (id, c) => byId.has(id) && (c.now === undefined || original(byId.get(id)) === c.was);
     for (const [id, c] of changes) {
       const b = byId.get(id);
-      if (!b) delete c.hide;
+      if (!b && c.hide && isGone(id)) { changes.delete(id); continue; }
       let good = typeof c.now === 'string' && typeof c.was === 'string' && original(b ?? {}) !== c.now; // else the agent has already made this edit
       if (good && fits(id, c)) try { fill(b.base.cloneNode(true), c.now); } catch { good = false; }
       if (!good) { delete c.was; delete c.now; }
       if (!c.hide && c.now === undefined) changes.delete(id);
     }
     let kept = true; // a page in a sandboxed frame has no storage
-    const keep = () => { try { localStorage.setItem(KEY, JSON.stringify({ files, changes: pack(changes) })); } catch { kept = false; } };
+    const keep = () => {
+      const reach = [...changes].filter(([id, c]) => c.hide && byId.has(id)).map(([id]) => [id, covered(blocks, byId.get(id)).length]);
+      try { localStorage.setItem(KEY, JSON.stringify({ files, changes: pack(changes), order: blocks.map(b => b.id), reach })); } catch { kept = false; }
+    };
     const textOf = b => { const c = changes.get(b.id); return c?.now !== undefined && fits(b.id, c) ? c.now : original(b); };
 
     /** The block with the reader's text, without what other scripts added to the page. */
@@ -377,7 +422,8 @@
     const modeWord = h('span'), modeButton = button('', () => setMode(!mode), { className: 'rl-mode' });
     modeButton.append(icon, modeWord);
     const peekButton = button('Show hidden', () => { peek = !peek; render(); });
-    const more = [count, peekButton, button('Copy edits', copy), button('Save file', save, { className: 'rl-main' }), button('Reset', () => { change(() => changes.clear()); say('Everything is as it was.', true); })];
+    const saveButton = button('Save file', save, { className: 'rl-main' });
+    const more = [count, peekButton, button('Copy edits', copy), saveButton, button('Reset', () => { change(() => changes.clear()); say('Everything is as it was.', true); })];
     const bar = h('div', { className: 'rl-bar' }, modeButton, ...more);
     bar.setAttribute('role', 'group');
     bar.setAttribute('aria-label', 'Your edits to this report');
@@ -414,18 +460,19 @@
       }
       const all = [...changes], lost = all.filter(([id, c]) => !fits(id, c)).length;
       count.textContent = `${all.length} edit${all.length === 1 ? '' : 's'}${lost ? `, ${lost} no longer fit${lost === 1 ? 's' : ''} this version` : ''}`;
+      const unsaved = pack(changes) !== files.at(-1);
       for (const el of more) el.hidden = !mode || !all.length;
+      saveButton.hidden = !mode || !(all.length || unsaved); // also when the file has an edit that was taken back
       if (!hidden.size) peek = false;
       peekButton.hidden = !mode || !hidden.size;
       peekButton.textContent = peek ? 'Put hidden away' : 'Show hidden';
-      const unsaved = pack(changes) !== files.at(-1);
       modeWord.textContent = mode ? 'Done' : '';
       line.setAttribute('d', mode ? 'M3 8.5l3.5 3.5L13 4.5' : 'M10.5 3l2.5 2.5L5.5 13l-3 .5.5-3z');
-      modeButton.title = `${mode ? 'Back to reading' : 'Edit this report'} (e)${all.length ? ` · ${count.textContent}${unsaved ? ', not saved' : ''}` : ''}`;
+      modeButton.title = `${mode ? 'Back to reading' : 'Edit this report'} (e)${all.length || unsaved ? ` · ${count.textContent}${unsaved ? ', not saved' : ''}` : ''}`;
       modeButton.ariaLabel = mode ? 'Done' : modeButton.title;
       modeButton.classList.toggle('rl-unsaved', unsaved && !mode);
       bar.classList.toggle('rl-open', mode);
-      bar.classList.toggle('rl-panel', mode && !!all.length);
+      bar.classList.toggle('rl-panel', !saveButton.hidden);
       if (current && !visible(current)) select(null);
       else select(current);
     }
@@ -523,7 +570,7 @@
       const tops = blocks.filter(visible).map(b => [b, b.el.getBoundingClientRect()]);
       select((tops.find(([, r]) => r.top >= 0) ?? tops.find(([, r]) => r.bottom > 0))?.[0] ?? null);
       current?.el.focus({ preventScroll: true }); // switching never moves the page
-      say(matchMedia('(hover: hover)').matches ? 'Point at a part to change it, or double-click a sentence. Keys: ↑ ↓ Enter Delete, z undoes, e ends.' : 'Tap a part to change it, or double-tap a sentence.');
+      say(matchMedia('(hover: hover)').matches ? 'Point at a part to change it, or double-click a sentence. Keys: ↑ ↓ Enter Delete, z undoes, e ends.' : 'Tap a part to change it.');
     }
 
     /* Editing */
@@ -619,7 +666,8 @@
       return [`Edits to “${document.title}”`, ...[...changes].flatMap(([id, c]) => {
         const b = byId.get(id), extra = b && c.hide ? covered(blocks, b).length - 1 : 0;
         return [
-          c.hide && `Hide [${id}]: ${name(b)}${extra > 0 ? `, with the ${extra} block${extra === 1 ? '' : 's'} in it` : ''}`,
+          c.hide && !b && `Hide [${id}] (not found in this version of the report)`,
+          c.hide && b && `Hide [${id}]: ${name(b)}${extra > 0 ? `, with the ${extra} block${extra === 1 ? '' : 's'} in it` : ''}`,
           c.now !== undefined && `Change [${id}]${fits(id, c) ? '' : ' (made on another version of the report)'}:\n${quote('-', c.was)}\n${quote('+', c.now)}`,
         ].filter(Boolean);
       })].join('\n\n') + '\n';
@@ -635,9 +683,16 @@
       area.select();
       if (document.execCommand('copy')) say('Copied. Paste it to your agent.');
     }
+    let saving = false;
     async function save() {
-      if (!closeEditor(true)) return;
-      const html = fileWith(base, changes);
+      if (saving || !closeEditor(true)) return;
+      saving = true;
+      try { await write(); } finally { saving = false; }
+    }
+    async function write() {
+      // Edits can go on while the file is written, so what is in it is noted now.
+      const html = fileWith(base, changes), fitting = [...changes].filter(([id, c]) => fits(id, c)), left = changes.size - fitting.length;
+      const inFile = pack(new Map(fitting)), parts = hidden.size;
       // Only a file on disk has a name of its own. Elsewhere the address is what the site made up.
       const last = location.protocol === 'file:' ? decodeURIComponent(location.pathname.split('/').pop()) : '';
       let told, file = /\.html?$/i.test(last) ? last : `${document.title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'report'}.html`;
@@ -654,10 +709,10 @@
         setTimeout(() => URL.revokeObjectURL(url), 10000);
         told = `Look in your downloads for ${file}.`; // the page isn't told whether it got there
       }
-      files = [...new Set([...files, pack(new Map([...changes].filter(([id, c]) => fits(id, c))))])].slice(-20);
+      files = [...files.filter(f => f !== inFile), inFile].slice(-20);
       keep();
       render();
-      say(`${told}${hidden.size ? ' Hidden parts are still in it and can be restored.' : ''}`);
+      say(`${told}${parts ? ' Hidden parts are still in it and can be restored.' : ''}${left ? ` Without the ${left === 1 ? 'edit' : `${left} edits`} that no longer fit${left === 1 ? 's' : ''}.` : ''}`);
     }
 
     /* Events */
@@ -726,9 +781,31 @@
     addEventListener('resize', place);
     addEventListener('load', place);
 
+    /* What a reader can see: not what the page itself hides, nor what is in a closed <details>. */
+    const isShown = el => {
+      if (el === editor?.block.el) return isShown(el.parentElement); // its text field stands in for it
+      return getComputedStyle(el).display === 'contents' ? isShown(el.parentElement) : el.checkVisibility({ visibilityProperty: true });
+    };
+    /** The visible words of a block when some of its text is hidden, or undefined when all of it shows. */
+    function partly(b) {
+      let some = false;
+      const read = el => [...el.childNodes].map(n => {
+        if (n.nodeType === 3) return n.data;
+        if (n.nodeType !== 1 || !n.textContent.trim()) return '';
+        if (isShown(n)) return read(n);
+        some = true;
+        return ' ';
+      }).join('');
+      const text = read(b.el).replace(/\s+/g, ' ').trim();
+      return some ? text || b.base.getAttribute('aria-label') || '' : undefined;
+    }
+    const about = b => ({ id: b.id, kind: b.kind, text: textOf(b), words: b.kind === 'box' ? '' : words(b), hidden: hidden.has(b), hiddenBy: hidden.get(b)?.id, canHide: canHide(b) });
+
     /** For the chat, and for tests. */
     window.Redline = {
-      list: () => blocks.map(b => ({ id: b.id, kind: b.kind, text: textOf(b), words: b.kind === 'box' ? '' : words(b), hidden: hidden.has(b), canHide: canHide(b) })),
+      list: () => blocks.map(about),
+      /** What is on the page now, scrolled to or not. `partly` is there when some of a block isn't. */
+      seen: () => blocks.filter(b => !hidden.has(b) && isShown(b.el)).map(b => ({ ...about(b), partly: partly(b) })),
       show: id => {
         const b = byId.get(id);
         if (!b || !visible(b)) return;
