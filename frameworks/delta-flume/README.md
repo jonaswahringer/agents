@@ -200,7 +200,9 @@ You always accept exactly the version you saw, and an open page never changes un
 delta-flume inbox --name iphone
 ```
 
-A script or another website cannot decide for you: the inbox takes only browsers that you connected, and only its own page can send a decision. Whoever holds one of these browsers can decide as you do. Each browser needs a name of its own; a second one with the same name takes the place of the first. Browsers show the inbox's cookie to every other server on the same host name, so run none there that you don't trust. If you lose a phone, `delta-flume token remove --name iphone-browser` shuts it out, and `delta-flume push remove --name iphone` stops its messages.
+Once one browser is connected, it can let in others. The new one shows a code, which you enter in the inbox of the connected one. You need this on a phone, for example, where every app keeps a browser of its own.
+
+A script or another website cannot decide for you: the inbox takes only browsers that you connected, and only its own page can send a decision. Whoever holds one of these browsers can decide as you do. An invite with a name that another browser has takes that one's place; a code never does, so one more browser on your iPhone becomes `iphone-browser-2`. Browsers show the inbox's cookie to every other server on the same host name, so run none there that you don't trust. If you lose a phone, `delta-flume token remove --name iphone-browser` shuts it out, and `delta-flume push remove --name iphone` stops its messages.
 
 See the work and what it waits for in the terminal, and try failed work again:
 

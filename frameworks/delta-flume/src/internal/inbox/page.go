@@ -22,6 +22,8 @@ var templates = template.Must(template.New("").Funcs(template.FuncMap{
 // page is everything on the inbox.
 type page struct {
 	Notice notice
+	// Asked is true while another browser waits to be let in.
+	Asked bool
 	// State changes with what the page shows.
 	State string
 	// Desks are the places that take a new idea.
@@ -32,9 +34,10 @@ type page struct {
 	Others       []other
 }
 
-// notice says that something did not work. About is the unit it is about, if
+// notice says that something did not work, unless it is Good. About is the unit it is about, if
 // there is one. Typed is what the user had written, so it is not lost.
 type notice struct {
+	Good  bool
 	Text  string
 	About unit.Key
 	Typed string

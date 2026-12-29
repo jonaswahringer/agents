@@ -1,6 +1,6 @@
 // Package inbox is the web page where the user sees everything that waits for
 // them, and decides on it. It works without scripts, and only in a browser
-// that an invite has let in.
+// that an invite or a connected browser has let in.
 package inbox
 
 import (
@@ -49,6 +49,7 @@ type Store interface {
 	OpenReport(ctx context.Context, id string, now time.Time) (*unit.Report, error)
 	AddToken(ctx context.Context, t access.Token) error
 	Token(ctx context.Context, hash string) (access.Token, error)
+	Tokens(ctx context.Context) ([]access.Token, error)
 }
 
 // Messages brings messages to the device that a browser is on. See push.Pusher.
@@ -74,6 +75,7 @@ type Inbox struct {
 	Now     func() time.Time
 
 	invites invites
+	asks    asks
 }
 
 // Path is where the inbox is on the server. The browser sends its cookie only
@@ -103,11 +105,13 @@ func (i *Inbox) link(to url.URL) string {
 // Handler answers everything below Path.
 func (i *Inbox) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+Path+"{$}", i.known(func(w http.ResponseWriter, r *http.Request, _ string) { i.show(w, r, http.StatusOK, notice{}) }))
+	mux.HandleFunc("GET "+Path+"{$}", i.known(i.home))
 	mux.HandleFunc("GET "+Path+"now", i.known(i.now))
 	mux.HandleFunc("GET "+Path+"reports/{id}", i.known(i.report))
 	mux.HandleFunc("GET "+Path+"connect/{secret}", i.askIn)
 	mux.HandleFunc("POST "+Path+"connect/{secret}", i.letIn)
+	mux.HandleFunc("POST "+Path+"ask", i.ask)
+	mux.HandleFunc("POST "+Path+"approve", i.known(i.approve))
 	for path, do := range map[string]decision{
 		"answer":    i.Flume.Answer,
 		"revise":    i.Flume.Revise,
@@ -213,6 +217,14 @@ func (i *Inbox) report(w http.ResponseWriter, r *http.Request, _ string) {
 // readShown is how many of the reports that were read stay on the page.
 const readShown = 20
 
+func (i *Inbox) home(w http.ResponseWriter, r *http.Request, _ string) {
+	var n notice
+	if r.URL.Query().Has("connected") {
+		n = notice{Good: true, Text: "The other browser is connected. It opens your inbox in a few seconds."}
+	}
+	i.show(w, r, http.StatusOK, n)
+}
+
 func (i *Inbox) show(w http.ResponseWriter, r *http.Request, code int, n notice) {
 	page, err := i.page(r.Context())
 	if err != nil {
@@ -250,7 +262,11 @@ func (i *Inbox) page(ctx context.Context) (p page, err error) {
 	if err != nil {
 		return p, err
 	}
-	return newPage(units, unread, read, i.Now())
+	p, err = newPage(units, unread, read, i.Now())
+	if p.Asked = i.asks.any(i.Now()); p.Asked {
+		p.State += "-asked"
+	}
+	return p, err
 }
 
 func (i *Inbox) fail(w http.ResponseWriter, err error) {
