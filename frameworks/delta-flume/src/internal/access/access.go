@@ -106,11 +106,11 @@ func IsWhole(kind Kind, secret string) bool {
 }
 
 // FreeName is name, or name with the first number that makes it one that no
-// token has.
+// token has. It is cut to what a name can hold together with the number.
 func FreeName(name string, all []Token) string {
 	free := name
 	for i := 2; slices.ContainsFunc(all, func(t Token) bool { return t.Name == free }); i++ {
-		free = fmt.Sprintf("%s-%d", name[:min(len(name), 55)], i)
+		free = fmt.Sprintf("%s-%d", name[:min(len(name), 59)], i)
 	}
 	return free
 }
