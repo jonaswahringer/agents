@@ -4,13 +4,40 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="/inbox/style.css">
+<script src="/inbox/shared.js" defer></script>
+<template id="spinner">{{template "spinner"}}</template>
 {{end}}
+
+{{/* logo/spinner.svg. Its movement is in style.css, because pages take no styles of their own. */}}
+{{define "spinner"}}<svg class="spinner" viewBox="-238 -238 476 476" aria-hidden="true"><defs><path id="leaf" d="M77 17.8L165.7 54.6A64 64 0 0 0 249.3 19.9L257.6 0L237 0L231.8-12.7A64 64 0 0 0 148.1-47.3L77-17.8Z"/></defs><g><g transform="rotate(22.5)"><use href="#leaf"/></g><g transform="rotate(67.5)"><use href="#leaf"/></g><g transform="rotate(112.5)"><use href="#leaf"/></g><g transform="rotate(157.5)"><use href="#leaf"/></g><g transform="rotate(202.5)"><use href="#leaf"/></g><g transform="rotate(247.5)"><use href="#leaf"/></g><g transform="rotate(292.5)"><use href="#leaf"/></g><g transform="rotate(337.5)"><use href="#leaf"/></g></g></svg>{{end}}
 
 {{define "message"}}{{template "top"}}
 <title>{{.Title}}</title>
 <main class="alone">
   <h1>{{.Title}}</h1>
   <p>{{.Text}}</p>
+</main>
+{{end}}
+
+{{define "stranger"}}{{template "top"}}
+<title>Connect this browser</title>
+<main class="alone">
+  <h1>This browser is not connected</h1>
+  <p>Get a code here, and enter it in a browser that is connected.</p>
+  <form method="post" action="/inbox/ask"><div class="row"><button class="main">Get a code</button></div></form>
+  <p class="scan quiet">None is connected yet? On a computer with delta-flume, run <strong>delta-flume inbox --name iphone</strong>, with a name of its own for each device. Then open the link here, or scan the picture.</p>
+</main>
+{{end}}
+
+{{define "asking"}}{{template "top"}}
+<noscript><meta http-equiv="refresh" content="3"></noscript>
+<title>Your code</title>
+<main class="alone" data-waits>
+  <h1>Enter this code in your inbox</h1>
+  <p class="digits">{{.}}</p>
+  <p>Open your inbox in a browser that is connected, and enter the code there. This page then turns into your inbox by itself.</p>
+  <p class="under-way">{{template "spinner"}} Waiting for the code</p>
+  <p class="quiet">Are you in an app on an iPhone? The compass icon opens Safari. The code works for ten minutes.</p>
 </main>
 {{end}}
 
@@ -53,10 +80,20 @@
   <header class="top"><h1>{{template "mark"}} Inbox{{with .Waiting}} <span class="count">{{.}}</span>{{end}}</h1> <a class="icon" href="/inbox/messages" aria-label="Notifications" title="Notifications"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V10.5a6 6 0 0 1 12 0V16l1.5 2h-15zM10 21h4M12 4.5V3"/></svg></a></header>
   <p class="fresh" role="status" hidden>Something has changed. <a href="/inbox/">Show it</a></p>
 
-  {{if .Notice.Text}}<section class="notice" role="alert">
+  {{if .Notice.Text}}<section class="notice{{if .Notice.Good}} good{{end}}" role="{{if .Notice.Good}}status{{else}}alert{{end}}">
     <p>{{with .About}}<strong>{{.}}:</strong> {{end}}{{.Notice.Text}}</p>
     {{with .Notice.Typed}}<p class="quiet">You had written:</p><p class="text">{{.}}</p>{{end}}
   </section>{{end}}
+
+  {{if .Asked}}<article>
+    <h2>Another browser wants to connect</h2>
+    <p>Enter the code that it shows. It can then see and decide on everything here. If you did not ask for this, do nothing.</p>
+    <form method="post" action="/inbox/approve">
+      <label>Code <input class="digits" name="code" inputmode="numeric" autocomplete="off" pattern="[0-9 ]+" required></label>
+      <label>Its device <span class="quiet">Leave this empty if it is on this one</span> <input name="device" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ipad"></label>
+      <div class="row"><button class="main">Connect it</button></div>
+    </form>
+  </article>{{end}}
 
   <div class="board">
   {{with .Desks}}<details class="idea"><summary>A new idea</summary>
