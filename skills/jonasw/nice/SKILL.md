@@ -83,5 +83,3 @@ path. Do not build a page for an answer that fits on one screen.
 
 Match the user's tone when it is clear. Do not manufacture opinions, personality,
 or extra detail to make the writing sound human.
-
-Check that the reader can act after the first line.

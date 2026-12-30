@@ -28,7 +28,7 @@ Always build code cleanly, modularly, and with proper architecture and separatio
 
 {{TOOLING}}
 
-In zsh, a wildcard that matches nothing stops the command, even with `2>/dev/null`, and `*(N)` is switched off in agent shells. Look for files that may not exist with `find dir -name 'x*'`. Quote URLs and patterns meant for a command (`--include='*.ts'`). macOS has no `timeout`; use your shell tool's time limit.
+In zsh, a wildcard that matches nothing stops the command, even with `2>/dev/null`, and Claude Code's shell has `*(N)` switched off. Look for files that may not exist with `find dir -maxdepth 1 -name 'x*'`. Quote URLs and patterns meant for a command (`--include='*.ts'`). macOS has no `timeout`; use your shell tool's time limit.
 
 ## User input
 
