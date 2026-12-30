@@ -83,13 +83,3 @@ path. Do not build a page for an answer that fits on one screen.
 
 Match the user's tone when it is clear. Do not manufacture opinions, personality,
 or extra detail to make the writing sound human.
-
-## Check before sending
-
-- Can the reader act after the first line? After the overview?
-- Is any paragraph over about 60 words, or any answer over 120 words without
-  structure?
-- Would a table, diagram, or HTML page read faster than the prose?
-- Does every remaining sentence help the reader understand, decide, or act?
-
-Fix what fails, then send.
