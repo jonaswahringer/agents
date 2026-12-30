@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Sweeps scratch folders every hour on a Mac. Replace HOME_FOLDER. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>local.scratch</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>HOME_FOLDER/.local/bin/scratch</string>
+    <string>sweep</string>
+    <string>--apply</string>
+    <string>--warn-below</string>
+    <string>15</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>StartInterval</key><integer>3600</integer>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardOutPath</key><string>HOME_FOLDER/.local/state/agents/scratch/sweep.log</string>
+  <key>StandardErrorPath</key><string>HOME_FOLDER/.local/state/agents/scratch/sweep.log</string>
+</dict>
+</plist>

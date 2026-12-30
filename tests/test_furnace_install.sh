@@ -24,6 +24,7 @@ run_home /bin/bash "$ROOT/install.sh" --skills nice --no-config > "$TEST_ROOT/in
 AGENTS="$TEST_HOME/.local/bin/agents"
 FURNACE="$TEST_HOME/.local/bin/furnace"
 REDLINE="$TEST_HOME/.local/bin/redline"
+SCRATCH="$TEST_HOME/.local/bin/scratch"
 INSTALLED_ROOT="$TEST_HOME/.local/share/agents/source"
 cp "$TEST_HOME/.config/agents/selected-skills" "$TEST_ROOT/selection"
 mkdir -p "$TEST_HOME/.config/agents/profile"
@@ -33,10 +34,13 @@ run_home python3 "$INSTALLED_ROOT/tools/furnace/furnace.py" add 'Keep this idea'
 # Reproduce an old installation that has the skill/tool source but no CLI link.
 [[ ! -L "$FURNACE" ]] || rm "$FURNACE"
 [[ ! -L "$REDLINE" ]] || rm "$REDLINE"
+[[ ! -L "$SCRATCH" ]] || rm "$SCRATCH"
 run_home "$AGENTS" update > "$TEST_ROOT/update.txt"
 [[ -x "$FURNACE" ]] || fail "agents update leaves furnace unavailable: command not found"
 run_home "$FURNACE" list > "$TEST_ROOT/list.json"
 [[ -x "$REDLINE" ]] || fail "agents update leaves redline unavailable: command not found"
+[[ -x "$SCRATCH" ]] || fail "agents update leaves scratch unavailable: command not found"
+[[ -d "$(run_home "$SCRATCH" dir --for "$TEST_ROOT")" ]] || fail "the installed scratch does not work"
 if command -v node >/dev/null 2>&1; then
   printf '<body><p>Hi</p></body>\n' > "$TEST_ROOT/a page.html"
   run_home "$REDLINE" add "$TEST_ROOT/a page.html" >/dev/null || fail "the installed redline does not work"
@@ -52,6 +56,7 @@ cmp -s "$TEST_ROOT/selection" "$TEST_HOME/.config/agents/selected-skills" || fai
 run_home "$AGENTS" doctor > "$TEST_ROOT/doctor.txt"
 grep -Fq "$FURNACE" "$TEST_ROOT/doctor.txt" || fail "doctor does not check furnace"
 grep -Fq "$REDLINE" "$TEST_ROOT/doctor.txt" || fail "doctor does not check redline"
+grep -Fq "$SCRATCH" "$TEST_ROOT/doctor.txt" || fail "doctor does not check scratch"
 
 # Fresh installs link the tool too, regardless of the selected skills.
 rm "$FURNACE"

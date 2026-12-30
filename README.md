@@ -9,6 +9,7 @@ the machine profile, selected skills and local commands.
   - [`comms/`](tools/comms/README.md): publish reports and media to reachable tailnet URLs.
   - [`furnace/`](tools/furnace/README.md): a private backlog with claims, checkpoints and review reports, shared between machines through a small server.
   - [`redline/`](tools/redline/README.md): edit an HTML page while you read it, or ask an agent about it and accept or reject its edits.
+  - [`scratch/`](tools/scratch/README.md): one folder per checkout for large files, removed after the checkout is gone.
   - [`usage/`](tools/usage/README.md): deprecated quota CLI, retained for existing users.
 - [`frameworks/`](frameworks/README.md): organize agent work with delta-flume.
 - [`skills/`](skills/): reusable instructions, grouped by author.

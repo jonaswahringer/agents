@@ -1407,7 +1407,7 @@ install_usage_command() {
 }
 
 # Tools that are one command, installed for everyone. Skills that use them stay optional.
-TOOL_COMMANDS="furnace redline"
+TOOL_COMMANDS="furnace redline scratch"
 
 install_tool_commands() {
   local name source
