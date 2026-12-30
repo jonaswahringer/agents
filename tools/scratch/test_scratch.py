@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -144,6 +145,38 @@ class ScratchTest(unittest.TestCase):
         self.assertStays("commits that are nowhere else")
         self.git(clone, "push", "-q", "origin", "HEAD:mine")
         self.assertIn("removed", self.scratch("sweep", "--apply"))
+
+    def test_a_downloaded_repository_runs_nothing(self):
+        self.retire()
+        ran = self.root / "ran"
+        more = self.write(self.root / "more", '[filter "x"]\n\tclean = "touch %s; cat"\n' % ran)
+        for setting, value in {"filter.x.clean": "touch %s; cat" % ran, "core.fsmonitor": "touch %s" % ran,
+                               "include.path": more, "remote.origin.promisor": "true"}.items():
+            with self.subTest(setting):
+                clone = self.folder / "clone"
+                self.git(self.root, "clone", "-q", str(self.main), str(clone))
+                self.write(clone / ".gitattributes", "* filter=x\n")
+                self.write(clone / "file", "one")
+                self.git(clone, "add", ".")
+                self.git(clone, "commit", "-q", "-m", "x")
+                self.git(clone, "push", "-q", "-f", "origin", "HEAD:pushed")
+                self.git(clone, "config", setting, str(value))
+                self.write(clone / "file", "two")  # as long as before, so git has to read it
+                self.assertStays("can run programs in %s: %s" % (clone, setting))
+                self.assertFalse(ran.exists())
+                shutil.rmtree(clone)
+
+    def test_a_submodule(self):
+        clone = self.folder / "clone"
+        self.git(self.root, "clone", "-q", str(self.main), str(clone))
+        self.git(clone, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(self.main), "sub")
+        self.git(clone, "commit", "-q", "-m", "x")
+        self.git(clone, "push", "-q", "origin", "HEAD:pushed")
+        self.git(clone / "sub", "commit", "-q", "--allow-empty", "-m", "mine")
+        self.git(clone / "sub", "branch", "mine")
+        self.git(clone, "update-index", "--assume-unchanged", "sub")
+        self.retire()
+        self.assertStays("commits that are nowhere else")
 
     def test_a_bare_repository(self):
         self.git(self.root, "clone", "-q", "--bare", str(self.main), str(self.folder / "bare.git"))

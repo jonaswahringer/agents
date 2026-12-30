@@ -1,6 +1,7 @@
 """What is in a folder: who uses it, what exists nowhere else, and its removal."""
 
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -110,8 +111,20 @@ def link_into(folder, places):
 
 # --- What exists nowhere else -------------------------------------------------
 
+# Git settings that run nothing. A repository in the folder can come from anywhere,
+# and git runs commands that its settings name, such as filters. So any setting that
+# is not one of these keeps the folder.
+HARMLESS_SETTING = re.compile(
+    r"core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode"
+    r"|symlinks|worktree|autocrlf|eol|hookspath)"
+    r"|extensions\.(objectformat|refstorage|worktreeconfig)|init\.defaultbranch"
+    r"|(remote|branch|submodule)\..*\.(url|pushurl|fetch|tagopt|remote|merge|rebase|active)"
+    r"|submodule\.active|user\.(name|email)|pull\.rebase", re.DOTALL)
+
+
 def git(folder, *args):
-    result = subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", str(folder), *args],
+    result = subprocess.run(["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull,
+                             "-C", str(folder), *args],
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                             env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
     if result.returncode:
@@ -119,11 +132,35 @@ def git(folder, *args):
     return result.stdout.strip()
 
 
+def git_folders(checkout):
+    """The checkout's own git folder, and the one that has its commits."""
+    own = checkout / ".git"
+    try:
+        if own.is_file():
+            own = checkout / own.read_text().split("gitdir:", 1)[1].strip()
+        common = own / "commondir"
+        return own, own / common.read_text().strip() if common.is_file() else own
+    except (OSError, ValueError, IndexError) as error:
+        raise Kept("git cannot read %s" % checkout) from error
+
+
+def check_settings(checkout, *folders):
+    for path in {folder / name for folder in folders for name in ("config", "config.worktree")}:
+        if not path.is_file():
+            continue
+        # Read as a plain file, away from the repository, so none of it applies yet.
+        names = git("/", "config", "--file", str(path.resolve()), "--no-includes", "--name-only", "-z", "--list")
+        for name in filter(None, os.fsdecode(names).split("\0")):
+            if not HARMLESS_SETTING.fullmatch(name):
+                raise Kept("git settings that can run programs in %s: %s" % (checkout, name))
+
+
 def check_repositories(folder):
-    """Raises Kept when a checkout in the folder has work that is only there."""
+    """Raises Kept when a repository in the folder has work that is only there."""
     for parent, folders, files in walk(folder):
         if {"objects", "refs"} <= set(folders) and "HEAD" in files:  # a bare repository
             folders[:] = []
+            check_settings(parent, parent)
             if git(parent, "rev-list", "-1", "--all", "--not", "--remotes"):
                 raise Kept("commits that may be nowhere else in %s" % parent)
             continue
@@ -131,12 +168,15 @@ def check_repositories(folder):
             continue
         if ".git" in folders:
             folders.remove(".git")
-        if git(parent, "status", "--porcelain"):
+        own, common = git_folders(parent)
+        check_settings(parent, own, common)
+        # A submodule is a repository of its own here. Its changes are found there.
+        if git(parent, "status", "--porcelain", "--ignore-submodules=dirty"):
             raise Kept("uncommitted changes in %s" % parent)
-        # The branches of a linked worktree are in the main checkout and stay.
-        linked = (parent / ".git").is_file()
-        mine = ["HEAD"] if linked else ["--all"]
-        saved = ["--branches", "--tags", "--remotes"] if linked else ["--remotes"]
+        # The branches of a worktree stay when its repository is somewhere else.
+        stays = not within(os.path.realpath(common), os.path.realpath(folder))
+        mine = ["HEAD"] if stays else ["--all"]
+        saved = ["--branches", "--tags", "--remotes"] if stays else ["--remotes"]
         if git(parent, "rev-list", "-1", *mine, "--not", *saved):
             raise Kept("commits that are nowhere else in %s" % parent)
 

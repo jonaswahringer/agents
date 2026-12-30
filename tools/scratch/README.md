@@ -30,6 +30,8 @@ A folder stays, and the sweep says why, when:
 - another checkout or scratch folder has a symbolic link into it (it looks five
   folders deep, and not inside `node_modules`)
 - it holds a Git checkout with uncommitted changes, or commits that are nowhere else
+- it holds a repository whose own Git settings could run a program, such as a filter or
+  an include. The sweep runs `git` there, and a download must not decide what that starts
 - its text files are larger than 200 MB together
 - its checkout is on a drive that is not connected
 - nobody knows whose it is
