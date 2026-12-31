@@ -1,0 +1,4 @@
+hosts:
+  index.crates.io: [GET /**]
+  static.crates.io: [GET /**]
+  static.rust-lang.org: [GET /**]

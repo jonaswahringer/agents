@@ -1,0 +1,7 @@
+# The door also looks at the names of modules, see golang.go.
+hosts:
+  proxy.golang.org: [GET /**]
+  sum.golang.org: [GET /**]
+  storage.googleapis.com: [GET /proxy-golang-org-prod/**] # large modules
+  go.dev: [GET /**]
+  dl.google.com: [GET /**]
