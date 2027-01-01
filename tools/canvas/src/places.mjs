@@ -20,16 +20,15 @@ export function openFolder(folder) {
 function look(folder, place) {
   const { path, from, to = from } = PLACE.exec(place)?.groups ?? {};
   if (!path) throw new Error(`"${place}" is not a place in code. Write path:10-30`);
-  let top, file, lines;
-  try {
-    top = realpathSync(folder);
-    file = realpathSync(resolve(folder, path));
-    // Reading a pipe would wait forever.
-    if (!statSync(file).isFile()) throw new Error();
-    lines = readFileSync(file, 'utf8').split(/(?<=\n)/).filter(Boolean).length;
-  } catch { throw new Error(`${path} is not a file in ${resolve(folder)}. Pick the folder with --repo`); }
+  const missing = new Error(`${path} is not a file in ${resolve(folder)}. Pick the folder with --repo`);
+  let top, file;
+  // The native version also settles upper and lower case, which a Mac treats as the same.
+  try { [top, file] = [folder, resolve(folder, path)].map(p => realpathSync.native(p)); } catch { throw missing; }
   // A link into another repository would put the name of that one on the page.
   if (!file.startsWith(top.endsWith(sep) ? top : top + sep)) throw new Error(`${path} is outside ${top}. Pick the folder with --repo`);
+  // Reading a pipe would wait forever.
+  if (!statSync(file).isFile()) throw missing;
+  const lines = readFileSync(file, 'utf8').split(/(?<=\n)/).filter(Boolean).length;
   if (from && (from < 1 || Number(to) < Number(from) || Number(to) > lines)) throw new Error(`${path} has ${lines} lines, so ${from}-${to} does not exist`);
   const url = onGitHub(file);
   // Without plain=1, GitHub shows a Markdown file as a text without lines.

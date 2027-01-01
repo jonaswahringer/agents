@@ -148,7 +148,12 @@ describe('sources', () => {
     symlinkSync(join(space.folder, 'outside.ts'), join(repo, 'link.ts'));
     mkdirSync(join(space.folder, 'repo-two'));
     writeFileSync(join(space.folder, 'repo-two/c.ts'), 'x\n');
-    for (const path of ['../outside.ts', 'link.ts', '../repo-two/c.ts']) assert.match(source(path).err, /is outside/, path);
+    execFileSync('mkfifo', [join(space.folder, 'outside-pipe')]); // would hang if it was read
+    for (const path of ['../outside.ts', 'link.ts', '../repo-two/c.ts', '../outside-pipe', '..']) assert.match(source(path).err, /is outside/, path);
+    const other = join(space.folder, 'REPO');
+    if (!existsSync(other)) return; // upper and lower case are different here
+    symlinkSync(join(other, 'src/a.ts'), join(repo, 'case.ts'));
+    for (const folder of [repo, other]) assert.equal(source('case.ts:1', folder).status, 0, folder);
   });
   test('have to be files with lines, and a list of them has no gaps', () => {
     execFileSync('mkfifo', [join(repo, 'pipe')]);
