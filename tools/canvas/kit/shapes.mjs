@@ -15,7 +15,7 @@ export const familyOf = kind => Object.keys(FAMILIES).find(family => FAMILIES[fa
 export const MARKS = { new: 'good', changed: 'info', removed: 'neutral', problem: 'bad' };
 const PAD = 12, TITLE = 15, NOTE = 12, LABEL = 11, LABEL_SPACING = 1.1;
 
-const kindLine = ({ kind, more = {} }) => ({ label: (more.type ?? (kind === 'step' ? '' : kind)).toUpperCase(), mark: more.mark?.toUpperCase(), corner: more.inside ? 'open →' : more.text || more.source ? '+' : '' });
+const kindLine = ({ kind, more = {} }) => ({ label: (more.type ?? (kind === 'step' ? '' : kind)).toUpperCase(), mark: more.mark?.toUpperCase(), corner: more.inside ? 'open →' : more.text || more.source ? 'details' : '' });
 const labelWidth = text => textWidth(text, LABEL, LABEL_SPACING);
 /** Where the title starts. A step says nothing about itself, so it has no line above its title. */
 const titleTop = ({ label, mark, corner }) => (label || mark || corner ? 42 : 25);
@@ -62,16 +62,14 @@ export const drawFrame = (frame, { x, y, width, height }, id) => html`<g class="
 /** Comes after the arrows, so that none runs through it. */
 export const drawFrameTitle = (frame, { x, y }) => html`<text class="frame-title" x="${x + 16}" y="${y + 25}">${frame.title.toUpperCase()}</text>`;
 
-/** The plus says that there is more to read, as in the corner of a box. */
-const arrowLabel = (text, more) => (more ? `${text} +` : text);
-export const arrowLabelSize = (text, more) => ({ width: Math.ceil(textWidth(arrowLabel(text, more), NOTE)) + 8, height: 16 });
+export const arrowLabelSize = label => ({ width: Math.ceil(textWidth(label, NOTE)) + 8, height: 18 });
 
-/** One arrow. `label` is the top left corner of its text. */
+/** One arrow. `label` is the top left corner of its text, which is underlined like a link when there is more to read. */
 export function drawArrow({ text, dashed, more }, points, label, { id, from, to }) {
   const end = points.at(-1), before = points.at(-2);
   const angle = Math.atan2(end.y - before.y, end.x - before.x) * 180 / Math.PI;
   const start = startOf(points);
-  return html`<g class="arrow${dashed ? ' dashed' : ''}${more ? ' more' : ''}" data-id="${id}" data-from="${from}" data-to="${to}"${more ? markup(' tabindex="0" role="button"') : ''}>${more ? html`<path class="hit" d="${curve(points)}"/>` : ''}<path d="${curve(points)}"/><polygon points="0,0 -9,-4.5 -9,4.5" transform="translate(${end.x} ${end.y}) rotate(${angle})"/>${label ? html`<text class="label" x="${label.x + 4}" y="${label.y + 12}">${arrowLabel(text, more)}</text>` : ''}<g class="number" transform="translate(${start.x} ${start.y})" hidden><rect y="-8" height="16" rx="2"/><text y="4" text-anchor="middle"></text></g></g>`;
+  return html`<g class="arrow${dashed ? ' dashed' : ''}${more ? ' more' : ''}" data-id="${id}" data-from="${from}" data-to="${to}"${more ? markup(' tabindex="0" role="button"') : ''}>${more ? html`<path class="hit" d="${curve(points)}"/>` : ''}<path d="${curve(points)}"/><polygon points="0,0 -9,-4.5 -9,4.5" transform="translate(${end.x} ${end.y}) rotate(${angle})"/>${label ? html`<text class="label" x="${label.x + 4}" y="${label.y + 12}">${text}</text>${more ? html`<line class="under" x1="${label.x + 4}" x2="${label.x + 4 + textWidth(text, NOTE)}" y1="${label.y + 16}" y2="${label.y + 16}"/>` : ''}` : ''}<g class="number" transform="translate(${start.x} ${start.y})" hidden><rect y="-8" height="16" rx="2"/><text y="4" text-anchor="middle"></text></g></g>`;
 }
 
 function curve(points, radius = 8) {

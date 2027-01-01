@@ -90,7 +90,7 @@ async function drawView({ items, arrows, more = {} }, page, views, parent) {
   const opens = node => Boolean(node.props.more?.text || node.props.more?.source);
   const lines = arrows.map(node => ({
     id: page.id(), key: keyOf(node), from: ids.get(keyOf(node.props.from)), to: ids.get(keyOf(node.props.to)),
-    text: node.props.label, label: node.props.label ? shape.arrowLabelSize(node.props.label, opens(node)) : null, opens: opens(node), more: node.props.more ?? {},
+    text: node.props.label, label: node.props.label ? shape.arrowLabelSize(node.props.label) : null, opens: opens(node), more: node.props.more ?? {},
   }));
 
   const layouts = await arrange({ items: placed, arrows: lines }, more.direction);
@@ -122,7 +122,7 @@ ${traces.length ? html`<div class="chips" role="group" aria-label="Follow a path
 <div class="zoom" role="group" aria-label="Zoom"><button data-zoom="-1" aria-label="Zoom out">−</button><button data-zoom="1" aria-label="Zoom in">+</button></div></header>
 <div class="pan">${pictures}</div>
 ${traces.map((t, i) => html`<ol class="steps" data-steps="${i}" hidden>${t.steps.map(a => html`<li data-step="${a.id}" tabindex="0">${nameOf.get(a.from)} → ${nameOf.get(a.to)}${a.text ? html` <span class="muted">${a.text}</span>` : ''}</li>`)}</ol>`)}
-<div class="details" aria-live="polite">${details}</div></section>`;
+<div class="details" aria-live="polite">${details.length ? html`<button class="close" data-close aria-label="Close">×</button>` : ''}${details}</div></section>`;
   return id;
 }
 

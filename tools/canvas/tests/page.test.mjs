@@ -90,6 +90,31 @@ describe.skipIf(!findBrowser())('in a browser', () => {
     await shot(page, 'details');
     await page.click(claude);
     assert.equal(await detail(page), null);
+    await page.click(claude);
+    await page.click('.view:not([hidden]) .close');
+    assert.equal(await detail(page), null);
+  });
+
+  test('details open next to what was clicked, and the page is long enough for them', async () => {
+    for (const width of [360, 728, 1200]) {
+      const page = await open('architecture', { width, height: 1400 });
+      for (const title of ['page', 'redline chat', 'claude', 'Anthropic API']) {
+        const box = await NODE(page, title);
+        await page.click(box);
+        const { gap, sticks, covered } = await page.run(selector => {
+          const part = document.querySelector(selector).getBoundingClientRect(), card = document.querySelector('.details.placed').getBoundingClientRect();
+          return {
+            gap: Math.round(card.left >= part.right ? card.top - part.top : card.top - part.bottom),
+            sticks: card.right > document.documentElement.clientWidth || card.bottom + scrollY > document.documentElement.scrollHeight,
+            covered: card.left < part.right && card.top < part.bottom,
+          };
+        }, box);
+        assert.ok(gap >= 0 && gap <= 12 && !sticks && !covered, `${title} at ${width}: ${JSON.stringify({ gap, sticks, covered })}`);
+        if (title === 'redline chat') await shot(page, `beside-${width}`);
+        await key(page, 'Escape');
+        if (await detail(page)) await page.click('.close');
+      }
+    }
   });
 
   test('a box opens its inside view, and there is a way back', async () => {

@@ -17,7 +17,7 @@ asks = Arrow(page, server, "question")
 answers = Arrow(server, page, "answer, edits")
 saves = Arrow(page, file, "saves")
 reads = Arrow(server, file, "reads")
-prompts = Arrow(server, claude, "prompt")
+prompts = Arrow(server, claude, "prompt", {text: "The visible part of the report with your edits, the question, and the last eight exchanges."})
 requests = Arrow(claude, api, "request")
 
 parts = Diagram([http, talk, build, decode], [Arrow(http, talk, "question"), Arrow(http, build, "page"), Arrow(build, decode, "bytes")])

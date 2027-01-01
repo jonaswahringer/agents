@@ -35,7 +35,25 @@
       picked = id === picked ? null : id;
       all('.node', view).forEach(n => n.classList.toggle('picked', n.dataset.id === picked));
       all('.detail', view).forEach(d => { d.hidden = d.dataset.for !== picked; });
+      place();
       rest();
+    }
+    /** Puts the details where the reader just clicked: to the right of the picture if there is room, else below the part. */
+    function place() {
+      const card = view.querySelector('.details'), svg = shown();
+      const part = picked && svg && all(`[data-id="${picked}"]`, svg)[0];
+      if (!card) return;
+      card.classList.toggle('placed', Boolean(part));
+      card.style.cssText = view.style.minHeight = '';
+      if (!part) return;
+      const frame = view.getBoundingClientRect(), at = (part.querySelector('.label') ?? part).getBoundingClientRect();
+      const right = svg.getBoundingClientRect().right - frame.left + 20, room = frame.width - right;
+      const beside = room >= 280, width = Math.min(beside ? room : frame.width, 520);
+      const left = beside ? right : Math.max(0, Math.min(at.left - frame.left, frame.width - width));
+      const top = (beside ? at.top : at.bottom + 8) - frame.top;
+      card.style.cssText = `left:${left}px;top:${top}px;width:${width}px`;
+      // The page grows with the card, because a frame around it cuts off what sticks out.
+      view.style.minHeight = `${top + card.offsetHeight + 8}px`;
     }
     function follow(button) {
       const chosen = button && button.getAttribute('aria-pressed') !== 'true' ? button : null;
@@ -81,7 +99,8 @@
     view.addEventListener('click', event => {
       if (pan.moved) return;
       const button = event.target.closest('button'), part = event.target.closest('.node, .arrow.more');
-      if (button?.dataset.go) go(button.dataset.go);
+      if (button?.matches('[data-close]')) pick(picked);
+      else if (button?.dataset.go) go(button.dataset.go);
       else if (button?.dataset.trace) follow(button);
       else if (button?.dataset.zoom) zoom(Number(button.dataset.zoom));
       else if (part && event.target.closest('[data-open]')) go(all(`.detail[data-for="${part.dataset.id}"]`, view)[0]?.dataset.inside);
@@ -121,6 +140,7 @@
       });
       pan.scrollTo(middle.x * pan.scrollWidth - pan.clientWidth / 2, middle.y * pan.scrollHeight - pan.clientHeight / 2);
       buttons();
+      place();
     }
     function buttons() {
       const [out, into] = all('[data-zoom]', view);
@@ -128,7 +148,7 @@
       into.disabled = level === steps.length - 1;
       pan.classList.toggle('grab', pan.scrollWidth > pan.clientWidth + 1 || pan.scrollHeight > pan.clientHeight + 1);
     }
-    new ResizeObserver(buttons).observe(pan);
+    new ResizeObserver(() => { buttons(); place(); }).observe(pan);
 
     // Dragging with a mouse moves the picture. Touch scrolls by itself.
     pan.addEventListener('pointerdown', event => {

@@ -31,7 +31,7 @@ ${html`<title>${root.props.title}</title>`}
 <style>${fonts}
 ${file('../page/theme.css')}
 ${file('../page/canvas.css')}</style>
-<noscript><style>.view[hidden],.detail[hidden],[role=tabpanel][hidden],.steps[hidden]{display:block!important}.zoom,.chips{display:none!important}</style></noscript></head>
+<noscript><style>.view[hidden],.detail[hidden],[role=tabpanel][hidden],.steps[hidden]{display:block!important}.zoom,.chips,.close{display:none!important}</style></noscript></head>
 <body><main>${body}</main>
 <script>${file('../page/canvas.js')}</script></body></html>
 `;

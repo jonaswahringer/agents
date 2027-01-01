@@ -20,7 +20,7 @@ db = Box("orders", "database", "Postgres")
 
 ## What the reader can do
 
-- **Point at a part** to light up what it is connected to. **Pick it** to read its text and source code.
+- **Point at a part** to light up what it is connected to. **Pick it** to read its text and source code right beside it. Boxes that say "details" and underlined labels have some.
 - **Open a box** that has a diagram inside, and go back.
 - **Follow a path** through a diagram, with numbered steps.
 - **Zoom and move** a diagram, **sort and search** a table, **read values** off a chart.
