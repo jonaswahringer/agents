@@ -64,7 +64,7 @@ describe.skipIf(!findBrowser())('in a browser', () => {
     const [column, diagram] = await page.run(() => ['main', '.diagram'].map(s => document.querySelector(s).getBoundingClientRect().width));
     assert.ok(column < 800 && diagram > column + 200, `the column is ${column} wide, the diagram ${diagram}`);
   });
-  test('the buttons above a diagram are centred row by row, and long ones wrap', async () => {
+  test('titles and buttons above a diagram are centred row by row, and long ones wrap', async () => {
     const traces = ['Inspect intake', 'Compare previous runs', 'Review delivery status changes'];
     space.file('paths.canvas', `root = Canvas("Paths", [wide, outer])
 a = Box("shop", "web")
@@ -72,14 +72,14 @@ b = Box("orders", "api")
 go = Arrow(a, b, null, "asks")
 wide = Diagram([a, b], [go], {traces: [${traces.map(t => `Trace("${t}", [go])`)}]})
 outer = Grid([Panel("one", [Grid([small, Text("next to it")])]), Text("next to it")])
-small = Diagram([a, b], [go], {traces: [Trace("${traces[2]}", [go])]})`);
+small = Diagram([a, b], [go], {title: "DeliveryGatewayCustomerAccountActivityHistoryArchive", traces: [Trace("${traces[2]}", [go])]})`);
     assert.equal(canvas('draw', join(space.folder, 'paths.canvas')).status, 0);
-    for (const width of [390, 728, 1400]) {
+    for (const width of [360, 390, 728, 1400]) {
       const page = await open('paths', { width });
       await shot(page, `paths-${width}`);
       const off = await page.run(() => [...document.querySelectorAll('.diagram')].flatMap(diagram => {
         const frame = diagram.getBoundingClientRect(), rows = new Map();
-        for (const e of diagram.querySelectorAll('.chip, .zoom')) {
+        for (const e of diagram.querySelectorAll('h3, .chip, .zoom')) {
           const { left, right, top, bottom } = e.getBoundingClientRect(), row = Math.round((top + bottom) / 2);
           const [l, r] = rows.get(row) ?? [Infinity, -Infinity];
           rows.set(row, [Math.min(l, left), Math.max(r, right)]);
