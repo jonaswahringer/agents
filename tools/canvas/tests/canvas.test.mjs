@@ -62,6 +62,10 @@ test('an arrow shows its action by tips, line and sign, and the key explains it'
   canvas('draw', local('../examples/arrows.canvas'), '-o', join(space.folder, 'page.html'));
   assert.equal(readFileSync(join(space.folder, 'page.html'), 'utf8').match(/<ul class="key">[^]*?<\/ul>/)[0].match(/<li>/g).length, 6);
 });
+test('a unit that is a word stands apart from its number', () => {
+  const shown = unit => { draw(page(`Bars([Bar("b", 3)], {unit: "${unit}"})`)); return /class="bar-value">([^<]*)</.exec(readFileSync(join(space.folder, 'page.html'), 'utf8'))[1]; };
+  assert.deepEqual(['lines', 'MB', 's', '%', '$'].map(shown), ['3\u00a0lines', '3\u00a0MB', '3s', '3%', '$3']);
+});
 test('small numbers stay apart, and sums have no rounding errors', () => {
   assert.equal(draw(page('Grid([Table(["n"], [[0.00001], [0.00002], [1234567.89], [1234567890123457]]), Bars([Bar("b", [0.1, 0.2])], {parts: ["p", "q"]})])')).status, 0);
   const html = readFileSync(join(space.folder, 'page.html'), 'utf8');
@@ -85,10 +89,20 @@ describe('a page carries its text', () => {
     assert.equal(canvas('draw', space.file('again.canvas', back(kept).out), '-o', second).status, 0);
     assert.equal(readFileSync(second, 'utf8'), readFileSync(first, 'utf8'));
   });
+  test('also when another tool wrote the tags its own way', () => {
+    const text = page('Text("a")');
+    draw(text);
+    const html = readFileSync(join(space.folder, 'page.html'), 'utf8').replace('type="application/json" id="canvas-text"', "ID='canvas-text' type='application/json'").replace('</script>', '</SCRIPT >');
+    assert.equal(back(space.file('tidy.html', html)).out, text);
+  });
   test('and other files are refused', () => {
-    const { status, out, err } = back(space.file('other.html', '<script>1</script>'));
-    assert.deepEqual([status, out], [1, '']);
-    assert.match(err, /has no canvas text/);
+    for (const inside of ['<script>1</script>', '<script id="canvas-text"></script>', '<script id="canvas-text">{}</script>', '<script id="canvas-text">"a']) {
+      const { status, out, err } = back(space.file('other.html', inside));
+      assert.deepEqual([status, out], [1, ''], inside);
+      assert.match(err, /^[^\n]*other\.html has no canvas text[^\n]*\n$/, inside);
+    }
+    const old = space.file('old.canvas', Buffer.from(page('Text("caf\xe9")'), 'latin1'));
+    assert.match(canvas('draw', old).err, /old\.canvas is not UTF-8/);
     assert.match(back('missing.html').err, /no such file/);
   });
 });

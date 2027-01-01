@@ -30,13 +30,16 @@ else if (command === 'text' && file && !others.length) await printText(file);
 else fail(USAGE, 2);
 
 function open(file) {
-  try { return readFileSync(file, 'utf8'); } catch (error) { fail(`${file}: ${error.code === 'ENOENT' ? 'no such file' : error.message}`); }
+  let bytes;
+  try { bytes = readFileSync(file); } catch (error) { fail(`${file}: ${error.code === 'ENOENT' ? 'no such file' : error.message}`); }
+  // Anything else would be changed without a word, and the page would carry the changed text.
+  try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); } catch { fail(`${file} is not UTF-8 text. Save it as UTF-8 first`); }
 }
 
 async function printText(file) {
   const { extract } = await import('./src/embed.mjs');
   const text = extract(open(file));
-  if (text === null) fail(`${file} has no canvas text in it`);
+  if (text === null) fail(`${file} has no canvas text that can be read. Pages drawn before canvas kept it have none`);
   process.stdout.write(text);
 }
 
