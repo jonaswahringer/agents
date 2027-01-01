@@ -7,6 +7,15 @@ description: Draw a diagram, flow, dashboard, timeline, board or comparison as a
 
 You describe what to show in a short text file. The `canvas` command turns it into one HTML page with fixed components, so you never write HTML, CSS or coordinates, and every page looks the same.
 
+## Before you draw
+
+The reader's attention is the most expensive thing here. Spend it only on what answers their question.
+
+- **If the request is unclear, ask.** One short question with two or three concrete options, and "Up to you" as the last one. Ask when you can't tell what the page should answer or how deep it should go. Don't ask what you can look up yourself.
+- **If they pick "Up to you" or don't know either, decide.** Say in one line what you assumed, then draw.
+- **The broader the request, the further out you start.** "Explain the system" gets an overview of about five to seven boxes. "How do retries work?" gets those steps in detail. Offer to go deeper instead of showing everything at once.
+- **One page, with one good diagram.** Split it up only when what's necessary doesn't fit.
+
 ## Draw
 
 1. Run `canvas guide` once per session. It lists every component and how to write it.
@@ -62,7 +71,7 @@ Use another skill for these: `viz-changeset` for what a branch or PR changed, `h
 
 ## Make it good
 
-- **One question per page.** Put the answer in `summary`, and leave out what doesn't help to answer it.
+- **Answer first.** Put the answer in `summary`, and leave out what doesn't help to understand it.
 - **Small diagrams.** Above about 12 boxes, put the detail into a box's `inside` diagram. Leave out arrows too: above about one and a half per box, or when they run across the whole diagram, drop those that the question doesn't need.
 - **Short labels.** One to three words on an arrow. Longer explanations go into `text`, which opens when the reader picks the part.
 - **Exact words on boxes.** Say what a thing is: an agent is not a model, a page is not a service. The reader takes the word above the title literally.
