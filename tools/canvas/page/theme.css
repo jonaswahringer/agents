@@ -1,5 +1,5 @@
 /* The Readout design system: colours mean something, lines separate, nothing decorates.
-   blue = code, green = data, purple = a model, orange = what you point at. */
+   blue = what runs, green = what is stored, purple = AI, orange = what you point at. */
 :root{color-scheme:light;--ground:#f6f6f4;--surface:#fff;--raised:#ececea;--hairline:#dcdcd8;--edge:#8a8a86;--edge-strong:#5b5d63;--ink:#0b0b0c;--muted:#5b5d63;
 --code:#1d64c4;--code-tint:#eef3fc;--code-edge:#5f86c8;--data:#0f7d50;--data-tint:#ecf7f1;--data-edge:#3f9a72;--model:#7c4ddb;--model-tint:#f3eefc;--model-edge:#9a78e0;--highlight:#bf3c16;
 --good:#1a7f37;--good-tint:#edf8f0;--good-edge:#4f9e64;--warning:#8a5a00;--warning-tint:#fbf5e6;--warning-edge:#a87b1e;--bad:#c4213a;--bad-tint:#fcedef;--bad-edge:#cf5a6e;

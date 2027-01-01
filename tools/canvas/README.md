@@ -14,8 +14,8 @@ Needs Node 22 and no network. `agents update` installs `canvas`; from a checkout
 root = Canvas("Checkout", [map], {summary: "Orders go through one API."})
 map = Diagram([shopper, api, db], [Arrow(shopper, api, "orders"), Arrow(api, db, "stores")])
 shopper = Box("shopper", "person")
-api = Box("API", "code", "Node.js", {source: "src/api.ts:10-32"})
-db = Box("orders", "data", "Postgres")
+api = Box("orders API", "api", "Node.js", {source: "src/api.ts:10-32"})
+db = Box("orders", "database", "Postgres")
 ```
 
 ## What the reader can do

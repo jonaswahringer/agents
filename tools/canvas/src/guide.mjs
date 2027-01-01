@@ -24,8 +24,8 @@ root = Canvas("Checkout", [map], {summary: "Orders go through one API."})
 map = Diagram([shopper, shop], [buys, Arrow(api, db, "stores order")], {traces: [Trace("buy something", [buys])]})
 shopper = Box("shopper", "person")
 shop = Frame("our servers", [api, db])
-api = Box("API", "code", "Node.js", {source: "src/api.ts:10-32"})
-db = Box("orders", "data", "Postgres")
+api = Box("orders API", "api", "Node.js", {source: "src/api.ts:10-32"})
+db = Box("orders", "database", "Postgres")
 buys = Arrow(shopper, api, "places order")
 \`\`\`
 

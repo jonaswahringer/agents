@@ -10,7 +10,7 @@ const checkSources = ({ more }, say) => { for (const s of sourcesOf(more)) if (!
 /** Components are told apart by their name in the text, so the same box can be used in many places. */
 const keyOf = node => node.statementId;
 
-const Box = component('Box', 'A thing in a diagram. `kind` sets its colour: person = someone, code = what runs, data = what is stored, model = an AI model, step = a step or state. `note` is one short line, such as its technology. The reader opens `text`, `source` and `inside` with a click.', {
+const Box = component('Box', 'A thing in a diagram. `kind` is the word above the title and sets its colour, so pick the most exact one: an agent is not a model, and a page is `web`, not `app`. If none is exact, take the closest and write the right word in `type`. `note` is one short line, such as its technology. The reader opens `text`, `source` and `inside` with a click.', {
   props: {
     title: z.string(), kind: z.enum(shape.KINDS), note: z.string().optional(),
     more: z.object({
@@ -105,7 +105,7 @@ ${all.filter(e => !e.items).map(e => e.draw(e.node.props, l.places.get(e.id), e.
     const { title, kind, note, more: box = {} } = e.node.props;
     const child = box.inside ? await drawView(box.inside.props, page, views, { id, title, back: parent ? parent.title : more.title ?? 'overview' }) : null;
     const links = lines.filter(a => a.from === e.id || a.to === e.id);
-    details.push(html`<article class="detail kind-${kind}" data-for="${e.id}"${child ? html` data-inside="${child}"` : ''} hidden>
+    details.push(html`<article class="detail kind-${shape.familyOf(kind)}" data-for="${e.id}"${child ? html` data-inside="${child}"` : ''} hidden>
 <h4>${title}</h4><p class="muted">${[box.type ?? kind, note, box.outside && 'outside', box.mark].filter(Boolean).join(' · ')}</p>
 ${box.text ? page.prose(box.text) : ''}${child ? html`<button class="button" data-go="${child}">open ${title} →</button>` : ''}
 ${links.length ? html`<ul class="links">${links.map(a => html`<li>${a.from === e.id ? html`→ ${nameOf.get(a.to)}` : html`← ${nameOf.get(a.from)}`}${a.text ? html` <span class="muted">${a.text}</span>` : ''}</li>`)}</ul>` : ''}

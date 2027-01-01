@@ -38,6 +38,7 @@ Use another skill for these: `viz-changeset` for what a branch or PR changed, `h
 - **One question per page.** Put the answer in `summary`, and leave out what doesn't help to answer it.
 - **Small pictures.** Above about 12 boxes, put the detail into a box's `inside` diagram.
 - **Short labels.** One to three words on an arrow. Longer explanations go into `text`, which opens when the reader picks the part.
+- **Exact words on boxes.** Say what a thing is: an agent is not a model, a page is not a service. The reader takes the word above the title literally.
 - **Real things only.** Draw what you read or measured. Say in `note` where numbers come from and when, and what you could not find out. Made-up example data is labelled as such.
 - **Traces for what happens.** Name one or two paths the reader will want to follow.
 

@@ -45,16 +45,17 @@ describe('problems', () => {
     'a name that is not defined': ['root = Canvas("T", [\n  y\n])', /^2: "y" is used but never defined/],
     'a name that is not used': [`${page('Text("a")')}\ny = Text("b")`, /^3: "y" is defined but never used/],
     'an unknown component': [page('Txt("a")'), /^2: .*Unknown component "Txt"/],
-    'a wrong kind': [page('Diagram([a], [])\na = Box("A", "thing")'), /^3: .*"person", "code"/],
-    'an unknown option': [page('Diagram([a], [])\na = Box("A", "code", null, {outsid: true})'), /^3: Box has no option "outsid"/],
+    'a wrong kind': [page('Diagram([a], [])\na = Box("A", "thing")'), /^3: .*"person", "app"/],
+    'a kind that is too general': [page('Diagram([a], [])\na = Box("A", "code")'), /^3: .*"frontend", "backend"/],
+    'an unknown option': [page('Diagram([a], [])\na = Box("A", "service", null, {outsid: true})'), /^3: Box has no option "outsid"/],
     'too many arguments': [page('Text("a", "b")'), /^2: .*takes 1 arg/],
     'a component in the wrong place': [page('Diagram([Text("a")], [])'), /^2: Diagram takes one of Box, Choice, Frame, not Text/],
     'text in the wrong place': [page('Stats(["a"])'), /^2: Stats takes Stat, not "a"/],
-    'an arrow to a box outside the diagram': [page('Diagram([a], [Arrow(a, b)])\na = Box("A", "code")\nb = Box("B", "code")'), /^2: .*uses "b", which is not in the items/],
-    'an arrow to a box without a name': [page('Diagram([a], [Arrow(a, Box("B", "code"))])\na = Box("A", "code")'), /^2: .*without a name/],
-    'a box that is there twice': [page('Diagram([a, f], [])\na = Box("A", "code")\nf = Frame("F", [a])'), /^2: .*"a" is in it twice/],
-    'a diagram inside itself': [page('Diagram([a], [])\na = Box("A", "code", null, {inside: x})'), /"x" contains itself/],
-    'a trace with an arrow of its own': [page('Diagram([a, b], [Arrow(a, b)], {traces: [Trace("t", [Arrow(a, b)])]})\na = Box("A", "code")\nb = Box("B", "code")'), /by name/],
+    'an arrow to a box outside the diagram': [page('Diagram([a], [Arrow(a, b)])\na = Box("A", "service")\nb = Box("B", "service")'), /^2: .*uses "b", which is not in the items/],
+    'an arrow to a box without a name': [page('Diagram([a], [Arrow(a, Box("B", "service"))])\na = Box("A", "service")'), /^2: .*without a name/],
+    'a box that is there twice': [page('Diagram([a, f], [])\na = Box("A", "service")\nf = Frame("F", [a])'), /^2: .*"a" is in it twice/],
+    'a diagram inside itself': [page('Diagram([a], [])\na = Box("A", "service", null, {inside: x})'), /"x" contains itself/],
+    'a trace with an arrow of its own': [page('Diagram([a, b], [Arrow(a, b)], {traces: [Trace("t", [Arrow(a, b)])]})\na = Box("A", "service")\nb = Box("B", "service")'), /by name/],
     'a source that is none': [page('Source("a.ts:x")'), /^2: .*is not a source/],
     'missing values': [page('Lines(["a", "b"], [Line("l", [1])])'), /^2: .*"l" has 1 values for 2 labels/],
     'a row that is too short': [page('Table(["a", "b"], [["1"]])'), /^2: .*row 1 has 1 cells for 2 columns/],
@@ -63,15 +64,15 @@ describe('problems', () => {
     'a date that does not exist': [page('Timeline([Span("s", "2027-02-30")])'), /not a date/],
     'a month that does not exist': [page('Timeline([Span("s", "2027-13-01")])'), /not a date/],
     'nothing in a list': [page('Diagram([null], [])'), /^2: Diagram: null can't be in a list/],
-    'an arrow from nowhere': [page('Diagram([a], [b])\na = Box("A", "code")\nb = Arrow(null, a)'), /^4: /],
-    'a conversation of boxes without names': [page('Sequence([Box("A", "code"), Box("B", "code")], [Message(Box("A", "code"), Box("B", "code"), "hi")])'), /^2: .*different boxes/],
+    'an arrow from nowhere': [page('Diagram([a], [b])\na = Box("A", "service")\nb = Arrow(null, a)'), /^4: /],
+    'a conversation of boxes without names': [page('Sequence([Box("A", "service"), Box("B", "service")], [Message(Box("A", "service"), Box("B", "service"), "hi")])'), /^2: .*different boxes/],
     'an end before the start': [page('Timeline([Span("s", "2027-02-03", "2027-02-01")])'), /ends before it starts/],
     'a pick that is no option': [page('Compare(["a", "b"], [Row("r", ["1", "2"])], "c")'), /not an option/],
   };
   for (const [name, [text, expected]] of Object.entries(cases)) test(name, () => assert.match(problems(text).join('\n'), new RegExp(expected.source, 'm')));
 
   test('a mistake in a box used twice is reported once', () => {
-    assert.equal(problems(page('Diagram([a, b], [Arrow(a, b), Arrow(b, a)])\na = Box("A", "thing")\nb = Box("B", "code")')).filter(p => p.startsWith('3:')).length, 1);
+    assert.equal(problems(page('Diagram([a, b], [Arrow(a, b), Arrow(b, a)])\na = Box("A", "thing")\nb = Box("B", "service")')).filter(p => p.startsWith('3:')).length, 1);
   });
   test('comments, fences, brackets in text and statements over several lines are fine', () => {
     assert.deepEqual(problems('```\n# a "comment (\nroot = Canvas("T",\n  [x])\n\n// more\nx = Text("a ) ] \\" b")\n```\n'), []);

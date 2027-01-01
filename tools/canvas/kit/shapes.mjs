@@ -2,7 +2,16 @@
 import { html, markup } from '../src/html.mjs';
 import { textWidth, wrap } from '../src/text.mjs';
 
-export const KINDS = ['person', 'code', 'data', 'model', 'step'];
+/** What a box can be, by colour. The reader sees the word, so there is no general one like "code". */
+const FAMILIES = {
+  person: ['person'],
+  code: ['app', 'web', 'mobile', 'frontend', 'backend', 'service', 'server', 'api', 'job', 'command', 'library', 'module'],
+  data: ['database', 'file', 'storage', 'queue', 'cache'],
+  model: ['agent', 'model'],
+  step: ['step'],
+};
+export const KINDS = Object.values(FAMILIES).flat();
+export const familyOf = kind => Object.keys(FAMILIES).find(family => FAMILIES[family].includes(kind));
 export const MARKS = { new: 'good', changed: 'info', removed: 'neutral', problem: 'bad' };
 const PAD = 12, TITLE = 15, NOTE = 12, LABEL = 11, LABEL_SPACING = 1.1;
 
@@ -26,7 +35,7 @@ export function boxSize(box, narrow) {
 export function drawBox(box, { x, y, width, height }, id, narrow) {
   const { title, note } = boxText(box, narrow), line = kindLine(box), { label, mark, corner } = line, { more = {} } = box, top = y + titleTop(line);
   const says = [box.title, more.type ?? box.kind, more.mark, box.note, more.inside ? 'has an inside view' : ''].filter(Boolean).join(', ');
-  return html`<g class="node kind-${box.kind}${more.outside ? ' outside' : ''}${more.mark === 'removed' ? ' removed' : ''}" data-id="${id}" tabindex="0" role="button" aria-label="${says}"><rect x="${x}" y="${y}" width="${width}" height="${height}" rx="8"/>
+  return html`<g class="node kind-${familyOf(box.kind)}${more.outside ? ' outside' : ''}${more.mark === 'removed' ? ' removed' : ''}" data-id="${id}" tabindex="0" role="button" aria-label="${says}"><rect x="${x}" y="${y}" width="${width}" height="${height}" rx="8"/>
 ${label || mark ? html`<text class="kind" x="${x + PAD}" y="${y + 21}">${label}${mark ? html`<tspan class="tone-${MARKS[more.mark]}"${label ? markup(' dx="8"') : ''}>${mark}</tspan>` : ''}</text>` : ''}
 ${title.map((t, i) => html`<text class="name" x="${x + PAD}" y="${top + i * 19}">${t}</text>`)}
 ${note.map((t, i) => html`<text class="note" x="${x + PAD}" y="${top + title.length * 19 + i * 16}">${t}</text>`)}

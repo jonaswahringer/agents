@@ -35,7 +35,7 @@ describe('draw', () => {
   });
   test('whatever is written stays text', () => {
     const bad = '</script><img src=x onerror=alert(1)>\\"\'';
-    const result = draw(page(`Tabs([Tab("${bad}", [Text("${bad} [x](javascript:alert(1)) [y](https://a.b/\\"onclick=x)"), d]), Tab("b", [Table(["${bad}"], [["${bad}"]]), Bars([Bar("${bad}", 1)], {unit: "${bad}"})])])\nd = Diagram([a, c], [Arrow(a, c, "${bad}")], {title: "${bad}"})\na = Box("${bad}", "code", "${bad}", {type: "${bad}", text: "${bad}"})\nc = Choice("${bad}")`));
+    const result = draw(page(`Tabs([Tab("${bad}", [Text("${bad} [x](javascript:alert(1)) [y](https://a.b/\\"onclick=x)"), d]), Tab("b", [Table(["${bad}"], [["${bad}"]]), Bars([Bar("${bad}", 1)], {unit: "${bad}"})])])\nd = Diagram([a, c], [Arrow(a, c, "${bad}")], {title: "${bad}"})\na = Box("${bad}", "service", "${bad}", {type: "${bad}", text: "${bad}"})\nc = Choice("${bad}")`));
     assert.equal(result.status, 0, result.err);
     const html = readFileSync(join(space.folder, 'page.html'), 'utf8');
     assert.ok(html.split('&lt;/script&gt;&lt;img src=x').length > 10, 'the text is missing');
@@ -44,6 +44,11 @@ describe('draw', () => {
   });
 });
 
+test('a box says exactly what it is, in the colour of its group', () => {
+  assert.equal(draw(page('Diagram([a, b, c], [])\na = Box("A", "agent")\nb = Box("B", "database")\nc = Box("C", "service", null, {type: "payments"})')).status, 0);
+  const html = readFileSync(join(space.folder, 'page.html'), 'utf8');
+  for (const [colour, word] of [['model', 'AGENT'], ['data', 'DATABASE'], ['code', 'PAYMENTS']]) assert.match(html, new RegExp(`class="node kind-${colour}"[^]{0,300}>${word}<`));
+});
 test('small numbers stay apart, and sums have no rounding errors', () => {
   assert.equal(draw(page('Grid([Table(["n"], [[0.00001], [0.00002], [1234567.89], [1234567890123457]]), Bars([Bar("b", [0.1, 0.2])], {parts: ["p", "q"]})])')).status, 0);
   const html = readFileSync(join(space.folder, 'page.html'), 'utf8');
