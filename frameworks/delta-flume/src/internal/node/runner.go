@@ -16,6 +16,11 @@ type Runner interface {
 
 // Job is what an agent works on, and with.
 type Job struct {
+	// Run names this run of the unit. It is the same again when the node has
+	// been restarted, and another one when the unit comes back.
+	Run string
+	// Outputs are the kinds of output that the unit's vessel hands in.
+	Outputs []string
 	// Folder is where the runner can keep files of its own from one run of the
 	// unit to the next. The agent cannot read it.
 	Folder string

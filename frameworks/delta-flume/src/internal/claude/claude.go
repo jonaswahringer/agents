@@ -25,6 +25,9 @@ type Runner struct {
 	Program string
 	// Model is the model to use, or "" for the default.
 	Model string
+	// OnlyReads takes the tools away that could change something, such as for
+	// an agent that reviews.
+	OnlyReads bool
 }
 
 // oldest is the first version that the wall was tried with. An older one could
@@ -55,20 +58,41 @@ func Find(ctx context.Context) (Runner, error) {
 
 // Command is node.Runner's.
 func (r Runner) Command(job node.Job) (*exec.Cmd, error) {
+	cmd, err := r.Open(job)
+	if err != nil {
+		return nil, err
+	}
+	session, err := SessionOf(job)
+	if err != nil {
+		return nil, err
+	}
+	known, err := session.Known()
+	if err != nil {
+		return nil, err
+	}
+	prompt := job.Task
+	if known {
+		cmd.Args, prompt = append(cmd.Args, "--resume", session.ID), job.Update
+	} else {
+		cmd.Args = append(cmd.Args, "--session-id", session.ID)
+	}
+	cmd.Stdin = strings.NewReader(prompt)
+	return cmd, nil
+}
+
+// Open is the command without a session and a prompt, for a caller that leads
+// the agent through several of them.
+func (r Runner) Open(job node.Job) (*exec.Cmd, error) {
 	settings := filepath.Join(job.Folder, "claude.json")
 	check, err := webCheck()
 	if err != nil {
 		return nil, err
 	}
-	text, err := json.MarshalIndent(settingsFor(job, check), "", "  ")
+	text, err := json.MarshalIndent(r.settingsFor(job, check), "", "  ")
 	if err != nil {
 		return nil, err
 	}
 	if err := os.WriteFile(settings, text, 0o600); err != nil {
-		return nil, err
-	}
-	session, known, err := sessionOf(job)
-	if err != nil {
 		return nil, err
 	}
 	args := []string{
@@ -78,16 +102,10 @@ func (r Runner) Command(job node.Job) (*exec.Cmd, error) {
 		// Both can name programs that run outside the sandbox, and an agent
 		// can change the project's.
 		"--setting-sources", "", "--strict-mcp-config",
-		"--tools", strings.Join(toolsFor(job), ","),
+		"--tools", strings.Join(r.toolsFor(job), ","),
 	}
 	if r.Model != "" {
 		args = append(args, "--model", r.Model)
-	}
-	prompt := job.Task
-	if known {
-		args, prompt = append(args, "--resume", session), job.Update
-	} else {
-		args = append(args, "--session-id", session)
 	}
 	cmd := exec.Command(r.Program, args...)
 	cmd.Dir = job.Repo
@@ -104,11 +122,13 @@ func (r Runner) Command(job node.Job) (*exec.Cmd, error) {
 		// most.
 		"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1", "BASH_MAX_TIMEOUT_MS=600000",
 	)
-	cmd.Stdin = strings.NewReader(prompt)
 	return cmd, nil
 }
 
-func toolsFor(job node.Job) []string {
+func (r Runner) toolsFor(job node.Job) []string {
+	if r.OnlyReads {
+		return []string{"Read", "Glob", "Grep"}
+	}
 	tools := []string{"Bash", "Read", "Edit", "Write", "Glob", "Grep", "Task", "TodoWrite"}
 	if job.ReadsWeb {
 		tools = append(tools, "WebSearch", "WebFetch")
@@ -129,16 +149,17 @@ var registries = []string{
 // settingsFor is the wall around the agent. Claude Code's own tools stay in the
 // checkout and the unit's temporary folder, and its shell runs in a sandbox of the operating system. If that
 // sandbox is missing, Claude Code does not start.
-func settingsFor(job node.Job, webCheck string) any {
+func (r Runner) settingsFor(job node.Job, webCheck string) any {
 	type object = map[string]any
 	type list = []any
+	wall := WallFor(job)
 	return object{
 		"includeCoAuthoredBy": false, // the commits are the user's
 		"permissions": object{
 			// What is not allowed below would need a person's yes. Nobody is
 			// there, so it is refused, unless the hook below says yes.
 			"defaultMode": "default",
-			"allow":       toolsFor(job),
+			"allow":       r.toolsFor(job),
 			"deny":        []string{"Edit(/.git/**)", "Edit(/.claude/**)"},
 			// Where it writes a report before it hands it in.
 			"additionalDirectories":                []string{job.Temp},
@@ -163,14 +184,35 @@ func settingsFor(job node.Job, webCheck string) any {
 			"failIfUnavailable":        true,
 			"allowUnsandboxedCommands": false,
 			"autoAllowBashIfSandboxed": true,
-			"network":                  object{"allowedDomains": slices.Concat(job.Reach, registries)},
+			"network":                  object{"allowedDomains": wall.Domains},
 			"filesystem": object{
-				"denyRead":   private(job.Private),
-				"allowRead":  slices.Concat([]string{job.Repo}, job.MayRead, job.MayWrite, certificates()),
-				"allowWrite": job.MayWrite,
-				"denyWrite":  shared(),
+				"denyRead":   wall.DenyRead,
+				"allowRead":  wall.AllowRead,
+				"allowWrite": wall.AllowWrite, // and the checkout, without being told
+				"denyWrite":  wall.DenyWrite,
 			},
 		},
+	}
+}
+
+// Wall is what holds a command of the agent back. In each pair of folders, the
+// exception wins: AllowRead over DenyRead, and DenyWrite over AllowWrite.
+type Wall struct {
+	// Domains are all that a command can reach.
+	Domains             []string
+	DenyRead, AllowRead []string
+	// AllowWrite leaves out the checkout.
+	AllowWrite, DenyWrite []string
+}
+
+// WallFor is the wall around the commands of a job.
+func WallFor(job node.Job) Wall {
+	return Wall{
+		Domains:    slices.Concat(job.Reach, registries),
+		DenyRead:   private(job.Private),
+		AllowRead:  slices.Concat([]string{job.Repo}, job.MayRead, job.MayWrite, certificates()),
+		AllowWrite: job.MayWrite,
+		DenyWrite:  shared(),
 	}
 }
 
@@ -221,26 +263,36 @@ func certificates() (paths []string) {
 	return paths
 }
 
-// sessionOf is the unit's session, and whether Claude Code has it already.
-func sessionOf(job node.Job) (id string, known bool, err error) {
+// Session is a unit's conversation with Claude Code.
+type Session struct {
+	ID string
+	// Transcript is a pattern that finds the file Claude Code keeps it in. There
+	// is none before the session has begun.
+	Transcript string
+}
+
+// SessionOf is the unit's session. It stays the same from run to run.
+func SessionOf(job node.Job) (s Session, err error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return s, err
+	}
 	file := filepath.Join(job.Folder, "session")
 	text, err := os.ReadFile(file)
 	if errors.Is(err, os.ErrNotExist) {
 		b := make([]byte, 16)
 		rand.Read(b)
 		b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80 // a random UUID
-		id = fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
-		return id, false, os.WriteFile(file, []byte(id), 0o600)
+		text = fmt.Appendf(nil, "%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
+		err = os.WriteFile(file, text, 0o600)
 	}
-	if err != nil {
-		return "", false, err
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", false, err
-	}
-	found, err := filepath.Glob(filepath.Join(home, ".claude", "projects", "*", string(text)+".jsonl"))
-	return string(text), len(found) > 0, err
+	return Session{string(text), filepath.Join(home, ".claude", "projects", "*", string(text)+".jsonl")}, err
+}
+
+// Known says whether Claude Code has the session already.
+func (s Session) Known() (bool, error) {
+	found, err := filepath.Glob(s.Transcript)
+	return len(found) > 0, err
 }
 
 // Problem is node.Runner's. Claude Code ends its output with a line that says
