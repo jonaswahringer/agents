@@ -4,14 +4,14 @@ The diagram is only as good as what you read. Every box and arrow needs a place 
 
 ## Find out
 
-1. Note the question, the checkout and the commit. Read the repository's own instructions.
+1. Note the question, the checkout and the commit. Run `git fetch`, then compare it with the default branch (`git log --oneline HEAD..origin/main`). If it is behind or on another branch, say in `note` which one you drew. Read the repository's own instructions.
 2. Find what runs: entry points, services, jobs, and what starts them.
 3. Follow one real behaviour from its caller to where data is stored or sent. This shows more than a list of folders.
 4. Treat documents as claims. When they disagree with the code, draw the code and mention it.
 
 ## Draw
 
-Start with the overview, and stop there unless the question needs more. Put what only some readers want into `text`, which opens with a click. Go deeper only where it helps, with `inside`. The box opens in place, so the reader keeps the overview. What belongs to another system stays outside: list it in the overview, and use its name again inside:
+Start with the overview, and stop there unless the question needs more. Put what only some readers want into `text`, which opens with a click. Go deeper only where it helps, with `inside`. The box opens in place, so the reader keeps the overview. What belongs to another system stays outside: list it in the overview, and point at it from inside by its name in quotes:
 
 | Level | Boxes |
 | --- | --- |
@@ -29,7 +29,7 @@ These are the first three levels of C4. In C4, a container is an app or a data s
 - Show what happens when something goes wrong: who notices, who tries again and how often, and what the user sees. Add one real message.
 - An arrow points from the one that acts. Pick its `action` from the code: does the caller wait for an answer, change data, or hand something over and go on? The label says what it is about: "orders", "sign-in".
 - Give `source` to boxes and to arrows, as `path:10-30`. Look the line numbers up right before you write them. The reader gets a link to those lines on GitHub, and `canvas` refuses places that don't exist. It doesn't show code, so say in `text` what it does.
-- Name a `Trace` after the behaviour you followed, such as "a user signs in".
+- Name a `Trace` after the behaviour you followed, such as "a user signs in". To show its steps inside a box as well, give the `inside` diagram a trace with the same name. It takes over while the box is open.
 
 ## Stay honest
 

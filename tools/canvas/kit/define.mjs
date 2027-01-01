@@ -22,15 +22,16 @@ export const slot = name => {
   return schema;
 };
 
-/** The components a slot takes, or undefined if the schema is no slot. */
-export const allowedIn = schema => (slots.has(schema) ? GROUPS[slots.get(schema)] ?? [slots.get(schema)] : undefined);
+/** The components a slot takes, or undefined if the schema is no slot. Another kind of value can be allowed next to them. */
+export const allowedIn = schema => (slots.has(schema) ? GROUPS[slots.get(schema)] ?? [slots.get(schema)] : schema.def.options?.map(allowedIn).find(Boolean));
 
 /**
  * One component: what an agent can write, and how it is drawn.
  * props   zod schemas in the order of the arguments
- * check   (props, say, find) reports what a schema can't express; `find` looks up a place in code
+ * check   (props, say, find, around) reports what a schema can't express; `find` looks up a place in code
+ * names   (props) what the components inside this one can point at, as a Map from name to node. They get it as `around`
  * draw    (props, page, node) returns markup; `page.draw` draws the children
  */
-export const component = (name, description, { props, check, draw }) => ({
-  name, props, check, draw, definition: defineComponent({ name, description, props: z.object(props), component: null }),
+export const component = (name, description, { props, check, names, draw }) => ({
+  name, props, check, names, draw, definition: defineComponent({ name, description, props: z.object(props), component: null }),
 });

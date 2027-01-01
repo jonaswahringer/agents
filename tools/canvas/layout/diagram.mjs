@@ -69,6 +69,15 @@ function finish(graph, direction, narrow, { places, routes }) {
   return { ...crop(graph, places, routes), narrow, direction, clutter: crossings * CROSSING + bends * BEND + titles * TITLE };
 }
 
+/** The graph with what is in the opened box to the right of its title and not below it, so that no arrow from above runs through the title. */
+function besideTitle(graph, opened) {
+  const change = item => (item.id === opened ? { ...item, size: narrow => {
+    const size = item.size(narrow), { left, right } = size.padding;
+    return { ...size, padding: { top: right, right, bottom: right, left: Math.max(left, ...size.words.map(([, to]) => to + right)) } };
+  } } : item.items ? { ...item, items: item.items.map(change) } : item);
+  return { ...graph, items: graph.items.map(change) };
+}
+
 /** Arranges only the inside of the opened box, and makes room for it in the old arrangement. */
 async function grow(graph, before, old) {
   const { opened } = before;
@@ -86,9 +95,12 @@ async function grow(graph, before, old) {
   }
   // An arrow that comes in from above should not run through the words of the box.
   const past = Math.max(...frame.size(old.narrow).words.map(([, to]) => to)) + 16 - Math.min(...gates.filter(g => g.side === 'NORTH').map(g => g.at.x));
-  const content = async (direction, strategy, back) => {
-    const moved = gates.map(g => ({ ...g, at: { ...g.at, [cross]: g.at[cross] + back } }));
-    const result = await run({ items: [frame], arrows }, direction, old.narrow, strategy, { gates: moved, least: { width: was.width, height: was.height, [size]: was[size] + back } });
+  // If the box can't grow to the left, such arrows step aside just before it.
+  const { words } = frame.size(old.narrow), aside = new Map(gates.filter(g => g.side === 'NORTH' && words.some(([from, to]) => g.at.x > from - 6 && g.at.x < to + 6))
+    .sort((a, b) => a.at.x - b.at.x).map((g, i) => [g.arrow, { x: Math.max(...words.map(([, to]) => to)) + 16 + i * 16, before: 14 + i * 12 }]));
+  const content = async (direction, strategy, back, aside = new Map()) => {
+    const moved = gates.map(g => ({ ...g, at: aside.has(g.arrow) ? { ...g.at, x: aside.get(g.arrow).x } : { ...g.at, [cross]: g.at[cross] + back } }));
+    const result = await run({ items: [frame], arrows }, direction, old.narrow, strategy, { gates: moved, least: { width: Math.max(was.width, ...[...aside.values()].map(a => a.x + 16)), height: was.height, [size]: was[size] + back } });
     for (const g of gates) if (g.flip) result.routes.get(g.arrow).points.reverse();
     return result;
   };
@@ -100,6 +112,7 @@ async function grow(graph, before, old) {
       const inner = back ? await content(d, s, back) : first;
       for (const l of rooms({ graph: before.graph, arrangement: old }, graph, opened, inner, { x: 0, y: 0, [cross]: back })) found.push(finish(graph, old.direction, old.narrow, l));
     }
+    if (aside.size) for (const l of rooms({ graph: before.graph, arrangement: old }, graph, opened, await content(d, s, 0, aside), { x: 0, y: 0 }, aside)) found.push(finish(graph, old.direction, old.narrow, l));
   }
   return found;
 }
@@ -139,8 +152,8 @@ function cost({ width, height, narrow, clutter }, room) {
 
 /** See widths.mjs for what goes in and what comes out. */
 export async function arrange(graph, direction, before) {
-  const tries = (d, narrow, old) => Promise.all(STRATEGIES.map(async (s, i) => {
-    const found = finish(graph, d, narrow, await run(graph, d, narrow, s, { old }));
+  const tries = (d, narrow, old, asked = graph) => Promise.all(STRATEGIES.map(async (s, i) => {
+    const found = finish(graph, d, narrow, await run(asked, d, narrow, s, { old }));
     return { ...found, clutter: found.clutter + (i ? OTHER : 0) };
   }));
   /** The best for each width, which can be the same one. */
@@ -153,7 +166,7 @@ export async function arrange(graph, direction, before) {
     return [...chosen].map(([arrangement, widths]) => ({ ...arrangement, widths }));
   };
   if (before) return (await Promise.all(before.arrangements.map(async old => { // every width stays the way round it was, even if it has to scroll now
-    const choices = [...await grow(graph, before, old), ...await tries(old.direction, old.narrow, old)];
+    const choices = [...await grow(graph, before, old), ...await tries(old.direction, old.narrow, old), ...await tries(old.direction, old.narrow, old, besideTitle(graph, before.opened))];
     return choose(choices, old.widths, (a, width) => cost(a, width) + unrest(old, a, before.opened) * UNREST);
   }))).flat();
   const directions = direction ? [direction.toUpperCase()] : ['RIGHT', 'DOWN'];

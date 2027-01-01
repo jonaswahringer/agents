@@ -62,6 +62,17 @@ test('an arrow shows its action by tips, line and sign, and the key explains it'
   canvas('draw', local('../examples/arrows.canvas'), '-o', join(space.folder, 'page.html'));
   assert.equal(readFileSync(join(space.folder, 'page.html'), 'utf8').match(/<ul class="key">[^]*?<\/ul>/)[0].match(/<li>/g).length, 6);
 });
+test('a page can start with a box open', () => {
+  const file = local('../examples/architecture.canvas'), out = join(space.folder, 'page.html');
+  const shown = () => readFileSync(out, 'utf8').match(/<section class="view"[^>]*>/g).map(tag => !tag.includes('hidden'));
+  canvas('draw', file, '-o', out);
+  assert.deepEqual(shown(), [true, false]);
+  assert.equal(canvas('draw', file, '-o', out, '--open', 'redline chat').status, 0);
+  assert.deepEqual(shown(), [false, true]);
+  const { status, err } = canvas('draw', file, '-o', out, '--open', 'claude');
+  assert.equal(status, 1);
+  assert.match(err, /No box "claude" can be opened\. These can: redline chat/);
+});
 test('odd diagrams are drawn too', () => {
   const shop = 'a = Box("A", "service")\nb = Box("B", "service")\n', drawn = text => {
     const { status, err } = draw(page(text));

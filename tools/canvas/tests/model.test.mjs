@@ -68,6 +68,20 @@ c = Box("C", "module")
 e = Box("E", "module")`), ids()));
   assert.deepEqual(sceneOf(inside).links.map(l => [l.to.title, l.label, Boolean(l.continues)]), [['E', 'three', true], ['C', 'two', true], ['C', 'four', false]]);
 });
+test('an arrow that goes on inside keeps what there was to read, and a path of the same name goes on too', () => {
+  const [, inside] = systemsIn(systemOf(propsOf(`x = Diagram([a, b], [go], {traces: [Trace("t", [go]), Trace("other", [go])]})
+go = Arrow(a, b, "one", "asks", {text: "Why."})
+a = Box("A", "service")
+b = Box("B", "service", null, {inside: d})
+d = Diagram([c, e], [into, on], {traces: [Trace("t", [into, on])]})
+into = Arrow("a", c, "one", "asks")
+on = Arrow(c, e, "two", "asks")
+c = Box("C", "module")
+e = Box("E", "module")`), ids()));
+  const { links, paths } = sceneOf(inside);
+  assert.deepEqual(links.map(l => [l.from.title, l.to.title, l.text]), [['A', 'C', 'Why.'], ['C', 'E', undefined]]);
+  assert.deepEqual(paths.map(p => [p.title, p.steps.map(l => l.label)]), [['t', ['one', 'two']], ['other', ['one']]]);
+});
 test('a sequence is the same kind of thing, and its boxes have nothing to open', () => {
   const talk = conversationOf(propsOf(`x = Sequence([a, b], [Message(a, b, "hi"), Message(b, a, "yes", {reply: true})], "Talk")
 a = Box("A", "person", null, {text: "More.", source: "a.ts:1"})

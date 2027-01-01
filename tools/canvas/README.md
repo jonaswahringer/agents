@@ -23,7 +23,7 @@ db = Box("orders", "database", "Postgres")
 
 - **Point at a part** to light up what it is connected to. **Pick it** to read more about it right beside it, with links to the code. Boxes that say "details" and underlined labels have some.
 - **Tell arrows apart**: asking, reading, writing, sending, starting and using each look different, and a key explains those in the diagram.
-- **Open a box** that has a diagram inside. It grows in place, its parts show up in it, and arrows go on to the part they are about. Everything around it stays, and another click closes it. One box is open at a time, with the boxes it is in.
+- **Open a box** that has a diagram inside. It grows in place, its parts show up in it, and arrows go on to the part they are about. Everything around it stays, and another click closes it. One box is open at a time, with the boxes it is in. `canvas draw --open "box title"` makes a page that starts with one open.
 - **Follow a path** through a diagram, with numbered steps.
 - **Zoom and move** a diagram, **sort and search** a table, **read values** off a chart.
 

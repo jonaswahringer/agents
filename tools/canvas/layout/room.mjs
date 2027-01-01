@@ -20,9 +20,10 @@ function gap(places, leaves, axis, from, sign) {
 
 /**
  * Every arrangement that works. `before` is the graph when the box was closed, and `old` how it was arranged. `content` is the opened frame with what is in it and the lines from its border inwards,
- * and `back` how much of its growth goes to the left and to the top: { x, y }.
+ * `back` how much of its growth goes to the left and to the top: { x, y },
+ * and `aside` which arrows come in somewhere else than before: where from its left edge, and how far before the border they step aside: { x, before }.
  */
-export function rooms({ graph: before, arrangement: old }, graph, opened, content, back) {
+export function rooms({ graph: before, arrangement: old }, graph, opened, content, back, aside = new Map()) {
   const closed = old.places.get(opened), frame = content.places.get(opened), items = all(graph.items), within = new Set(all([items.find(i => i.id === opened)]).map(i => i.id));
   const box = { x: closed.x - back.x, y: closed.y - back.y, width: frame.width, height: frame.height }, s = sides(closed), n = sides(box);
   const leaves = items.filter(i => !i.items && !within.has(i.id)).map(i => i.id), around = items.filter(i => i.items && i.id !== opened && all([i]).some(k => k.id === opened));
@@ -46,6 +47,12 @@ export function rooms({ graph: before, arrangement: old }, graph, opened, conten
         if ((points[1][axis] - border) * sign < TIP || points.length === 2 && points[1][other] !== end[other]) return []; // no room for a tip, or a straight line whose other end moved aside
         points[0] = { ...end, [axis]: border };
         points[1] = { ...points[1], [other]: end[other] };
+        const step = aside.get(a.id);
+        if (step) {
+          const y = border - step.before, x = box.x + step.x;
+          if (y - points[1].y < TIP) return [];
+          points.splice(0, 1, { x, y: border }, { x, y }, { x: end.x, y });
+        }
         if (inner) points.unshift(...inner.points.slice(0, -1));
         if (!starts) points.reverse();
       }

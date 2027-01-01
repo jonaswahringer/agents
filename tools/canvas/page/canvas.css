@@ -80,7 +80,8 @@ button{font:500 13px/20px var(--mono);color:var(--ink);background:none;border:0;
 .frame.opened rect{stroke:var(--k-edge)}
 .frame.opened.on rect{stroke:var(--k)}
 /* An arrow that has to pass here goes behind the words. */
-.tier .node.head>rect{fill:var(--ground);stroke:none}
+.tier .node.head>rect{fill:transparent;stroke:none}
+.tier .node.head text{paint-order:stroke;stroke:var(--ground);stroke-width:6px;stroke-linejoin:round}
 .node.head:focus-visible>rect{stroke:var(--code)}
 .tier .frame-title{font-size:11px;letter-spacing:1.1px;fill:var(--muted);paint-order:stroke;stroke:var(--ground);stroke-width:6px;stroke-linejoin:round}
 .frame.on:not(.opened) rect{stroke:var(--highlight)}

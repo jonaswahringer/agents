@@ -26,12 +26,25 @@ for (const direction of ['right', 'down']) test(`a box that opens makes room and
   assert.deepEqual(after.flatMap(a => a.widths).toSorted(), ['l', 'm', 's'], 'each width once');
   for (const { widths, places, routes } of after) {
     const before = arrangements.find(a => a.widths.includes(widths[0])).places, x = places.get('x');
-    for (const id of ['p', 'q']) { const p = places.get(id); assert.ok(p.x >= x.x + 16 && p.y >= x.y + 40 && p.x + p.width <= x.x + x.width - 16 && p.y + p.height <= x.y + x.height - 16, `${id} is in the box`); }
+    for (const id of ['p', 'q']) { const p = places.get(id); assert.ok(p.x >= x.x + 16 && (p.y >= x.y + 40 || p.y >= x.y + 16 && p.x >= x.x + 100 - 16) && p.x + p.width <= x.x + x.width - 16 && p.y + p.height <= x.y + x.height - 16, `${id} is in the box`); }
     for (const [m, n] of [['a', 'b'], ['b', 'c'], ['b', 'd'], ['a', 'd']]) for (const at of ['x', 'y']) {
       const was = before.get(n)[at] - before.get(m)[at], is = places.get(n)[at] - places.get(m)[at];
       assert.ok(Math.sign(Math.round(was)) * Math.sign(Math.round(is)) >= 0, `${m} and ${n} changed sides`);
     }
     const end = routes.get('a-p').points.at(-1), p = places.get('p');
     assert.ok(end.x >= p.x - 1 && end.x <= p.x + p.width + 1 && end.y >= p.y - 1 && end.y <= p.y + p.height + 1, 'the arrow goes on to what is inside');
+  }
+});
+
+test('an arrow from above does not run through the words of a box that opens', async () => {
+  const size = () => ({ width: 200, padding: { ...PADDING, top: 70 }, words: [[12, 180]] }), b = { id: 'b', size: () => ({ width: 200, height: 70 }) };
+  const closed = { items: [box('a'), { id: 'x', size: () => ({ width: 200, height: 70 }) }, b], arrows: [arrow('a', 'x'), arrow('a', 'b')] };
+  const open = { items: [box('a'), { id: 'x', size, items: [box('p'), box('q')] }, b], arrows: [{ ...arrow('a', 'p'), continues: 'a-x' }, arrow('a', 'b'), arrow('p', 'q')] };
+  for (const { places, routes } of await arrange(open, 'down', { graph: closed, arrangements: await arrange(closed, 'down'), opened: 'x' })) {
+    const x = places.get('x'), { points } = routes.get('a-p');
+    points.slice(1).forEach((p, i) => {
+      const from = points[i], upright = Math.abs(from.x - p.x) < 1, top = Math.min(from.y, p.y), bottom = Math.max(from.y, p.y);
+      assert.ok(!(upright && p.x > x.x + 12 && p.x < x.x + 180 && top < x.y + 60 && bottom > x.y + 10), `through the title at ${p.x - x.x}`);
+    });
   }
 });

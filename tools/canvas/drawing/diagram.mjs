@@ -7,22 +7,23 @@ import { html, markup } from './html.mjs';
 import { prose } from './prose.mjs';
 import { drawBorder, drawKey, drawLink, drawPart, drawTitle, familyOf, linkLabelSize, partSize } from './shapes.mjs';
 
-/** A system with everything that opens from it. Each way it can look is in the page, and one shows at a time. */
-export async function drawDiagram(system, find) {
-  return figure(await drawViews(system), systemsIn(system).flatMap(s => drawDetails(s, find)));
+/** A system with everything that opens from it. Each way it can look is in the page, and one shows at a time. `opens` picks the first one by the title of its box. */
+export async function drawDiagram(system, { find, opens }) {
+  const systems = systemsIn(system), first = systems.find(s => s.opener && opens(s.opener.part.title)) ?? system;
+  return figure(await drawViews(system, first), systems.flatMap(s => drawDetails(s, find)));
 }
 
-export const drawSequence = conversation => figure([drawView(conversation, conversation, arrangeSequence(graphOf(conversation)))], []);
+export const drawSequence = conversation => figure([drawView(conversation, conversation, arrangeSequence(graphOf(conversation)), true)], []);
 
 const figure = (views, details) => html`<figure class="diagram" data-diagram>${views}
 ${details.length ? html`<div class="details" aria-live="polite"><button class="close" data-close aria-label="Close">×</button>${details}</div>` : ''}</figure>`;
 
 /** The view of a system, and after it those of what opens from it, which start from how it is arranged. */
-async function drawViews(system, closed) {
+async function drawViews(system, first, closed) {
   const scene = sceneOf(system), graph = graphOf(scene);
   const arrangements = await arrange(graph, scene.direction, closed && { ...closed, opened: system.opener.part.id });
-  const inner = partsIn(system).filter(part => part.inside).map(part => drawViews(part.inside, { graph, arrangements }));
-  return [drawView(system, scene, arrangements), ...(await Promise.all(inner)).flat()];
+  const inner = partsIn(system).filter(part => part.inside).map(part => drawViews(part.inside, first, { graph, arrangements }));
+  return [drawView(system, scene, arrangements, system === first), ...(await Promise.all(inner)).flat()];
 }
 
 const holds = part => part.form === 'frame' || part.open;
@@ -36,9 +37,9 @@ function graphOf({ parts, links }) {
   return { items: parts.map(item), arrows: links.map(l => ({ id: l.id, from: l.from.id, to: l.to.id, label: l.label ? linkLabelSize(l) : null, continues: l.continues })) };
 }
 
-function drawView({ id, opener }, scene, arrangements) {
+function drawView({ id }, scene, arrangements, shows) {
   const { title, links, paths } = scene;
-  return html`<section class="view" data-view="${id}"${opener ? markup(' hidden') : ''}>
+  return html`<section class="view" data-view="${id}"${shows ? '' : markup(' hidden')}>
 <header class="bar">${title ? html`<h3>${title}</h3>` : ''}
 ${paths.length ? html`<div class="chips" role="group" aria-label="Follow a path">${paths.map((p, i) => html`<button class="chip" data-trace="${i}" aria-pressed="false">${p.title}</button>`)}</div>` : ''}
 <div class="zoom" role="group" aria-label="Zoom"><button data-zoom="-1" aria-label="Zoom out">−</button><button data-zoom="1" aria-label="Zoom in">+</button></div></header>

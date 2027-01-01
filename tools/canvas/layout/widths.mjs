@@ -10,6 +10,7 @@ export const SMALLEST_SCALE = 0.75;
    graph        { items: [{ id, size(narrow) → {width, height}, inset: how far arrows stay away from its corners, if more than usual }
                           or a frame: { id, items, direction, size(narrow) → {width: at least, padding: {top, right, bottom, left},
                                                       words: [[from, to]], where its title and other words stand, from its left edge} }],
+                                                      What an opened box holds may also stand to the right of the words instead of below them.
                   arrows: [{ id, from, to, label: {width, height} | null, continues }] }   from and to can be frames, and the same
    before       { graph, arrangements, opened }   when a box opened: how it was, and the id of the box, which is a frame now.
                                                   Everything else stays as close as possible to where it was.
