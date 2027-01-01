@@ -60,7 +60,7 @@
       const seen = at.right > visible.left && at.left < visible.right && at.bottom > visible.top && at.top < visible.bottom;
       card.style.cssText = `left:${left}px;top:${top}px;width:${width}px${seen ? '' : ';visibility:hidden'}`;
       // The page grows with the card, because a frame around it cuts off what sticks out.
-      view.style.minHeight = `${top + card.offsetHeight + 8}px`;
+      if (seen) view.style.minHeight = `${top + card.offsetHeight + 8}px`;
     }
     function follow(button) {
       const chosen = button && button.getAttribute('aria-pressed') !== 'true' ? button : null;

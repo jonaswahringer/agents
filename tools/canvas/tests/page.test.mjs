@@ -149,6 +149,7 @@ describe.skipIf(!findBrowser())('in a browser', () => {
     assert.equal(Math.round(before.top - after.top), 20);
     await scroll(5000);
     assert.equal((await look()).shown, 'hidden');
+    assert.equal(await page.run(() => document.querySelector('.view').style.minHeight), '', 'hidden details leave a gap');
   });
 
   test('a box opens its inside view, and there is a way back', async () => {
