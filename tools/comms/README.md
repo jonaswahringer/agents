@@ -10,8 +10,9 @@ Browne's publisher (MIT), by way of
 [geekdada's Cloudflare Workers port](https://github.com/geekdada/postplan). It
 runs on the Mac mini `minj` as a launchd agent, on SQLite and the local
 filesystem, so nothing touches a cloud account. The stock `postplan` CLI talks
-to it unchanged — point it at this server's URL and it cannot tell the
-difference.
+to it unchanged — point version 0.0.6 at this server's URL and it cannot tell
+the difference. Do not use 0.0.26: it uploads to `/api/v2/uploads`, which comms
+does not have, and gets a 404.
 
 The worker source in `src/` is based on geekdada's port, with the changes
 below and local recording support. `src/adapters.js` supplies the bindings
@@ -184,8 +185,8 @@ under a sandboxing CSP, so it cannot run script.
 ## Publish a document
 
 ```sh
-npx postplan auth set <api-key> --api-url https://minj.tail794979.ts.net:8774
-npx postplan upload ./report.html --api-url https://minj.tail794979.ts.net:8774
+npx postplan@0.0.6 auth set <api-key> --api-url https://minj.tail794979.ts.net:8774
+npx postplan@0.0.6 upload ./report.html --api-url https://minj.tail794979.ts.net:8774
 ```
 
 Re-uploading the same path adds a version at the same URL; `--new` starts a
