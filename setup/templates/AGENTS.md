@@ -32,6 +32,8 @@ In zsh, a wildcard that matches nothing stops the command, even with `2>/dev/nul
 
 Put large temporary files in the temp folder your tool gives you, otherwise in `$TMPDIR`. Never in `~/.cache` or your home folder.
 
+Add folders that tools generate to the project's `.gitignore`. Never keep anything there that cannot be made again, because cleanups delete ignored folders.
+
 ## User input
 
 When you need user input, use the available user-input tool. Use an asynchronous tool when useful work can continue while waiting. If the answer is required before proceeding, wait for it before doing dependent work. If no user-input tool is available, ask in chat.
