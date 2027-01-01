@@ -57,7 +57,7 @@ The text is [OpenUI Lang](https://www.openui.com/). Only its parser is used, whe
 
 ### Update the third-party code
 
-Change the version in `vendor/package.json`, delete `vendor/bun.lock`, run `vendor/build.sh` (needs Bun and network), and run the tests. The licenses are in `vendor/LICENSES`.
+Change the version in `vendor/package.json`, delete `vendor/bun.lock`, run `vendor/build.sh` (needs Bun and network), and run the tests. CI builds the bundle again and fails when it isn't the committed one; `CI=1 bun test tests/vendor.test.mjs` does the same here. The licenses are in `vendor/LICENSES`.
 
 ## Tests
 
