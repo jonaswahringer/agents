@@ -39,7 +39,7 @@ ${details.length ? html`<div class="details" aria-live="polite"><button class="c
 /** Later parts lie on top: frames, arrows, the titles of frames, and then everything else. */
 function drawArrangement(system, { widths, narrow, width, height, places, routes, columns = [] }) {
   const parts = partsIn(system), frames = parts.filter(p => p.form === 'frame'), others = parts.filter(p => p.form !== 'frame');
-  return html`<svg class="tier ${widths.join(' ')}" viewBox="0 0 ${width} ${height}" data-width="${width}" style="max-width:${width}px;min-width:${Math.floor(width * SMALLEST_SCALE)}px" role="group" aria-label="${headingOf(system) ?? (columns.length ? 'Sequence' : 'Diagram')}">
+  return html`<svg class="tier ${widths.join(' ')}" viewBox="0 0 ${width} ${height}" data-width="${width}" style="max-width:${width}px;min-width:${Math.floor(width * SMALLEST_SCALE)}px" role="group" aria-label="${system.title ?? headingOf(system) ?? (columns.length ? 'Sequence' : 'Diagram')}">
 ${columns.map(({ x, top }) => html`<line class="life" x1="${x}" x2="${x}" y1="${top}" y2="${height}"/>`)}
 ${frames.map(p => drawPart(p, places.get(p.id), narrow))}
 ${system.links.map(l => drawLink(l, routes.get(l.id)))}

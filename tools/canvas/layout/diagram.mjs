@@ -59,11 +59,12 @@ function backward(arrows) {
 
 async function place(graph, direction, narrow) {
   const back = backward(graph.arrows);
+  const leastSize = width => (direction === 'DOWN' ? `(0,${width})` : `(${width},0)`); // ELK lays a downward diagram on its side, but not this size.
   const node = item => ({
     id: item.id,
     ...(item.items
       ? { children: item.items.map(node), // A frame does not take over the spacing of the diagram it is in.
-        layoutOptions: { ...SPACING, 'elk.padding': `[${Object.entries(item.padding).map(([side, size]) => `${side}=${size}`)}]`, 'elk.nodeSize.constraints': 'MINIMUM_SIZE', 'elk.nodeSize.minimum': `(${item.size(narrow).width},0)` } }
+        layoutOptions: { ...SPACING, 'elk.padding': `[${Object.entries(item.padding).map(([side, size]) => `${side}=${size}`)}]`, 'elk.nodeSize.constraints': 'MINIMUM_SIZE', 'elk.nodeSize.minimum': leastSize(item.size(narrow).width) } }
       : item.size(narrow)),
   });
   const result = await new ELK().layout({

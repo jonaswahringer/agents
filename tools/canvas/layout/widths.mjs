@@ -15,4 +15,5 @@ export const SMALLEST_SCALE = 0.75;
                   routes: Map id → {points, label: {x, y} | null},
                   columns?: [{x, top}] }                                     lines below the boxes of a sequence
    x and y count from the top left corner of the whole arrangement, also inside frames. A label's are its own corner.
-   Routes run from the edge of `from` to the edge of `to`, also when the layout had to turn an arrow around. */
+   Routes run from the edge of `from` to the edge of `to`, also when the layout had to turn an arrow around.
+   In a sequence they run between the lines below the boxes. */
