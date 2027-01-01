@@ -22,6 +22,29 @@ If drawing still fails after three tries, stop. Tell the user in plain words wha
 
 If the command is missing, `agents update` installs it. It needs Node 22 and no network.
 
+## Publish
+
+Comms is where finished pages are kept, with a link that also opens on the user's phone. Publish a page there when the user will come back to it, such as a report, a plan or an architecture, or when they ask for a link. Leave out drafts and variants. Still show it in the thread.
+
+1. Title it `<Project> · <topic>`, for example `Loki · network`. Comms sorts pages by the project in front of the dot.
+2. Draw it, look at it, then upload the HTML:
+
+   ```sh
+   npx postplan@0.0.6 upload <name>.html --api-url https://minj.tail794979.ts.net:8774
+   ```
+
+3. Give the user the link, and say that it opens only in their Tailscale network. Say so only after the upload worked.
+
+**To change a published page, keep its link.** Uploading the same file path again adds a version to the same link. If the files are gone, the link is enough:
+
+```sh
+curl -fsS <link> -o <name>.html && canvas text <name>.html > <name>.canvas
+# edit and draw, then, with the last part of the link as <id>:
+npx postplan@0.0.6 upload <name>.html --draft <id> --api-url https://minj.tail794979.ts.net:8774
+```
+
+If the upload says that the key is missing, or the service can't be reached, give the user the page without a link and say why. Setup is in the [comms README](../../../tools/comms/README.md).
+
 ## Choose what to draw
 
 | The user wants to know | Draw |

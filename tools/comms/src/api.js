@@ -356,6 +356,7 @@ function draftContentSecurityPolicy() {
     "script-src 'unsafe-inline'",
     "style-src 'unsafe-inline'",
     "img-src https: data:",
+    "font-src data:",
     "media-src 'self'",
     "connect-src 'none'",
     "base-uri 'none'",

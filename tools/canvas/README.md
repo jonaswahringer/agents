@@ -43,6 +43,8 @@ A page carries the text it was drawn from, without the comments, so it can be ch
 canvas text plan.html > plan.canvas
 ```
 
+This also works with a page downloaded from [comms](../comms/README.md), where finished pages are published. Comms tests itself with real Canvas pages, so a change here that it would refuse, or that would look different there, fails its tests.
+
 Pages from before this was added have no text in them, and the command says so. Whoever gets a page can read its text too.
 
 ## How it works

@@ -26,7 +26,8 @@ const URL_ATTRS = new Set([
 ]);
 
 const BLOCKED_PROTOCOLS = ["javascript:", "vbscript:", "file:"];
-const ALLOWED_SCRIPT_TYPES = new Set(["", "text/javascript", "application/javascript"]);
+// A browser never runs a JSON block. Canvas pages keep the text they were drawn from in one.
+const ALLOWED_SCRIPT_TYPES = new Set(["", "text/javascript", "application/javascript", "application/json"]);
 
 // Far above any real document (browsers themselves flatten around 512), but
 // well below where the recursive parse5 serializer used for the framed view
