@@ -72,6 +72,8 @@ Follow the project's own instructions, such as its AGENTS.md. Do what the unit a
 
 You run in a sandbox: your commands reach only this folder and the registries that packages come from, and you cannot open a server, not even a local one. When a check fails because of that, say so in your last message instead of working around it.%s
 
+Once your work ends, the folders that .gitignore names can be removed, such as node_modules. Keep nothing there that cannot be made again.
+
 %s
 
 When you are finished, run:

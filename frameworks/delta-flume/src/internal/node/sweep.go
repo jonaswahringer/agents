@@ -5,71 +5,183 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
 	"time"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/lock"
+	"github.com/jonaswahringer/delta-flume/src/internal/repo"
 )
 
-const (
-	// keep is how long the folder of a finished unit stays after its last run,
-	// and sweepEvery how often the node looks for older ones.
-	keep       = 30 * 24 * time.Hour
-	sweepEvery = 24 * time.Hour
-)
+// sweepEvery is how often the node looks for what can go.
+var sweepEvery = time.Minute
 
-// sweep removes old folders in the background, once a day. The work in the
-// folder of a unit that can still go on may exist nowhere else, so those stay
-// however old they are.
-func (n *Node) sweep(ctx context.Context, unfinished []string) {
-	if time.Since(n.swept) < sweepEvery {
+// held are the branches of the units that have a folder here.
+func (n *Node) held() (branches []string) {
+	entries, err := os.ReadDir(n.runs())
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		n.Log.Warn("cannot list the units' folders", "error", err)
+	}
+	for _, one := range entries {
+		branches = append(branches, branchOf(one.Name()))
+	}
+	return branches
+}
+
+// sweep cleans up in the background. Everything of a finished unit goes. The
+// others keep their work, and those that no agent works on lose what can be
+// made again while the disk is nearly full.
+func (n *Node) sweep(ctx context.Context, held, finished []string, running map[string]bool) {
+	if time.Since(n.swept) < sweepEvery || !n.sweeps.CompareAndSwap(false, true) {
 		return
 	}
 	n.swept = time.Now()
-	stay := map[string]bool{}
-	for _, branch := range unfinished {
-		stay[n.place(branch).folder] = true
-	}
 	n.sweeping.Go(func() {
-		if err := sweep(ctx, n.runs(), stay, time.Now().Add(-keep)); err != nil {
-			n.Log.Warn("cannot remove old folders", "error", err)
+		defer n.sweeps.Store(false)
+		var waiting []place
+		for _, branch := range held {
+			p := n.place(branch)
+			switch {
+			case ctx.Err() != nil:
+				return
+			case running[branch]:
+			case slices.Contains(finished, branch):
+				if err := p.discard(ctx); err != nil {
+					n.Log.Warn("cannot remove the folder of a finished unit", "branch", branch, "error", err)
+				}
+			default:
+				waiting = append(waiting, p)
+				if err := remove(p.trash()); err != nil { // the node ended halfway
+					n.Log.Warn("cannot empty the trash of a unit", "branch", branch, "error", err)
+				}
+			}
+		}
+		cleared, err := makeRoom(ctx, waiting, func() (bool, error) {
+			free, err := freeSpace(n.runs())
+			return free < n.MinFree, err
+		})
+		if err != nil {
+			n.Log.Warn("cannot make room on the disk", "error", err)
+		}
+		if cleared > 0 {
+			n.Log.Info("the disk was nearly full; removed what waiting units can make again", "units", cleared)
 		}
 	})
 }
 
-// sweep removes the folders that no run has used since a time, and that need
-// not stay.
-func sweep(ctx context.Context, runs string, stay map[string]bool, since time.Time) error {
-	all, err := os.ReadDir(runs)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
+// makeRoom removes what waiting units can make again while the disk is nearly
+// full, and says of how many. The one that was used longest ago goes first. It
+// looks at the disk after each, because files can share their space with others,
+// and then free less than their size.
+func makeRoom(ctx context.Context, waiting []place, full func() (bool, error)) (cleared int, err error) {
+	slices.SortFunc(waiting, func(a, b place) int { return a.used().Compare(b.used()) })
+	var failed []error
+	for _, p := range waiting {
+		if is, err := full(); err != nil || !is || ctx.Err() != nil {
+			failed = append(failed, err)
+			break
+		}
+		moved, err := p.moveOut(ctx)
+		if moved {
+			cleared++
+		}
+		failed = append(failed, err, remove(p.trash()))
 	}
+	return cleared, errors.Join(failed...)
+}
+
+func freeSpace(folder string) (int64, error) {
+	var disk syscall.Statfs_t
+	err := syscall.Statfs(folder, &disk)
+	return int64(disk.Bavail) * int64(disk.Bsize), err
+}
+
+// discard removes everything of a finished unit, and first ends what a node
+// that crashed has left running there.
+func (p place) discard(ctx context.Context) error {
+	held, err := p.claim(ctx)
 	if err != nil {
 		return err
 	}
-	var failed []error
-	for _, one := range all {
-		p := place{filepath.Join(runs, one.Name())}
-		if ctx.Err() != nil {
-			break
+	defer held.Close()
+	if p.ownTmp() != nil {
+		// Without the other folder, nobody would find this one again.
+		if err := remove(p.tmp()); err != nil {
+			return err
 		}
-		if stay[p.folder] || p.used().After(since) {
-			continue
-		}
-		held, err := lock.Take(p.lock())
-		if err != nil {
-			continue // in use
-		}
-		err = nil
-		if p.ownTmp() != nil {
-			err = remove(p.tmp())
-		}
-		// Without this folder, nobody would find the other one again.
-		if err == nil {
-			err = remove(p.folder)
-		}
-		failed = append(failed, err, held.Close())
 	}
-	return errors.Join(failed...)
+	return remove(p.folder)
+}
+
+// moveOut moves what can be made again into the trash: what package managers
+// have downloaded, and the folders that the project's .gitignore names. The task
+// tells the agent to keep nothing else there. Removing it can take long, and the
+// unit's next run need not wait for that.
+func (p place) moveOut(ctx context.Context) (moved bool, err error) {
+	held, err := lock.Take(p.lock())
+	if errors.Is(err, lock.ErrHeld) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer held.Close()
+	var out []string
+	if files, _ := os.ReadDir(p.cache()); len(files) > 0 {
+		out = append(out, p.cache())
+	}
+	ignored, err := repo.Ignored(ctx, p.repo())
+	if errors.Is(err, os.ErrNotExist) {
+		err = nil // no run has got as far as a checkout
+	}
+	for _, folder := range ignored {
+		out = append(out, filepath.Join(p.repo(), folder))
+	}
+	// The agent hears of it even when the node ends halfway.
+	if err := errors.Join(p.note(ignored), os.MkdirAll(p.trash(), 0o700)); err != nil {
+		return false, err
+	}
+	for i, folder := range out {
+		if err := os.Rename(folder, filepath.Join(p.trash(), strconv.Itoa(i))); err != nil {
+			return moved, err
+		}
+		moved = true
+	}
+	return moved, err
+}
+
+func (p place) trash() string { return filepath.Join(p.folder, "trash") }
+
+// notes is a file with the folders that were removed since the agent was last
+// here.
+func (p place) notes() string { return filepath.Join(p.folder, "removed") }
+
+func (p place) note(folders []string) error {
+	if len(folders) == 0 {
+		return nil
+	}
+	before, err := os.ReadFile(p.notes())
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	all := strings.Split(string(before), "\n")
+	for _, folder := range folders {
+		if line := "- " + folder; !slices.Contains(all, line) {
+			all = append(all, line)
+		}
+	}
+	return os.WriteFile(p.notes(), []byte(strings.TrimSpace(strings.Join(all, "\n"))), 0o600)
+}
+
+// missing tells an agent that goes on what is no longer there.
+func (p place) missing() string {
+	folders, err := os.ReadFile(p.notes())
+	if err != nil {
+		return ""
+	}
+	return "\n\nThis machine needed room while you were away, so these folders in your checkout are gone. Install or build again what you need of them:\n\n" + string(folders)
 }
 
 // used is when the last run was in the folder. One that never got to its agent

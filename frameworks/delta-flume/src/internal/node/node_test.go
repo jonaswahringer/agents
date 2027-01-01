@@ -29,6 +29,7 @@ func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) != "flume" {
 		grace = 200 * time.Millisecond
 		lookEvery, minute = 50*time.Millisecond, time.Second
+		sweepEvery = 20 * time.Millisecond
 		os.Setenv("A_SECRET", "x") // which no agent may see
 		var err error
 		if temps, err = os.MkdirTemp(temps, "dfl-test-"); err != nil {
@@ -78,6 +79,11 @@ type server struct {
 	away  int // how many more calls fail
 	// chokes is on an output that it cannot take in for now.
 	chokes string
+	// finished are branches that nobody needs any more.
+	finished []string
+	// old: it does not know that nodes say what they hold. holds is true once
+	// one has said so.
+	old, holds bool
 }
 
 func (s *server) Sync(_ context.Context, r api.Report) (api.Plan, error) {
@@ -87,10 +93,17 @@ func (s *server) Sync(_ context.Context, r api.Report) (api.Plan, error) {
 		s.away--
 		return api.Plan{}, errors.New("no server answers")
 	}
+	s.holds = len(r.Holds) > 0
+	if s.old && s.holds {
+		return api.Plan{}, new(client.Refused)
+	}
 	for _, e := range r.Ended {
 		s.end(e.Run, "ended: "+e.Reason)
 	}
-	return api.Plan{Work: slices.Clone(s.work)}, nil
+	if s.old {
+		return api.Plan{Work: slices.Clone(s.work)}, nil
+	}
+	return api.Plan{Work: slices.Clone(s.work), Finished: append([]string{}, s.finished...)}, nil
 }
 
 func (s *server) Done(_ context.Context, run api.Run) error { return s.said(run, "done") }
@@ -185,6 +198,7 @@ type world struct {
 	*server
 	folder, origin string
 	silence        time.Duration
+	minFree        int64
 	stop           func()
 }
 
@@ -214,7 +228,7 @@ func (w *world) start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	ended := make(chan error, 1)
 	go func() {
-		ended <- Run(ctx, Config{Server: w.server, Runner: shell{}, PullRequests: services{}, Reports: services{}, Folder: w.folder, Capacity: 2, Every: 20 * time.Millisecond, Silence: w.silence, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		ended <- Run(ctx, Config{Server: w.server, Runner: shell{}, PullRequests: services{}, Reports: services{}, Folder: w.folder, Capacity: 2, Every: 20 * time.Millisecond, Silence: w.silence, MinFree: w.minFree, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	}()
 	w.stop = sync.OnceFunc(func() {
 		cancel()
@@ -537,48 +551,175 @@ func TestOldPasses(t *testing.T) {
 	}
 }
 
-func TestSweep(t *testing.T) {
+// at is the folder of a piece of work.
+func (w *world) at(work api.Work) place {
+	return place{filepath.Join(w.folder, "runs", strings.ReplaceAll(strings.TrimPrefix(work.Branch, "vessel/"), "/", "_"))}
+}
+
+func there(path string) bool { _, err := os.Lstat(path); return err == nil }
+
+// TestFinishedUnits: everything of them goes, and only the server can say so.
+func TestFinishedUnits(t *testing.T) {
 	t.Parallel()
-	runs := t.TempDir()
-	for _, name := range []string{"old", "new", "used", "unfinished"} {
-		p := place{filepath.Join(runs, name)}
-		if err := errors.Join(p.makeTmp(), os.MkdirAll(filepath.Join(p.cache(), "mod"), 0o700), os.MkdirAll(filepath.Join(p.tmp(), "mod", "x"), 0o700), os.Chmod(filepath.Join(p.tmp(), "mod"), 0o500)); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(p.cache(), "mod", "x"), nil, 0o400); err != nil {
-			t.Fatal(err)
-		}
-		if err := errors.Join(os.Chmod(filepath.Join(p.cache(), "mod"), 0o500), os.WriteFile(p.log(), nil, 0o600)); err != nil {
-			t.Fatal(err)
-		}
-		if name != "new" {
-			long := time.Now().Add(-time.Hour)
-			if err := os.Chtimes(p.log(), long, long); err != nil {
-				t.Fatal(err)
-			}
-		}
+	w := newWorld(t)
+	// Go makes its modules read-only.
+	script := `mkdir -p "$GOPATH/mod" "$TMPDIR/x" && echo x > "$GOPATH/mod/x" && chmod -R a-w "$GOPATH/mod" && flume done`
+	t.Cleanup(func() { remove(w.folder) })
+	over, unknown := w.one("a", 1, script, ""), w.one("b", 1, script, "")
+	w.list(over, unknown)
+	w.hears("done", "done")
+	end := filepath.Join(t.TempDir(), "end")
+	// An agent can have a moment to go when its unit is over already. The name
+	// puts it in front of the others, so the node has come by it once they are gone.
+	running := w.one("0", 1, `touch ready; until [ -f '`+end+`' ]; do sleep 0.01; done; flume done`, "")
+	w.list(running)
+	if !w.until(func() bool { return there(filepath.Join(w.at(running).repo(), "ready")) }) {
+		t.Fatal("it did not start")
 	}
-	held, err := place{filepath.Join(runs, "used")}.claim(t.Context())
-	if err != nil {
+	w.mu.Lock()
+	// It can only name what the node has said that it holds.
+	w.finished = []string{running.Branch, over.Branch, "vessel/..", "vessel/maintenance/else"}
+	w.mu.Unlock()
+	if !w.until(func() bool { return !there(w.at(over).folder) && !there(w.at(over).tmp()) }) {
+		t.Error("something of a finished unit is left")
+	}
+	if p := w.at(unknown); !there(p.repo()) || !there(p.cache()) || !there(p.tmp()) || !there(filepath.Join(w.folder, "clones")) {
+		t.Error("something else went with it")
+	}
+	if err := os.WriteFile(end, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	defer held.Close()
-	if err := sweep(t.Context(), runs, map[string]bool{filepath.Join(runs, "unfinished"): true}, time.Now().Add(-time.Minute)); err != nil {
-		t.Error(err)
+	w.hears("done") // and was not killed
+	if !w.until(func() bool { return !there(w.at(running).folder) }) {
+		t.Error("the folder stays after its agent has ended")
 	}
-	for name, want := range map[string]bool{"old": false, "new": true, "used": true, "unfinished": true} {
-		if got := (place{filepath.Join(runs, name)}).ownTmp() != nil; got != want {
-			t.Errorf("the temporary folder of %s is there: %v, want %v", name, got, want)
-		}
+}
+
+// TestAnOlderServer: a node gets its work from one, whichever is updated first.
+func TestAnOlderServer(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.list(w.one("a", 1, `flume done`, ""))
+	w.hears("done")
+	holds := func(want bool) func() bool {
+		return func() bool { w.mu.Lock(); defer w.mu.Unlock(); return w.holds == want }
 	}
-	left, _ := os.ReadDir(runs)
-	var names []string
-	for _, one := range left {
-		names = append(names, one.Name())
-		os.Chmod(filepath.Join(runs, one.Name(), "cache", "mod"), 0o700) // so the test can clean up
+	if !w.until(holds(true)) {
+		t.Error("the node does not say what it holds")
 	}
-	if !slices.Equal(names, []string{"new", "unfinished", "used"}) {
-		t.Errorf("left are %v", names)
+	w.mu.Lock()
+	w.old = true
+	w.mu.Unlock()
+	if !w.until(holds(false)) {
+		t.Error("the node goes on with what the server refuses")
+	}
+	w.list(w.one("b", 1, `flume done`, ""))
+	w.hears("done")
+	if !holds(false)() {
+		t.Error("the node tries it again and again")
+	}
+}
+
+// TestAFullDisk: an agent at work loses nothing, and one that comes back finds
+// its work, and hears what is gone.
+func TestAFullDisk(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.stop()
+	w.minFree = 1 << 62
+	w.start()
+	go_, seen := filepath.Join(t.TempDir(), "go"), filepath.Join(t.TempDir(), "seen")
+	install := `echo node_modules > .gitignore && mkdir -p "web app/node_modules/.bin" && echo x > "web app/node_modules/.bin/x"`
+	work := w.one("a", 1, install+` && echo mine > work && touch ready && until [ -f '`+go_+`' ]; do sleep 0.01; done; flume ask why`, "cat > '"+seen+"' <<'END'")
+	installed := filepath.Join(w.at(work).repo(), "web app", "node_modules")
+	w.list(work)
+	if !w.until(func() bool { return there(filepath.Join(w.at(work).repo(), "ready")) }) {
+		t.Fatal("it did not start")
+	}
+	time.Sleep(10 * sweepEvery)
+	if !there(installed) {
+		t.Error("an agent at work lost its packages")
+	}
+	if err := os.WriteFile(go_, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.hears("asked: why")
+	if !w.until(func() bool { return !there(installed) && !there(w.at(work).trash()) }) {
+		t.Error("its packages are still there while it waits")
+	}
+	work.Run.Run = 2
+	w.list(work)
+	w.hears("ended: the agent stopped without saying that it was finished")
+	if got := w.file(seen); !strings.Contains(got, "\n- web app/node_modules") || w.file(filepath.Join(w.at(work).repo(), "work")) != "mine" {
+		t.Errorf("the agent heard %q", got)
+	}
+	os.Remove(seen)
+	work.Run.Run, work.Update = 3, "echo nothing; cat > '"+seen+"' <<'END'\nagain"
+	w.list(work)
+	w.hears("ended: the agent stopped without saying that it was finished")
+	if got := w.file(seen); got != "again" {
+		t.Errorf("it heard it twice: %q", got)
+	}
+}
+
+// TestMakeRoom: what was used longest ago goes first, and only until there is
+// room.
+func TestMakeRoom(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		full int // for how many looks the disk is
+		left []string
+	}{
+		"room enough": {0, []string{"busy", "middle", "new", "old"}},
+		"a little":    {2, []string{"busy", "middle", "new"}}, // of the busy one nothing goes
+		"more":        {3, []string{"busy", "new"}},
+		"never":       {100, []string{"busy"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := &world{T: t, origin: t.TempDir()}
+			var waiting []place
+			for i, name := range []string{"new", "middle", "old", "busy"} {
+				p := place{filepath.Join(w.origin, name)}
+				w.sh("git init -q " + name + "/repo && cd " + name + " && touch log && mkdir -p cache/x repo/dist repo/src && cd repo && echo dist > .gitignore && touch dist/x src/x && git add .gitignore")
+				used := time.Now().Add(-time.Duration(i) * time.Hour)
+				if err := os.Chtimes(p.log(), used, used); err != nil {
+					t.Fatal(err)
+				}
+				waiting = append(waiting, p)
+			}
+			held, err := waiting[3].claim(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer held.Close()
+			looks := 0
+			cleared, err := makeRoom(t.Context(), waiting, func() (bool, error) { looks++; return looks <= tc.full, nil })
+			if err != nil || cleared != 4-len(tc.left) {
+				t.Errorf("cleared %d units: %v", cleared, err)
+			}
+			var left []string
+			for _, p := range waiting {
+				dist, cache := there(filepath.Join(p.repo(), "dist")), there(p.cache())
+				if dist {
+					left = append(left, filepath.Base(p.folder))
+				}
+				if dist != cache || dist != (p.missing() == "") || !there(filepath.Join(p.repo(), "src", "x")) || !there(p.log()) || there(p.trash()) {
+					t.Errorf("%s has lost something else, or not everything", p.folder)
+				}
+			}
+			if slices.Sort(left); !slices.Equal(left, tc.left) {
+				t.Errorf("left are %v, want %v", left, tc.left)
+			}
+			bare := place{filepath.Join(w.origin, "bare")} // it has no checkout yet
+			if err := os.Mkdir(bare.folder, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			waiting = append(waiting, bare)
+			looks = 0
+			if again, err := makeRoom(t.Context(), waiting, func() (bool, error) { looks++; return looks <= tc.full && tc.full == 100, nil }); err != nil || again != 0 {
+				t.Errorf("cleared %d units that had nothing left: %v", again, err)
+			}
+		})
 	}
 }
 

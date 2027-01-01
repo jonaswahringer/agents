@@ -2,7 +2,7 @@
 
 How to add vessels to a project, whether it runs none yet or already has some. An agent does the work and asks a human at two points; a human can follow it alone.
 
-Result: one `<project>/.delta-flume/vessels/<type>/<instance>.md` per instance the human picks, a `.delta-flume/vessels/README.md` that lists them, and the AGENTS.md changes the human approved. After the merge, the delta-flume server gives each instance its work.
+Result: one `<project>/.delta-flume/vessels/<type>/<instance>.md` per instance the human picks, a `.delta-flume/vessels/README.md` that lists them, and the AGENTS.md and `.gitignore` changes the human approved. After the merge, the delta-flume server gives each instance its work.
 
 ```
 Survey ─► Page ─► Round 1: pick ─► Check the how ─► Round 2: decide ─► Write ─► Check ─► Hand off ─► merge ─► Switch on
@@ -49,9 +49,9 @@ Done when the human has picked at least one instance, or decided to stop.
 
 ## 3. Check the how
 
-Compare AGENTS.md and `.delta-flume/vessels/README.md` with what the picked instances' types need. Write one finding per issue, with its location and a proposed fix.
+Compare AGENTS.md, `.gitignore` and `.delta-flume/vessels/README.md` with what the picked instances' types need. Write one finding per issue, with its location and a proposed fix.
 
-**Gaps**: what an instance needs and neither file has.
+**Gaps**: what an instance needs and none of them has.
 
 | Need | Check | Goes in |
 |---|---|---|
@@ -59,6 +59,7 @@ Compare AGENTS.md and `.delta-flume/vessels/README.md` with what the picked inst
 | Runtime check | One named check proves the app works, beyond the tests. | AGENTS.md |
 | Off-limits | Generated, vendored, or externally owned files are named. | AGENTS.md |
 | Env vars and secrets | Each is named, with where it comes from. | AGENTS.md if every agent needs it, otherwise `.delta-flume/vessels/README.md` |
+| Ignored folders | `.gitignore` names every folder that the build and test commands fill, and none that holds something nobody can make again, such as notes. A node removes ignored folders of waiting units when its disk is nearly full. | `.gitignore` |
 | Instance procedures | Commands and steps only this instance uses, such as a sync script and its rules. | `.delta-flume/vessels/README.md` |
 
 **Complexity**: what costs reading time without changing what an agent does.
@@ -76,7 +77,7 @@ Back each finding with the repo, for example the script exists in the manifest.
 
 If AGENTS.md or `.delta-flume/vessels/README.md` contains a secret value, stop and tell the user at once.
 
-Done when every finding points to a line in AGENTS.md, `.delta-flume/vessels/README.md` or the repo.
+Done when every finding points to a line in AGENTS.md, `.gitignore`, `.delta-flume/vessels/README.md` or the repo.
 
 ## 4. Decide
 
@@ -104,7 +105,13 @@ Done when every instance section and every finding has an answer.
 
 1. For each picked instance, copy [templates/instance.md](templates/instance.md) to `<project>/.delta-flume/vessels/<type>/<instance>.md`, fill it from the answers, and remove the comments.
 2. If `<project>/.delta-flume/vessels/README.md` doesn't exist, copy [templates/vessels-readme.md](templates/vessels-readme.md) there, replace its placeholders and remove the comments. Add each new instance to Instances, with its trigger and where it runs.
-3. Apply the approved changes to AGENTS.md and `.delta-flume/vessels/README.md` and nothing else. Keep each file's existing structure and voice.
+3. Apply the approved changes to AGENTS.md, `.gitignore` and `.delta-flume/vessels/README.md` and nothing else. Keep each file's existing structure and voice.
+4. Above the folders you add to `.gitignore`, say why they are there:
+
+   ```gitignore
+   # Made by tools. delta-flume may remove these folders when its disk is nearly
+   # full, so keep nothing here that cannot be made again.
+   ```
 
 ## 6. Check
 

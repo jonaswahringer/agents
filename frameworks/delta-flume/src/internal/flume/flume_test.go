@@ -201,6 +201,38 @@ func TestEndedRuns(t *testing.T) {
 	}
 }
 
+// TestWhatIsFinished: a node may only remove what this server knows to be over.
+func TestWhatIsFinished(t *testing.T) {
+	w := newWorld(t)
+	k, gone := key("dependencies", "a"), key("dependencies", "gone")
+	w.submit(k, unit.Low)
+	w.sync("mini", api.Report{Capacity: 1}, "a")
+	first, lost := k.Branch(1), gone.Branch(1)
+	finished := func(want ...string) {
+		t.Helper()
+		plan, err := w.Sync(t.Context(), "mini", api.Report{Holds: []string{first, lost}})
+		if err != nil || !slices.Equal(plan.Finished, want) {
+			t.Errorf("finished are %v, want %v: %v", plan.Finished, want, err)
+		}
+	}
+	if plan, err := w.Sync(t.Context(), "mini", api.Report{}); err != nil || plan.Finished == nil {
+		t.Errorf("the node cannot tell that it may ask: %v", err)
+	}
+	finished() // it is running
+	w.step(k, func(u *unit.Unit) error { return u.Fail(w.now) })
+	finished()
+	w.step(k, func(u *unit.Unit) error { return u.Drop(w.now) })
+	finished(first)
+	// New work gets a new branch, so the old one stays over.
+	w.step(k, func(u *unit.Unit) error {
+		_, err := u.Receive(unit.Submission{Key: k, Message: "more"}, w.now)
+		return err
+	})
+	finished(first)
+	w.sync("mini", api.Report{Capacity: 1}, "a")
+	finished(first)
+}
+
 func TestANodeThatGoesAway(t *testing.T) {
 	w := newWorld(t)
 	asked, works := key("dependencies", "a"), key("dependencies", "b")

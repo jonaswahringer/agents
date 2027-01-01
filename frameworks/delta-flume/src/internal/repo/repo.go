@@ -157,9 +157,16 @@ const (
 
 // Git runs one git command in a folder. It never asks for a password.
 func Git(ctx context.Context, folder string, limit time.Duration, args ...string) (string, error) {
+	return git(ctx, folder, limit, "", args...)
+}
+
+func git(ctx context.Context, folder string, limit time.Duration, input string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", folder}, args...)...)
+	if input != "" {
+		cmd.Stdin = strings.NewReader(input)
+	}
 	cmd.Env = append(os.Environ(),
 		"GIT_TERMINAL_PROMPT=0",
 		// No other protocols: some of them run a command.

@@ -126,6 +126,10 @@ type Report struct {
 	// Ended are the runs that stopped without the agent saying it was
 	// finished. A node repeats one until the server has answered.
 	Ended []Ended `json:"ended"`
+	// Holds are the branches of the units that it has a folder of. A node sends
+	// them once it has got a Plan with Finished, because an older server refuses
+	// a report with a field that it does not know.
+	Holds []string `json:"holds,omitempty"`
 }
 
 // Run names one run of a unit.
@@ -151,8 +155,12 @@ type Plan struct {
 	// Work is all that the node should be running. It starts what is new, and
 	// stops what is not in it.
 	Work []Work `json:"work"`
-	// Unfinished are the branches of every unit that can still go on. A node
-	// must not remove what it has of them.
+	// Finished are those of the branches it holds that nobody needs any more. It
+	// must keep the others, because their work may exist nowhere else. It is
+	// never null.
+	Finished []string `json:"finished"`
+	// Unfinished are the branches of every unit that can still go on. It is for
+	// older nodes, which remove all others after 30 days.
 	Unfinished []string `json:"unfinished"`
 }
 

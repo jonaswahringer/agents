@@ -114,6 +114,9 @@ func (f *Flume) Sync(ctx context.Context, name string, report api.Report) (plan 
 			mine = append(mine, u)
 		}
 	}
+	if plan.Finished, err = f.finished(ctx, report.Holds, plan.Unfinished); err != nil {
+		return plan, err
+	}
 	unit.SortQueue(queue, f.Now(), f.RaiseEvery)
 	for _, u := range queue {
 		if len(mine) >= report.Capacity {
@@ -138,6 +141,26 @@ func (f *Flume) Sync(ctx context.Context, name string, report api.Report) (plan 
 	}
 	plan.Work, err = f.work(ctx, mine)
 	return plan, err
+}
+
+// finished are the branches whose units have landed, are closed, or went on with
+// new work on another branch since. A branch that no unit here ever had is not
+// one of them: this server may have lost it, and the node has the only copy.
+func (f *Flume) finished(ctx context.Context, held, unfinished []string) ([]string, error) {
+	over := []string{}
+	held = slices.DeleteFunc(slices.Clone(held), func(branch string) bool { return slices.Contains(unfinished, branch) })
+	if len(held) == 0 {
+		return over, nil
+	}
+	all, err := f.Store.Units(ctx)
+	for _, u := range all {
+		for run := 1; run <= u.Run; run++ {
+			if branch := u.Key.Branch(run); slices.Contains(held, branch) {
+				over = append(over, branch)
+			}
+		}
+	}
+	return over, err
 }
 
 // ended records that a run stopped early. A unit that has moved on since is

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/api"
@@ -53,7 +54,9 @@ type Config struct {
 	// instances can need of this machine.
 	Capacity int
 	Has      []string
-	Log      *slog.Logger
+	// MinFree is how many bytes of the disk should stay free.
+	MinFree int64
+	Log     *slog.Logger
 	// Every is how often the node reports to the server.
 	Every time.Duration
 	// Silence is after how long an agent that prints nothing is stopped.
@@ -75,8 +78,12 @@ type Node struct {
 	mu     sync.Mutex
 	agents []*agent
 
+	// sweeps is true while a sweep goes on in the background.
+	sweeps   atomic.Bool
 	sweeping sync.WaitGroup
 	swept    time.Time
+	// mayAsk is true while the server can say which units are finished.
+	mayAsk bool
 }
 
 // agent is one run on this machine, from the preparation of its folder on.
@@ -212,6 +219,10 @@ func Run(ctx context.Context, c Config) error {
 // answer.
 func (n *Node) sync(ctx context.Context) error {
 	report := api.Report{Capacity: n.Capacity, Has: n.Has, Ended: []api.Ended{}}
+	held := n.held()
+	if n.mayAsk {
+		report.Holds = held
+	}
 	reported := map[*agent]bool{}
 	var stuck error
 	for _, a := range n.all() {
@@ -228,10 +239,10 @@ func (n *Node) sync(ctx context.Context) error {
 		}
 	}
 	plan, err := n.Server.Sync(ctx, report)
+	n.mayAsk = err == nil && plan.Finished != nil
 	if err != nil {
 		return err
 	}
-	n.sweep(ctx, plan.Unfinished)
 	listed := map[api.Run]bool{}
 	for _, w := range plan.Work {
 		listed[w.Run] = true
@@ -257,8 +268,10 @@ func (n *Node) sync(ctx context.Context) error {
 		// A new run waits until the one before it has left the folder.
 		if listed[w.Run] && !busy[w.Branch] && w.Task != "" {
 			n.agents = append(n.agents, n.start(ctx, w))
+			busy[w.Branch] = true
 		}
 	}
+	n.sweep(ctx, held, plan.Finished, busy)
 	return stuck
 }
 
