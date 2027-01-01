@@ -5,7 +5,7 @@ import { component, slot, z } from './define.mjs';
 export const TONES = ['neutral', 'info', 'good', 'warning', 'bad'];
 const SERIES = ['code', 'data', 'model', 'highlight'];
 
-const inUnit = (text, unit = '') => (/^[$€£]$/.test(unit) ? `${text.startsWith('−') ? '−' : ''}${unit}${text.replace('−', '')}` : `${text}${/^\p{L}{2}/u.test(unit) ? '\u00a0' : ''}${unit}`);
+const inUnit = (text, unit = '') => (/^[$€£]$/.test(unit) ? `${text.startsWith('−') ? '−' : ''}${unit}${text.replace('−', '')}` : `${text}${/^\p{L}{2}/u.test(unit.normalize()) ? '\u00a0' : ''}${unit}`);
 /** Shows every number as it was written. 15 digits drop what adding up fractions leaves behind. */
 const write = (value, unit, options) => inUnit(value.toLocaleString('en-US', { ...(Number.isInteger(value) ? { maximumFractionDigits: 4 } : { maximumSignificantDigits: 15 }), ...options }).replace('-', '−'), unit);
 /** Ticks stay short: 20K instead of 20,000. */

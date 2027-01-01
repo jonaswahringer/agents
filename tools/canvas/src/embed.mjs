@@ -5,7 +5,7 @@ export const embed = text => `<script type="application/json" id="canvas-text">$
 
 /** The text a page was drawn from, or null if it has none that can be read. Other tools may write the tags differently. */
 export function extract(page) {
-  const found = [...page.matchAll(/<script\b[^>]*\bid=["']?canvas-text\b[^>]*>([^<]*)<\/script\s*>/gi)].at(-1);
+  const found = [...page.matchAll(/<script\b[^>]*\sid\s*=\s*["']?canvas-text(?=["'\s>])[^>]*>([^<]*)<\/script\s*>/gi)].at(-1);
   try {
     const text = JSON.parse(found[1]);
     return typeof text === 'string' ? text : null;

@@ -45,7 +45,7 @@ async function printText(file) {
 
 async function make(command, file) {
   const text = open(file);
-  const { read } = await import('./src/read.mjs');
+  const { read, withoutComments } = await import('./src/read.mjs');
   const { openFolder } = await import('./src/places.mjs');
   const find = openFolder(options.repo);
   const { root, problems } = read(text, find);
@@ -53,7 +53,8 @@ async function make(command, file) {
   if (command === 'check') return console.log(`${file}: no problems`);
 
   const { drawPage } = await import('./src/draw.mjs');
-  const page = await drawPage(root, { find, text });
+  // Comments are notes of the author. Nobody expects them in a page that gets shared.
+  const page = await drawPage(root, { find, text: withoutComments(text) });
   const out = resolve(options.out ?? join(dirname(file), `${basename(file, extname(file))}.html`));
   if (out === resolve(file)) fail(`${file} would be overwritten. Pick another file with -o`);
   writeFileSync(out, page);

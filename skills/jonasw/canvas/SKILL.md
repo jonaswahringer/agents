@@ -16,7 +16,7 @@ You describe what to show in a short text file. The `canvas` command turns it in
 
 To change a picture, edit the `.canvas` file and draw it again. Never edit the page. If the file is gone, `canvas text <page>.html > <name>.canvas` gets it back from the page. T3 Code keeps the pages it showed as `~/.t3/userdata/attachments/<attachmentId>.html`, with the id that `html_render` returned. Before you draw an old one again, check that its facts and `source` lines still hold.
 
-Anyone who gets the page can read its text, comments included, so keep private notes out of it.
+Anyone who gets the page can read its text. Comments (lines that start with #) stay out of it.
 
 If drawing still fails after three tries, stop. Tell the user in plain words what doesn't work and show the messages. Never show an older page as if it were the new one.
 

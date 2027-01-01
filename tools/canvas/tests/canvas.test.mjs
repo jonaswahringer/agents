@@ -64,7 +64,7 @@ test('an arrow shows its action by tips, line and sign, and the key explains it'
 });
 test('a unit that is a word stands apart from its number', () => {
   const shown = unit => { draw(page(`Bars([Bar("b", 3)], {unit: "${unit}"})`)); return /class="bar-value">([^<]*)</.exec(readFileSync(join(space.folder, 'page.html'), 'utf8'))[1]; };
-  assert.deepEqual(['lines', 'MB', 's', '%', '$'].map(shown), ['3\u00a0lines', '3\u00a0MB', '3s', '3%', '$3']);
+  assert.deepEqual(['lines', 'e\u0301tapes', 'MB', 's', '%', '$'].map(shown), ['3\u00a0lines', '3\u00a0e\u0301tapes', '3\u00a0MB', '3s', '3%', '$3']);
 });
 test('small numbers stay apart, and sums have no rounding errors', () => {
   assert.equal(draw(page('Grid([Table(["n"], [[0.00001], [0.00002], [1234567.89], [1234567890123457]]), Bars([Bar("b", [0.1, 0.2])], {parts: ["p", "q"]})])')).status, 0);
@@ -74,12 +74,17 @@ test('small numbers stay apart, and sums have no rounding errors', () => {
 
 describe('a page carries its text', () => {
   const back = file => canvas('text', file);
+  const drawn = text => { const { status, err } = draw(text); assert.equal(status, 0, err); return back(join(space.folder, 'page.html')); };
   test('exactly as it was written', () => {
-    const text = `# private? </script><!-- "quotes" \\u003c $& ü 🎨\r\n${page('Text("a\\nb <script id=\\"canvas-text\\">")')}\n\n`;
-    assert.equal(draw(text).status, 0);
-    const result = back(join(space.folder, 'page.html'));
+    const text = `\n${page(String.raw`Text("a\nb </script><!-- \"quotes\" \\u003c $& # // ü 🎨 <script id=\"canvas-text\">\\")`)}\r\n\n`;
+    const result = drawn(text);
     assert.equal(result.status, 0, result.err);
     assert.equal(result.out, text);
+  });
+  test('without the comments', () => {
+    const text = '# secret 1\nroot = Canvas("T", [ # secret "2\n  // secret 3\n  x // secret 4\n])\n\n  # secret 5\nx = Text("https://a.b/#c\n# not a comment")\n# secret 6';
+    assert.equal(drawn(text).out, '\nroot = Canvas("T", [\n\n  x\n])\n\n\nx = Text("https://a.b/#c\n# not a comment")\n');
+    assert.ok(!readFileSync(join(space.folder, 'page.html'), 'utf8').includes('secret'));
   });
   test('so it can be drawn again without the file', () => {
     const [first, second] = ['first', 'second'].map(name => join(space.folder, `${name}.html`));
@@ -92,11 +97,11 @@ describe('a page carries its text', () => {
   test('also when another tool wrote the tags its own way', () => {
     const text = page('Text("a")');
     draw(text);
-    const html = readFileSync(join(space.folder, 'page.html'), 'utf8').replace('type="application/json" id="canvas-text"', "ID='canvas-text' type='application/json'").replace('</script>', '</SCRIPT >');
+    const html = readFileSync(join(space.folder, 'page.html'), 'utf8').replace('type="application/json" id="canvas-text"', "ID = 'canvas-text' type='application/json'").replace('</script>', '</SCRIPT ><script id="canvas-text-backup">"wrong"</script><script data-id="canvas-text">"wrong"</script>');
     assert.equal(back(space.file('tidy.html', html)).out, text);
   });
   test('and other files are refused', () => {
-    for (const inside of ['<script>1</script>', '<script id="canvas-text"></script>', '<script id="canvas-text">{}</script>', '<script id="canvas-text">"a']) {
+    for (const inside of ['<script>1</script>', ...['</script>', '{}</script>', '"a'].map(rest => `<script type="application/json" id="canvas-text">${rest}`)]) {
       const { status, out, err } = back(space.file('other.html', inside));
       assert.deepEqual([status, out], [1, ''], inside);
       assert.match(err, /^[^\n]*other\.html has no canvas text[^\n]*\n$/, inside);

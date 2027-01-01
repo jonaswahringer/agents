@@ -37,13 +37,13 @@ On the page it is a link to those lines on GitHub, in the version that was drawn
 
 ## Change a page later
 
-A page carries the text it was drawn from, so it can be changed when the `.canvas` file is gone:
+A page carries the text it was drawn from, without the comments, so it can be changed when the `.canvas` file is gone:
 
 ```sh
 canvas text plan.html > plan.canvas
 ```
 
-Pages from before this was added have no text in them, and the command says so. Whoever gets a page can read its text too, including the comments.
+Pages from before this was added have no text in them, and the command says so. Whoever gets a page can read its text too.
 
 ## How it works
 

@@ -7,7 +7,7 @@ const file = path => readFileSync(new URL(path, import.meta.url));
 const font = (family, path) => `@font-face{font-family:"${family}";font-weight:100 900;font-display:block;src:url(data:font/woff2;base64,${file(path).toString('base64')}) format("woff2")}`;
 const kit = new Map(COMPONENTS.map(c => [c.name, c]));
 
-/** Turns a tree without problems into one HTML file that needs nothing else. `text` is what the tree was read from. */
+/** Turns a tree without problems into one HTML file that needs nothing else. `text` is what the page carries to be drawn again. */
 export async function drawPage(root, { find, text }) {
   let ids = 0;
   const page = {
