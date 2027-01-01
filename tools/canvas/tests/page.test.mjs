@@ -121,6 +121,36 @@ describe.skipIf(!findBrowser())('in a browser', () => {
     }
   });
 
+  test('a click anywhere on an arrow leaves that spot free, so a second one closes the details', async () => {
+    const page = await open('architecture', { width: 360, height: 1400 });
+    const click = async () => {
+      const { x, y } = await page.run(() => {
+        const line = [...document.querySelectorAll('.arrow.more .hit')].find(l => l.getClientRects().length), at = line.getPointAtLength(line.getTotalLength() - 14), m = line.getScreenCTM();
+        return { x: at.x * m.a + m.e, y: at.y * m.d + m.f };
+      });
+      for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await page.call('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+    };
+    await click();
+    assert.equal(await detail(page), 'redline chat → claude');
+    await click();
+    assert.equal(await detail(page), null);
+  });
+
+  test('details move with the picture', async () => {
+    const page = await open('architecture', { width: 360, height: 1400 });
+    await page.click('[data-zoom="1"]');
+    await page.click('[data-zoom="1"]');
+    await page.click(await NODE(page, 'page'));
+    const look = () => page.run(() => { const c = document.querySelector('.details.placed'); return { top: c.getBoundingClientRect().top, shown: getComputedStyle(c).visibility }; });
+    const before = await look();
+    const scroll = by => page.run(by => new Promise(done => { const p = document.querySelector('.pan'); p.scrollTop += by; requestAnimationFrame(() => requestAnimationFrame(done)); }), by);
+    await scroll(20);
+    const after = await look();
+    assert.equal(Math.round(before.top - after.top), 20);
+    await scroll(5000);
+    assert.equal((await look()).shown, 'hidden');
+  });
+
   test('a box opens its inside view, and there is a way back', async () => {
     const page = await open('architecture');
     await page.click('.corner[data-open]');

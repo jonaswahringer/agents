@@ -15,10 +15,12 @@ export const familyOf = kind => Object.keys(FAMILIES).find(family => FAMILIES[fa
 export const MARKS = { new: 'good', changed: 'info', removed: 'neutral', problem: 'bad' };
 const PAD = 12, TITLE = 15, NOTE = 12, LABEL = 11, LABEL_SPACING = 1.1;
 
-const kindLine = ({ kind, more = {} }) => ({ label: (more.type ?? (kind === 'step' ? '' : kind)).toUpperCase(), mark: more.mark?.toUpperCase(), corner: more.inside ? 'open →' : more.text || more.source ? 'details' : '' });
+const kindLine = ({ kind, more = {} }) => ({ label: (more.type ?? (kind === 'step' ? '' : kind)).toUpperCase(), mark: more.mark?.toUpperCase(), corners: [more.inside && 'open →', (more.text || more.source) && 'details'].filter(Boolean) });
 const labelWidth = text => textWidth(text, LABEL, LABEL_SPACING);
 /** Where the title starts. A step says nothing about itself, so it has no line above its title. */
-const titleTop = ({ label, mark, corner }) => (label || mark || corner ? 42 : 25);
+const titleTop = ({ label, mark, corners }) => (label || mark || corners.length ? 42 : 25);
+/** How much of the first line the corners take, from the right. */
+const cornerWidth = corners => corners.reduce((sum, c) => sum + 14 + labelWidth(c), 0);
 
 function boxText(box, narrow) {
   const room = narrow ? 128 : 180;
@@ -26,20 +28,20 @@ function boxText(box, narrow) {
 }
 
 export function boxSize(box, narrow) {
-  const { title, note } = boxText(box, narrow), line = kindLine(box), { label, mark, corner } = line;
-  const first = labelWidth(label) + (mark ? 8 + labelWidth(mark) : 0) + (corner ? 14 + labelWidth(corner) : 0);
+  const { title, note } = boxText(box, narrow), line = kindLine(box), { label, mark, corners } = line;
+  const first = labelWidth(label) + (mark ? 8 + labelWidth(mark) : 0) + cornerWidth(corners);
   const widest = Math.max(first, ...title.map(t => textWidth(t, TITLE)), ...note.map(t => textWidth(t, NOTE)));
   return { width: Math.max(108, Math.ceil(widest) + PAD * 2), height: titleTop(line) - 4 + title.length * 19 + (note.length ? 3 + note.length * 16 : 0) };
 }
 
 export function drawBox(box, { x, y, width, height }, id, narrow) {
-  const { title, note } = boxText(box, narrow), line = kindLine(box), { label, mark, corner } = line, { more = {} } = box, top = y + titleTop(line);
+  const { title, note } = boxText(box, narrow), line = kindLine(box), { label, mark, corners } = line, { more = {} } = box, top = y + titleTop(line);
   const says = [box.title, more.type ?? box.kind, more.mark, box.note, more.inside ? 'has an inside view' : ''].filter(Boolean).join(', ');
   return html`<g class="node kind-${familyOf(box.kind)}${more.outside ? ' outside' : ''}${more.mark === 'removed' ? ' removed' : ''}" data-id="${id}" tabindex="0" role="button" aria-label="${says}"><rect x="${x}" y="${y}" width="${width}" height="${height}" rx="8"/>
 ${label || mark ? html`<text class="kind" x="${x + PAD}" y="${y + 21}">${label}${mark ? html`<tspan class="tone-${MARKS[more.mark]}"${label ? markup(' dx="8"') : ''}>${mark}</tspan>` : ''}</text>` : ''}
 ${title.map((t, i) => html`<text class="name" x="${x + PAD}" y="${top + i * 19}">${t}</text>`)}
 ${note.map((t, i) => html`<text class="note" x="${x + PAD}" y="${top + title.length * 19 + i * 16}">${t}</text>`)}
-${corner ? html`<text class="corner" x="${x + width - PAD}" y="${y + 21}" text-anchor="end"${more.inside ? markup(' data-open') : ''}>${corner}</text>` : ''}</g>`;
+${corners.map((c, i) => html`<text class="corner" x="${x + width - PAD - cornerWidth(corners.slice(0, i))}" y="${y + 21}" text-anchor="end"${c === 'details' ? '' : markup(' data-open')}>${c}</text>`)}</g>`;
 }
 
 const question = (choice, narrow) => wrap(choice.question, 13, narrow ? 110 : 150);
@@ -89,10 +91,10 @@ export function drawArrow({ text, action, dashed, more }, points, label, { id, f
   return html`<g class="arrow${dashed || ACTIONS[action]?.dashed ? ' dashed' : ''}${more ? ' more' : ''}" data-id="${id}" data-from="${from}" data-to="${to}"${more ? markup(' tabindex="0" role="button"') : ''}>${more ? html`<path class="hit" d="${curve(points)}"/>` : ''}<path class="line" d="${curve(points)}"/>${back ? tip(points[0], points[1], true) : ''}${tip(points.at(-1), points.at(-2))}${label ? html`${sign(action, label.x + 4, label.y + 8)}<text class="label" x="${x}" y="${label.y + 12}">${text}</text>${more ? html`<line class="under" x1="${x}" x2="${x + textWidth(text, NOTE)}" y1="${label.y + 16}" y2="${label.y + 16}"/>` : ''}` : ''}<g class="number" transform="translate(${start.x} ${start.y})" hidden><rect y="-8" height="16" rx="2"/><text y="4" text-anchor="middle"></text></g></g>`;
 }
 
-/** Explains the arrows of a diagram, as long as it has different ones. */
+/** Explains the arrows a diagram has. */
 export function drawKey(actions) {
   const used = Object.keys(ACTIONS).filter(a => actions.includes(a));
-  if (used.length < 2) return '';
+  if (!used.length) return '';
   const ends = [{ x: 1, y: 8 }, { x: 45, y: 8 }];
   return html`<ul class="key">${used.map(a => html`<li><svg width="${46 + indent(a) + 4}" height="16" aria-hidden="true">${sign(a, 51, 8)}<g class="arrow${ACTIONS[a].dashed ? ' dashed' : ''}"><path class="line" d="${curve(ends)}"/>${ACTIONS[a].back ? tip(ends[0], ends[1], true) : ''}${tip(ends[1], ends[0])}</g></svg><b>${a}</b> ${ACTIONS[a].means}</li>`)}</ul>`;
 }

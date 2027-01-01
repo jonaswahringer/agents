@@ -52,7 +52,8 @@ test('a box says exactly what it is, in the colour of its group', () => {
 test('an arrow shows its action by tips, line and sign, and the key explains it', () => {
   const look = action => {
     assert.equal(draw(page(`Diagram([a, b], [Arrow(a, b, "x", "${action}")])\na = Box("A", "service")\nb = Box("B", "service")`)).status, 0);
-    const arrow = /<g class="arrow[^]*?<\/text>/.exec(readFileSync(join(space.folder, 'page.html'), 'utf8').split('<main>')[1])[0];
+    const html = readFileSync(join(space.folder, 'page.html'), 'utf8').split('<main>')[1], arrow = /<g class="arrow[^]*?<\/text>/.exec(html)[0];
+    assert.ok(html.includes(`<b>${action}</b>`), 'no key');
     return [arrow.match(/<polygon/g).length, arrow.includes('dashed'), arrow.includes('class="sign"')];
   };
   assert.deepEqual(['asks', 'reads', 'writes', 'sends', 'starts', 'uses'].map(look), [[2, false, false], [2, true, false], [1, false, false], [1, true, false], [1, false, true], [1, false, true]]);

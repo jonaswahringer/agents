@@ -11,7 +11,7 @@
   tooltips();
 
   function explore(diagram, view) {
-    let picked = null, trace = null;
+    let picked = null, trace = null, spot = null;
     const parts = id => all(`[data-id="${id}"]`, view);
     const arrows = all('.pan .arrow', view);
 
@@ -31,8 +31,11 @@
       else if (trace) light(new Set(trace));
       else light(new Set());
     }
-    function pick(id) {
+    function pick(id, event) {
       picked = id === picked ? null : id;
+      // An arrow is long, so remember where on the picture it was clicked. Shares of its size survive zooming and moving.
+      const svg = shown(), size = svg?.getBoundingClientRect();
+      spot = picked && event?.target.closest('.arrow') ? { svg, x: (event.clientX - size.left) / size.width, y: (event.clientY - size.top) / size.height } : null;
       all('.node', view).forEach(n => n.classList.toggle('picked', n.dataset.id === picked));
       all('.detail', view).forEach(d => { d.hidden = d.dataset.for !== picked; });
       place();
@@ -46,12 +49,16 @@
       card.classList.toggle('placed', Boolean(part));
       card.style.cssText = view.style.minHeight = '';
       if (!part) return;
-      const frame = view.getBoundingClientRect(), at = (part.querySelector('.label') ?? part).getBoundingClientRect();
-      const right = svg.getBoundingClientRect().right - frame.left + 20, room = frame.width - right;
+      const frame = view.getBoundingClientRect(), picture = svg.getBoundingClientRect(), visible = pan.getBoundingClientRect();
+      const point = spot?.svg === svg && new DOMRect(picture.left + spot.x * picture.width, picture.top + spot.y * picture.height);
+      const at = point || (part.querySelector('.label') ?? part).getBoundingClientRect();
+      const right = picture.right - frame.left + 20, room = frame.width - right;
       const beside = room >= 280, width = Math.min(beside ? room : frame.width, 520);
       const left = beside ? right : Math.max(0, Math.min(at.left - frame.left, frame.width - width));
       const top = (beside ? at.top : at.bottom + 8) - frame.top;
-      card.style.cssText = `left:${left}px;top:${top}px;width:${width}px`;
+      // Moving the picture can take the part out of sight, and the card goes with it.
+      const seen = at.right > visible.left && at.left < visible.right && at.bottom > visible.top && at.top < visible.bottom;
+      card.style.cssText = `left:${left}px;top:${top}px;width:${width}px${seen ? '' : ';visibility:hidden'}`;
       // The page grows with the card, because a frame around it cuts off what sticks out.
       view.style.minHeight = `${top + card.offsetHeight + 8}px`;
     }
@@ -104,7 +111,7 @@
       else if (button?.dataset.trace) follow(button);
       else if (button?.dataset.zoom) zoom(Number(button.dataset.zoom));
       else if (part && event.target.closest('[data-open]')) go(all(`.detail[data-for="${part.dataset.id}"]`, view)[0]?.dataset.inside);
-      else if (part) pick(part.dataset.id);
+      else if (part) pick(part.dataset.id, event);
       else if (picked && event.target.closest('.pan')) pick(picked);
     });
     view.addEventListener('keydown', event => {
@@ -149,6 +156,7 @@
       pan.classList.toggle('grab', pan.scrollWidth > pan.clientWidth + 1 || pan.scrollHeight > pan.clientHeight + 1);
     }
     new ResizeObserver(() => { buttons(); place(); }).observe(pan);
+    pan.addEventListener('scroll', place);
 
     // Dragging with a mouse moves the picture. Touch scrolls by itself.
     pan.addEventListener('pointerdown', event => {
