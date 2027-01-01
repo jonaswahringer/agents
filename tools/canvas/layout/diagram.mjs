@@ -2,7 +2,6 @@
 import { ELK } from '../vendor/deps.mjs';
 import { SMALLEST_SCALE, WIDTHS } from './widths.mjs';
 
-const FRAME_PADDING = '[top=40,left=16,bottom=16,right=16]';
 
 const SPACING = {
   'elk.spacing.nodeNode': '28',
@@ -64,7 +63,7 @@ async function place(graph, direction, narrow) {
     id: item.id,
     ...(item.items
       ? { children: item.items.map(node), // A frame does not take over the spacing of the diagram it is in.
-        layoutOptions: { ...SPACING, 'elk.padding': FRAME_PADDING, 'elk.nodeSize.constraints': 'MINIMUM_SIZE', 'elk.nodeSize.minimum': `(${item.size(narrow).width},0)` } }
+        layoutOptions: { ...SPACING, 'elk.padding': `[${Object.entries(item.padding).map(([side, size]) => `${side}=${size}`)}]`, 'elk.nodeSize.constraints': 'MINIMUM_SIZE', 'elk.nodeSize.minimum': `(${item.size(narrow).width},0)` } }
       : item.size(narrow)),
   });
   const result = await new ELK().layout({

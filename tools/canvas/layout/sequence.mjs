@@ -1,5 +1,6 @@
 /* Places a sequence: boxes side by side, and one row for each message. */
 const ROW = 46;
+const NOTHING = { width: 0, height: 0 };
 
 export function arrangeSequence(graph) {
   const [wide, narrow] = [false, true].map(narrow => place(graph, narrow));
@@ -9,7 +10,7 @@ export function arrangeSequence(graph) {
 function place({ items, arrows }, narrow) {
   const sizes = items.map(item => item.size(narrow)), top = Math.max(...sizes.map(s => s.height)) + 1;
   const indexOf = new Map(items.map((item, i) => [item.id, i]));
-  const rows = arrows.map(a => ({ id: a.id, from: indexOf.get(a.from), to: indexOf.get(a.to), size: a.label }));
+  const rows = arrows.map(a => ({ id: a.id, from: indexOf.get(a.from), to: indexOf.get(a.to), size: a.label ?? NOTHING, labelled: Boolean(a.label) }));
   const gaps = sizes.slice(1).map((s, i) => (sizes[i].width + s.width) / 2 + (narrow ? 16 : 28));
   // A label has to fit between the two lines it connects. Short spans first, so that long ones only widen what is still missing.
   const spans = rows.filter(r => r.from !== r.to).map(r => ({ a: Math.min(r.from, r.to), b: Math.max(r.from, r.to), need: r.size.width + 28 })).sort((p, q) => (p.b - p.a) - (q.b - q.a));
@@ -30,8 +31,8 @@ function place({ items, arrows }, narrow) {
   };
 }
 
-function route({ from, to, size }, y, xs) {
+function route({ from, to, size, labelled }, y, xs) {
   const a = xs[from], b = xs[to];
-  if (from !== to) return { points: [{ x: a, y }, { x: b, y }], label: { x: (a + b) / 2 - size.width / 2, y: y - 20 } };
-  return { points: [{ x: a, y: y - 14 }, { x: a + 28, y: y - 14 }, { x: a + 28, y: y + 6 }, { x: a, y: y + 6 }], label: { x: a + 36, y: y - 12 } };
+  if (from !== to) return { points: [{ x: a, y }, { x: b, y }], label: labelled ? { x: (a + b) / 2 - size.width / 2, y: y - 20 } : null };
+  return { points: [{ x: a, y: y - 14 }, { x: a + 28, y: y - 14 }, { x: a + 28, y: y + 6 }, { x: a, y: y + 6 }], label: labelled ? { x: a + 36, y: y - 12 } : null };
 }

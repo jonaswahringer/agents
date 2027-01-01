@@ -5,7 +5,7 @@ import { SMALLEST_SCALE } from '../layout/widths.mjs';
 import { hasMore, partsIn, systemsIn } from '../model/system.mjs';
 import { html, markup } from './html.mjs';
 import { prose } from './prose.mjs';
-import { drawFrameTitle, drawKey, drawLink, drawPart, familyOf, linkLabelSize, partSize } from './shapes.mjs';
+import { drawFrameTitle, FRAME_PADDING, drawKey, drawLink, drawPart, familyOf, linkLabelSize, partSize } from './shapes.mjs';
 
 /** A system with everything that opens from it. All of it is in the page, and one shows at a time. */
 export async function drawDiagram(system, find) {
@@ -18,14 +18,17 @@ const figure = views => html`<figure class="diagram" data-diagram>${views}</figu
 
 /** What a layout has to know: what there is, and how large. */
 function graphOf({ parts, links }) {
-  const item = part => ({ id: part.id, size: narrow => partSize(part, narrow), items: part.form === 'frame' ? part.parts.map(item) : undefined });
+  const item = part => ({ id: part.id, size: narrow => partSize(part, narrow), ...(part.form === 'frame' && { padding: FRAME_PADDING, items: part.parts.map(item) }) });
   return { items: parts.map(item), arrows: links.map(l => ({ id: l.id, from: l.from.id, to: l.to.id, label: l.label ? linkLabelSize(l) : null })) };
 }
 
+/** What stands above a view: the name of the box it opened from, or its own. */
+const headingOf = ({ opener, title }) => (opener ? opener.part.title : title);
+
 function drawView(system, arrangements, details) {
-  const { id, title, parent, links, paths } = system;
-  return html`<section class="view" data-view="${id}"${parent ? markup(' hidden') : ''}>
-<header class="bar">${parent ? html`<button class="button" data-go="${parent.id}">← ${parent.title ?? 'overview'}</button>` : ''}${title ? html`<h3>${title}</h3>` : ''}
+  const { id, opener, links, paths } = system, heading = headingOf(system);
+  return html`<section class="view" data-view="${id}"${opener ? markup(' hidden') : ''}>
+<header class="bar">${opener ? html`<button class="button" data-go="${opener.system.id}">← ${headingOf(opener.system) ?? 'overview'}</button>` : ''}${opener || heading ? html`<h3>${heading}</h3>` : ''}
 ${paths.length ? html`<div class="chips" role="group" aria-label="Follow a path">${paths.map((p, i) => html`<button class="chip" data-trace="${i}" aria-pressed="false">${p.title}</button>`)}</div>` : ''}
 <div class="zoom" role="group" aria-label="Zoom"><button data-zoom="-1" aria-label="Zoom out">−</button><button data-zoom="1" aria-label="Zoom in">+</button></div></header>
 <div class="pan">${arrangements.map(a => drawArrangement(system, a))}</div>${drawKey(links.map(l => l.action))}
@@ -36,7 +39,7 @@ ${details.length ? html`<div class="details" aria-live="polite"><button class="c
 /** Later parts lie on top: frames, arrows, the titles of frames, and then everything else. */
 function drawArrangement(system, { widths, narrow, width, height, places, routes, columns = [] }) {
   const parts = partsIn(system), frames = parts.filter(p => p.form === 'frame'), others = parts.filter(p => p.form !== 'frame');
-  return html`<svg class="tier ${widths.join(' ')}" viewBox="0 0 ${width} ${height}" data-width="${width}" style="max-width:${width}px;min-width:${Math.floor(width * SMALLEST_SCALE)}px" role="group" aria-label="${system.title ?? (columns.length ? 'Sequence' : 'Diagram')}">
+  return html`<svg class="tier ${widths.join(' ')}" viewBox="0 0 ${width} ${height}" data-width="${width}" style="max-width:${width}px;min-width:${Math.floor(width * SMALLEST_SCALE)}px" role="group" aria-label="${headingOf(system) ?? (columns.length ? 'Sequence' : 'Diagram')}">
 ${columns.map(({ x, top }) => html`<line class="life" x1="${x}" x2="${x}" y1="${top}" y2="${height}"/>`)}
 ${frames.map(p => drawPart(p, places.get(p.id), narrow))}
 ${system.links.map(l => drawLink(l, routes.get(l.id)))}

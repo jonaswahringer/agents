@@ -17,7 +17,7 @@ api = Box("api", "api", "Node.js", {type: "gateway", text: "Takes orders.", sour
 db = Box("orders", "database", null, {outside: true, mark: "new"})
 buys = Arrow(user, api, "order", "asks", {source: ["a.ts:1", "b.ts:2"]})
 stores = Arrow(api, db, null, "writes")
-deep = Diagram([check, db], [Arrow(check, db, "row", "writes")])
+deep = Diagram([check, db], [Arrow(check, db, "row", "writes")], {title: "Checks"})
 check = Box("check", "step")`;
 
 test('a system knows its parts, links and paths', () => {
@@ -28,15 +28,18 @@ test('a system knows its parts, links and paths', () => {
   const [buys, stores] = shop.links;
   assert.deepEqual([buys.from, buys.to, stores.from, stores.to], [user, api, api, db]);
   assert.deepEqual([buys.label, stores.label, buys.sources], ['order', 'writes', ['a.ts:1', 'b.ts:2']]);
-  assert.deepEqual(shop.paths, [{ title: 'buy', steps: [buys, stores] }]);
+  assert.equal(shop.paths[0].title, 'buy');
+  assert.deepEqual(shop.paths[0].steps.map(step => shop.links.indexOf(step)), [0, 1], 'the links themselves, not copies');
   assert.deepEqual([api, db, buys, stores].map(hasMore), [true, false, true, false]);
 });
 test('what opens from a box knows where it came from', () => {
   const shop = systemOf(propsOf(SHOP), ids()), [, inside] = systemsIn(shop), api = partsIn(shop)[2];
   assert.equal(systemsIn(shop).length, 2);
   assert.equal(api.inside, inside);
-  assert.equal(inside.parent, shop);
-  assert.equal(inside.title, 'api');
+  assert.equal(inside.opener.system, shop);
+  assert.equal(inside.opener.part, api);
+  assert.equal(inside.title, 'Checks', 'its own name, not that of the box');
+  assert.equal(shop.opener, null);
 });
 test('a box that is used twice is a part of its own each time, and no id comes twice', () => {
   const all = systemsIn(systemOf(propsOf(SHOP), ids())), used = all.flatMap(s => [s, ...partsIn(s), ...s.links]).map(t => t.id);

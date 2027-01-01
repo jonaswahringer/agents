@@ -63,6 +63,8 @@ function drawChoice(choice, { x, y, width, height }, narrow) {
 ${lines.map((t, i) => html`<text class="question" x="${x + width / 2}" y="${y + 27 + i * 18}" text-anchor="middle">${t}</text>`)}</g>`;
 }
 
+/** Room around what a frame holds. Its title stands in the top part. */
+export const FRAME_PADDING = { top: 40, left: 16, bottom: 16, right: 16 };
 const frameSize = frame => ({ width: Math.ceil(labelWidth(frame.title.toUpperCase())) + 32 });
 
 const drawFrame = (frame, { x, y, width, height }) => html`<g class="frame" data-id="${frame.id}"><rect x="${x}" y="${y}" width="${width}" height="${height}" rx="8"/></g>`;

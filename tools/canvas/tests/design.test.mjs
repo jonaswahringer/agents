@@ -7,7 +7,7 @@ import { local } from './helpers.mjs';
 
 const ORDER = ['model', 'layout', 'drawing', 'kit', 'language', 'page'];
 const filesIn = folder => readdirSync(local(`../${folder}`)).filter(f => f.endsWith('.mjs')).map(name => ({ name: `${folder}/${name}`, text: readFileSync(local(`../${folder}/${name}`), 'utf8') }));
-const importsOf = text => [...text.matchAll(/(?:from|import\()\s*'(\.[^']+)'/g)].map(m => m[1]);
+const importsOf = text => [...text.matchAll(/\b(?:from|import)\b\s*\(?\s*(['"`])(\.[^'"`]+)\1/g)].map(m => m[2]);
 
 test('a folder uses only itself and the folders below it', () => {
   const wrong = ORDER.flatMap((folder, at) => filesIn(folder).flatMap(({ name, text }) => importsOf(text)
