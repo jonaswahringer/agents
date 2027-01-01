@@ -44,13 +44,16 @@ Comms is where finished pages are kept, with a link that also opens on the user'
 
 3. Give the user the link, and say that it opens only in their Tailscale network. Say so only after the upload worked.
 
-**To change a published page, keep its link.** Uploading the same file path again adds a version to the same link. If the files are gone, the link is enough:
+**To change a published page, keep its link.** Uploading the same file path again adds a version to the same link. If the files are gone, get the text back from the link. `<id>` is the part right after `/d/`:
 
 ```sh
 curl -fsS <link> -o <name>.html && canvas text <name>.html > <name>.canvas
-# edit and draw, then, with the last part of the link as <id>:
+# edit <name>.canvas, then:
+canvas draw <name>.canvas --repo <repository>
 npx postplan@0.0.6 upload <name>.html --draft <id> --api-url https://minj.tail794979.ts.net:8774
 ```
+
+A page with `source` can only be drawn again with a checkout of its repository. Without one, tell the user.
 
 If the upload says that the key is missing, or the service can't be reached, give the user the page without a link and say why. Setup is in the [comms README](../../../tools/comms/README.md).
 

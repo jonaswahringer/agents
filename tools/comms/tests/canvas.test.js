@@ -59,10 +59,11 @@ describe.skipIf(!findBrowser())("in a browser", () => {
     const browser = await openBrowser();
     try {
       const page = await browser.page({ width: 390, height: 800 });
+      const fonts = () => page.run(async () => { await document.fonts.ready; return [...document.fonts].map((font) => `${font.family}: ${font.status}`).sort(); });
+      await page.go(link("dashboard"));
+      expect(await fonts()).toEqual(["Canvas Mono: loaded", "Canvas Sans: loaded"]);
       await page.go(link("architecture"));
-      const fonts = await page.run(async () => { await document.fonts.ready; return [...document.fonts].map((font) => `${font.family}: ${font.status}`); });
-      expect(fonts.length).toBeGreaterThan(0);
-      expect(fonts.filter((font) => !font.endsWith(": loaded"))).toEqual([]);
+      expect(await fonts()).toEqual(["Canvas Mono: loaded"]);
       const details = await page.run(() => {
         const seen = (selector) => [...document.querySelectorAll(selector)].filter((e) => e.getClientRects().length);
         for (const box of seen(".node")) { box.dispatchEvent(new MouseEvent("click", { bubbles: true })); if (seen(".detail").length) break; }

@@ -202,21 +202,23 @@ Or without the CLI:
 
 ```sh
 # first publish: returns the draft id
-curl -X POST https://minj.tail794979.ts.net:8774/api/uploads \
+jq -n --rawfile html ./report.html '{html: $html, filename: "report.html"}' |
+  curl -X POST https://minj.tail794979.ts.net:8774/api/uploads \
   -H "authorization: Bearer $POSTPLAN_API_KEY" \
   -H "content-type: application/json" \
-  -d "$(jq -n --rawfile html ./report.html '{html: $html, filename: "report.html"}')"
+  --data-binary @-
 
 # every later publish of the same report: pass the draft id back
-curl -X POST https://minj.tail794979.ts.net:8774/api/uploads \
+jq -n --rawfile html ./report.html --arg id "$DRAFT_ID" \
+    '{html: $html, filename: "report.html", draftId: $id}' |
+  curl -X POST https://minj.tail794979.ts.net:8774/api/uploads \
   -H "authorization: Bearer $POSTPLAN_API_KEY" \
   -H "content-type: application/json" \
-  -d "$(jq -n --rawfile html ./report.html --arg id "$DRAFT_ID" \
-        '{html: $html, filename: "report.html", draftId: $id}')"
+  --data-binary @-
 ```
 
 Versioning in place is the CLI's doing, not the server's: `postplan` remembers
-the path-to-draft mapping in `~/.postplan/drafts.json` and sends `draftId` for
+the path-to-draft mapping in `~/.postplan/drafts/` and sends `draftId` for
 you. Over raw `curl` there is no memory, so a call without `draftId` always
 creates a new draft at a new URL — keep the id the first call returned.
 
