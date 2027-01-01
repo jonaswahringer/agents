@@ -5,11 +5,13 @@ import { parseArgs } from 'node:util';
 const USAGE = `usage: canvas guide
        canvas check <file.canvas> [--repo folder]
        canvas draw <file.canvas> [-o page.html] [--repo folder]
+       canvas text <page.html>
 
 guide  prints how to write canvas text, with every component
 check  lists the problems of a file
 draw   turns a file into one HTML page that works offline
-       --repo  the folder that sources such as "src/api.ts:10-30" are in. Without it: the current folder`;
+       --repo  the folder that sources such as "src/api.ts:10-30" are in. Without it: the current folder
+text   prints the text a page was drawn from, to change it and draw it again`;
 
 function fail(message, code = 1) { console.error(message); process.exit(code); }
 
@@ -24,11 +26,22 @@ else if (command === 'guide' && !file) {
   const { guide } = await import('./src/guide.mjs');
   process.stdout.write(guide());
 } else if (['check', 'draw'].includes(command) && file && !others.length) await make(command, file);
+else if (command === 'text' && file && !others.length) await printText(file);
 else fail(USAGE, 2);
 
+function open(file) {
+  try { return readFileSync(file, 'utf8'); } catch (error) { fail(`${file}: ${error.code === 'ENOENT' ? 'no such file' : error.message}`); }
+}
+
+async function printText(file) {
+  const { extract } = await import('./src/embed.mjs');
+  const text = extract(open(file));
+  if (text === null) fail(`${file} has no canvas text in it`);
+  process.stdout.write(text);
+}
+
 async function make(command, file) {
-  let text;
-  try { text = readFileSync(file, 'utf8'); } catch (error) { fail(`${file}: ${error.code === 'ENOENT' ? 'no such file' : error.message}`); }
+  const text = open(file);
   const { read } = await import('./src/read.mjs');
   const { openFolder } = await import('./src/places.mjs');
   const find = openFolder(options.repo);
@@ -37,7 +50,7 @@ async function make(command, file) {
   if (command === 'check') return console.log(`${file}: no problems`);
 
   const { drawPage } = await import('./src/draw.mjs');
-  const page = await drawPage(root, find);
+  const page = await drawPage(root, { find, text });
   const out = resolve(options.out ?? join(dirname(file), `${basename(file, extname(file))}.html`));
   if (out === resolve(file)) fail(`${file} would be overwritten. Pick another file with -o`);
   writeFileSync(out, page);

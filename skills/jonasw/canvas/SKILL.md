@@ -14,7 +14,11 @@ You describe what to show in a short text file. The `canvas` command turns it in
 3. Run `canvas draw <name>.canvas --repo <repository>`. Problems come back as `file:line: message`, and no page is written until they are fixed. `--repo` is only needed for `source`.
 4. Show the page. In T3 Code, call `html_preview` with the path of the page and look at it, then `html_render` with the same path. Elsewhere, give the user the path.
 
-To change a picture, edit the `.canvas` file and draw it again. Never edit the page.
+To change a picture, edit the `.canvas` file and draw it again. Never edit the page. If the file is gone, `canvas text <page>.html > <name>.canvas` gets it back from the page. T3 Code keeps the pages it showed as `~/.t3/userdata/attachments/<attachmentId>.html`, with the id that `html_render` returned. Before you draw an old one again, check that its facts and `source` lines still hold.
+
+Anyone who gets the page can read its text, comments included, so keep private notes out of it.
+
+If drawing still fails after three tries, stop. Tell the user in plain words what doesn't work and show the messages. Never show an older page as if it were the new one.
 
 If the command is missing, `agents update` installs it. It needs Node 22 and no network.
 

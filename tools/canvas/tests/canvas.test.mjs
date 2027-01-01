@@ -39,8 +39,10 @@ describe('draw', () => {
     assert.equal(result.status, 0, result.err);
     const html = readFileSync(join(space.folder, 'page.html'), 'utf8');
     assert.ok(html.split('&lt;/script&gt;&lt;img src=x').length > 10, 'the text is missing');
-    assert.ok(!/<img|href="javascript|"onclick/.test(html), 'text became markup');
-    assert.equal(html.match(/<\/script>/g).length, 1);
+    const drawn = html.slice(html.indexOf('<main>'), html.indexOf('</main>'));
+    assert.ok(!/<img|href="javascript|"onclick/.test(drawn), 'text became markup');
+    assert.ok(!/<img/.test(html), 'the text a page carries became markup');
+    assert.equal(html.match(/<\/script>/g).length, 2, 'the text and the behaviour');
   });
 });
 
@@ -66,6 +68,31 @@ test('small numbers stay apart, and sums have no rounding errors', () => {
   for (const shown of ['>0.00001<', '>0.00002<', '>1,234,567.89<', '>1,234,567,890,123,457<', '>0.3<']) assert.ok(html.includes(shown), shown);
 });
 
+describe('a page carries its text', () => {
+  const back = file => canvas('text', file);
+  test('exactly as it was written', () => {
+    const text = `# private? </script><!-- "quotes" \\u003c $& ü 🎨\r\n${page('Text("a\\nb <script id=\\"canvas-text\\">")')}\n\n`;
+    assert.equal(draw(text).status, 0);
+    const result = back(join(space.folder, 'page.html'));
+    assert.equal(result.status, 0, result.err);
+    assert.equal(result.out, text);
+  });
+  test('so it can be drawn again without the file', () => {
+    const [first, second] = ['first', 'second'].map(name => join(space.folder, `${name}.html`));
+    canvas('draw', local('../examples/plan.canvas'), '-o', first);
+    // T3 Code adds its own parts to the pages it keeps.
+    const kept = space.file('kept.html', readFileSync(first, 'utf8').replace('<head>', '<head><style id="t3-theme"></style><script>1</script>'));
+    assert.equal(canvas('draw', space.file('again.canvas', back(kept).out), '-o', second).status, 0);
+    assert.equal(readFileSync(second, 'utf8'), readFileSync(first, 'utf8'));
+  });
+  test('and other files are refused', () => {
+    const { status, out, err } = back(space.file('other.html', '<script>1</script>'));
+    assert.deepEqual([status, out], [1, '']);
+    assert.match(err, /has no canvas text/);
+    assert.match(back('missing.html').err, /no such file/);
+  });
+});
+
 describe('refuses', () => {
   test('a file with problems, and names them with their lines', () => {
     const { status, err } = draw('root = Canvas("T", [x])\nx = Txt("a")');
@@ -78,7 +105,7 @@ describe('refuses', () => {
     assert.equal(readFileSync(file, 'utf8'), page('Text("a")'));
   });
   test('wrong use', () => {
-    for (const args of [[], ['paint'], ['draw'], ['draw', 'a', 'b'], ['draw', 'a', '--wat']]) assert.equal(canvas(...args).status, 2, args.join(' '));
+    for (const args of [[], ['paint'], ['draw'], ['text'], ['draw', 'a', 'b'], ['draw', 'a', '--wat']]) assert.equal(canvas(...args).status, 2, args.join(' '));
     assert.match(canvas('draw', 'missing.canvas').err, /no such file/);
     assert.equal(canvas('--help').status, 0);
   });

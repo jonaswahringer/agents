@@ -6,6 +6,7 @@ Draw diagrams, dashboards, plans and comparisons from a short text file. The res
 canvas guide                    # how to write the text, with every component
 canvas check plan.canvas        # only list the problems
 canvas draw plan.canvas         # writes plan.html next to it
+canvas text plan.html           # prints the text a page was drawn from
 ```
 
 Needs Node 22 and no network. `agents update` installs `canvas`; from a checkout, run `tools/canvas/canvas`. The [skill](../../skills/jonasw/canvas/SKILL.md) tells agents when to draw what. [examples/](examples/) has one file for each kind of page.
@@ -34,6 +35,16 @@ Everything works with the keyboard and by touch. Without JavaScript the page sti
 
 On the page it is a link to those lines on GitHub, in the version that was drawn. If that version isn't pushed, or the repository isn't on GitHub, the place stays plain text. The page never contains the code itself.
 
+## Change a page later
+
+Every page carries the text it was drawn from, so the `.canvas` file can be thrown away:
+
+```sh
+canvas text plan.html > plan.canvas
+```
+
+Whoever gets the page can read that text too, including its comments.
+
 ## How it works
 
 ```
@@ -47,7 +58,7 @@ plan.canvas ──> src/read.mjs ──> kit/ ──────────> sr
 | --- | --- |
 | `kit/` | The components: what they accept, how they are explained, how they are drawn |
 | `page/` | Look and behaviour. Colours and sizes are only in `theme.css` |
-| `src/` | Reading, layout, places in code, page |
+| `src/` | Reading, layout, places in code, page, the text inside the page |
 | `vendor/` | Third-party code and fonts, bundled and committed, so there is nothing to install |
 
 The text is [OpenUI Lang](https://www.openui.com/). Only its parser is used, when you draw. The page contains no OpenUI code, no React and no network requests. [ELK](https://eclipse.dev/elk/) places the boxes, once for each of three widths, and the page picks the one that fits.

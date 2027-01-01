@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { COMPONENTS } from '../kit/index.mjs';
+import { embed } from './embed.mjs';
 import { html } from './html.mjs';
 
 const file = path => readFileSync(new URL(path, import.meta.url));
 const font = (family, path) => `@font-face{font-family:"${family}";font-weight:100 900;font-display:block;src:url(data:font/woff2;base64,${file(path).toString('base64')}) format("woff2")}`;
 const kit = new Map(COMPONENTS.map(c => [c.name, c]));
 
-/** Turns a tree without problems into one HTML file that needs nothing else. */
-export async function drawPage(root, find) {
+/** Turns a tree without problems into one HTML file that needs nothing else. `text` is what the tree was read from. */
+export async function drawPage(root, { find, text }) {
   let ids = 0;
   const page = {
     id: () => `c${++ids}`,
@@ -27,6 +28,7 @@ ${file('../page/theme.css')}
 ${file('../page/canvas.css')}</style>
 <noscript><style>.view[hidden],.detail[hidden],[role=tabpanel][hidden],.steps[hidden]{display:block!important}.zoom,.chips,.close{display:none!important}</style></noscript></head>
 <body><main>${body}</main>
+${embed(text)}
 <script>${file('../page/canvas.js')}</script></body></html>
 `;
 }
