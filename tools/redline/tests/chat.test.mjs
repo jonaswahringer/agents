@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { findBrowser, openBrowser } from './browser.mjs';
+import { findBrowser, openBrowser } from '../../../tests/browser.mjs';
 import { BROWSER_TIMEOUT, SAMPLE, startChat } from './helpers.mjs';
 
 const SHOTS = process.env.SHOTS;

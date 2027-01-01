@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, setDefaultTimeout, test } from 'bun:test';
 import { addTo } from '../src/add.mjs';
-import { findBrowser, openBrowser } from './browser.mjs';
+import { findBrowser, openBrowser } from '../../../tests/browser.mjs';
 import { BROWSER_TIMEOUT, local, SAMPLE } from './helpers.mjs';
 
 const SHOTS = process.env.SHOTS; // a folder to leave screenshots in

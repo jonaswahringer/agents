@@ -1,0 +1,12 @@
+#!/bin/sh
+script_path="$0"
+while [ -L "$script_path" ]; do
+  script_directory="$(CDPATH= cd -P "$(dirname "$script_path")" && pwd)" || exit 1
+  link_target="$(readlink "$script_path")" || exit 1
+  case "$link_target" in
+    /*) script_path="$link_target" ;;
+    *) script_path="$script_directory/$link_target" ;;
+  esac
+done
+command -v node >/dev/null 2>&1 || { echo "canvas needs Node 22 or newer." >&2; exit 127; }
+exec node "$(dirname "$script_path")/canvas.mjs" "$@"

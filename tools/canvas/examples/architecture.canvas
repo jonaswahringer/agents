@@ -1,0 +1,26 @@
+root = Canvas("How redline chat works", [map], {summary: "The page asks a local server, which asks `claude`. Only the page writes to your report."})
+
+map = Diagram([you, mac, api], [edits, asks, reads, prompts, requests, saves], {traces: [ask, save]})
+ask = Trace("ask a question", [asks, reads, prompts, requests])
+save = Trace("save an edit", [edits, saves])
+
+you = Box("you", "person", "the reader")
+mac = Frame("this Mac", [page, server, file, claude])
+page = Box("page", "web", "in your browser")
+server = Box("redline chat", "server", "node · 127.0.0.1", {text: "Passes on an answer and edits to blocks the report has, nothing else. It never writes to the page.", source: "tools/redline/src/server.mjs:10-40", inside: parts})
+file = Box("report.html", "file", "one file")
+claude = Box("claude", "agent", "command, no tools", {text: "Runs in an empty folder without tools, settings or skills. If it names any tools when it starts, it is stopped."})
+api = Box("Anthropic API", "model", null, {outside: true})
+
+edits = Arrow(you, page, "reads, edits", "uses")
+asks = Arrow(page, server, "question", "asks")
+saves = Arrow(page, file, "saves", "writes")
+reads = Arrow(server, file, null, "reads")
+prompts = Arrow(server, claude, "prompt", "asks", {text: "The visible part of the report with your edits, the question, and the last eight exchanges."})
+requests = Arrow(claude, api, "request", "asks")
+
+parts = Diagram([http, talk, build, decode], [Arrow(http, talk, "question", "asks"), Arrow(http, build, "page", "asks"), Arrow(build, decode, null, "uses")])
+http = Box("server.mjs", "module", "routes", {source: "tools/redline/src/server.mjs:1-12"})
+talk = Box("conversation.mjs", "module", "one chat")
+build = Box("page.mjs", "module", "adds the chat")
+decode = Box("decode.mjs", "module", "text encodings")

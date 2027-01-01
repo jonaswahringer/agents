@@ -1,0 +1,18 @@
+root = Canvas("Moving the reports to the new server", [Tabs([Tab("plan", [time, work]), Tab("options", [compare, why])])], {summary: "Copy first, switch over in one evening, keep the old server for two weeks."})
+
+time = Timeline([t1, t2, t3, t4, t5], {today: "2027-01-14", title: "January"})
+t1 = Span("Copy all reports", "2027-01-04", "2027-01-08", "done")
+t2 = Span("Run both servers", "2027-01-09", "2027-01-20", "now")
+t3 = Span("Test the login", "2027-01-13", "2027-01-18", "risk")
+t4 = Span("Switch over", "2027-01-21")
+t5 = Span("Keep the old server", "2027-01-21", "2027-02-04", "next")
+
+work = Board([Column("next", [c1, c2]), Column("now", [c3]), Column("done", [c4, c5])])
+c1 = Card("Point the address to the new server", "Takes an hour to reach everyone.")
+c2 = Card("Delete the old copies", null, Badge("needs your ok", "warning"))
+c3 = Card("Test the login", "Works on the Mac, not yet on the phone.", Badge("at risk", "bad"))
+c4 = Card("Copy all reports")
+c5 = Card("Set up backups", "Every night, kept for `30` days.")
+
+compare = Compare(["Same Mac", "Small server", "Cloudflare"], [Row("cost", ["none", "€5 a month", "none at our size"]), Row("works when the Mac is off", [Badge("no", "bad"), Badge("yes", "good"), Badge("yes", "good")]), Row("private by default", [Badge("yes", "good"), Badge("yes", "good"), Badge("needs a login", "warning")]), Row("work to set up", ["an hour", "a day", "a day"])], "Small server")
+why = Text("The small server wins because:\n\n- reports stay reachable when the Mac sleeps\n- nothing becomes public by accident\n\nIt costs **€5 a month**.")

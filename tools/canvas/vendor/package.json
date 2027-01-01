@@ -1,0 +1,16 @@
+{
+  "name": "canvas-vendor",
+  "private": true,
+  "type": "module",
+  "description": "The third-party code canvas uses. build.sh turns it into deps.mjs, so that canvas needs no install step.",
+  "dependencies": {
+    "@fontsource-variable/geist": "5.2.8",
+    "@fontsource-variable/jetbrains-mono": "5.2.8",
+    "@openuidev/lang-core": "1.4.3",
+    "elkjs": "0.12.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.10"
+  }
+}

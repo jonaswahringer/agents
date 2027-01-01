@@ -64,7 +64,7 @@ The global setup asks about you, this machine, network access, how work moves be
 ## What gets installed
 
 The managed source lives at `~/.local/share/agents/`. The `agents`, `usage`,
-`furnace` and `redline` commands are linked into `~/.local/bin/`; keep that directory in `PATH`.
+`canvas`, `furnace` and `redline` commands are linked into `~/.local/bin/`; keep that directory in `PATH`.
 An unrelated existing command is kept unless you approve its replacement.
 
 Global instructions are written to:

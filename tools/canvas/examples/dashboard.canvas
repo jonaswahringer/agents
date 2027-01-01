@@ -1,0 +1,20 @@
+root = Canvas("Triage agent, last week", [stats, charts, runs, warn], {summary: "Routing first made runs **twice as fast** for the same answers.", note: "Invented numbers, to show the components. Median of 10 runs per mode."})
+
+stats = Stats([s1, s2, s3, s4])
+s1 = Stat("1.9×", "faster", {change: "16.6s → 8.7s", good: true, trend: [16.6, 15.9, 16.2, 12.1, 9.4, 8.9, 8.7]})
+s2 = Stat("−72%", "cost per run", {change: "$0.0231 → $0.0064", good: true})
+s3 = Stat("31k", "tokens", {change: "up 4% since Monday", good: false})
+s4 = Stat("98%", "same answer")
+
+charts = Grid([p1, p2])
+p1 = Panel("Time per run", [Lines(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], [all, routed], {unit: "s"})])
+all = Line("all-LLM", [16.6, 17.1, 16.2, 16.9, 17.4, 16.1, 16.6])
+routed = Line("routed", [null, null, 12.1, 9.4, 8.9, 9.1, 8.7])
+p2 = Panel("Where the time goes", [Bars([b1, b2, b3], {unit: "s", parts: ["tools", "reading", "model"]})])
+b1 = Bar("all-LLM", [1.2, 0, 15.4])
+b2 = Bar("routed", [1.1, 1.4, 6.2])
+b3 = Bar("routed, cached", [0.4, 1.3, 4.1])
+
+runs = Table(["run", "mode", "time", "cost", "result"], [["#4182", "routed", "8.7s", "$0.0064", ok], ["#4181", "all-LLM", "16.6s", "$0.0231", ok], ["#4180", "routed", "9.4s", "$0.0071", Badge("wrong tool", "bad")], ["#4179", "routed", "21.0s", "$0.0102", Badge("slow", "warning")]], "Latest runs")
+ok = Badge("correct", "good")
+warn = Callout("warning", "One run picked the wrong tool", "Run `#4180` read the build log instead of the test log. It is the only wrong answer in 42 runs.")
