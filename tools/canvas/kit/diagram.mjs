@@ -6,7 +6,7 @@ import * as shape from './shapes.mjs';
 const source = z.union([z.string(), z.array(z.string())]).optional();
 const sourcesOf = more => [more?.source ?? []].flat();
 const checkSources = ({ more }, say, find) => {
-  for (const s of sourcesOf(more)) { try { find(s); } catch (error) { say(error.message); } }
+  for (const s of sourcesOf(more).filter(s => s != null)) { try { find(s); } catch (error) { say(error.message); } }
 };
 const drawSources = (more, page) => {
   const places = sourcesOf(more).map(page.find);

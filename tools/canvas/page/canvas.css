@@ -102,6 +102,9 @@ button{font:500 13px/20px var(--mono);color:var(--ink);background:none;border:0;
 .close{position:absolute;top:8px;right:8px;width:32px;height:32px;border:0;border-radius:4px;background:var(--surface);color:var(--muted);font:18px/1 var(--mono);cursor:pointer}
 .close:hover{color:var(--ink)}
 .detail{margin-top:14px;padding:14px 0 0;border-top:1px solid var(--hairline);display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.detail{overflow-wrap:anywhere}
+.detail>*{max-width:100%}
+.detail .button{height:auto;min-height:32px;white-space:normal;text-align:left}
 .detail h4{color:var(--k,var(--ink))}
 .detail .muted{font-size:13px;line-height:20px}
 .detail>p+p{margin-top:0}

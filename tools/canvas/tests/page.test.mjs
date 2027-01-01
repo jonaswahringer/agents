@@ -121,6 +121,26 @@ describe.skipIf(!findBrowser())('in a browser', () => {
     }
   });
 
+  test('a long word in the details wraps inside the card', async () => {
+    const word = 'a_very_long_name_'.repeat(12);
+    for (const width of [360, 1200]) {
+      const page = await open('architecture', { width, height: 1400 });
+      await page.click(await NODE(page, 'claude'));
+      const past = await page.run(word => {
+        const detail = document.querySelector('.detail:not([hidden])'), code = document.createElement('code');
+        detail.querySelector('p:not(.muted)').append(word);
+        code.textContent = word;
+        detail.querySelector('p:not(.muted)').append(code);
+        detail.querySelector('h4').append(word);
+        detail.querySelector('.links li').append(word);
+        detail.querySelector('button')?.append(word);
+        const card = document.querySelector('.details.placed');
+        return [card.scrollWidth - card.clientWidth, document.documentElement.scrollWidth - document.documentElement.clientWidth];
+      }, word);
+      assert.deepEqual(past, [0, 0], `at ${width}`);
+    }
+  });
+
   test('a click anywhere on an arrow leaves that spot free, so a second one closes the details', async () => {
     const page = await open('architecture', { width: 360, height: 1400 });
     const click = async () => {

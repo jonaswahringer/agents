@@ -118,12 +118,31 @@ describe('sources', () => {
     assert.match(source('src/a.ts:1').shown(), /<a /, 'a.ts has not changed since the push');
     pushed();
     assert.match(source('src/b.ts:1').shown(), /<a /);
+    git('update-index', '--assume-unchanged', 'src/b.ts');
     writeFileSync(join(repo, 'src/b.ts'), 'changed\n');
     plain('src/b.ts:1');
-    git('remote', 'set-url', 'origin', 'https://example.com/some-one/a.repo.git');
-    plain('src/a.ts:1');
+    for (const host of ['example.com', 'notgithub.com', 'example.com/github.com']) {
+      git('remote', 'set-url', 'origin', `https://${host}/some-one/a.repo.git`);
+      plain('src/a.ts:1');
+    }
+    git('remote', 'set-url', 'origin', 'git@github.com:some-one/a.repo.git');
+    assert.match(source('src/a.ts:1').shown(), /github\.com\/some-one\/a\.repo\/blob/);
     writeFileSync(join(space.folder, 'loose.ts'), 'x\n');
     assert.match(source('loose.ts:1', space.folder).shown(), /<li>loose\.ts:1<\/li>/, 'without a repository');
+  });
+  test('work for files with unusual names', () => {
+    const names = ['café.ts', 'a[1].ts', 'a1.ts', 'end '];
+    for (const name of names) writeFileSync(join(repo, name), `${name}\n`);
+    git('add', '.'); git('commit', '-m', 'names'); pushed();
+    for (const name of names) assert.ok(source(name).shown().includes(`/blob/${git('rev-parse', 'HEAD')}/${encodeURIComponent(name)}"`), name);
+  });
+  test('have to be files with lines, and a list of them has no gaps', () => {
+    execFileSync('mkfifo', [join(repo, 'pipe')]);
+    writeFileSync(join(repo, 'empty.ts'), '');
+    assert.match(source('pipe').err, /pipe is not a file/);
+    assert.match(source('empty.ts:1').err, /has 0 lines/);
+    const { err } = canvas('check', space.file('s.canvas', page('Diagram([b], [])\nb = Box("B", "service", null, {source: [null]})')), '--repo', repo);
+    assert.equal(err.trim().split('\n').length, 1, err);
   });
   test('that are wrong are all named at once, with their lines', () => {
     for (const command of ['check', 'draw']) {

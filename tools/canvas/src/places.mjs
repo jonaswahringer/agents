@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, realpathSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
 const PLACE = /^(?<path>[^:]+?)(?::(?<from>\d+)(?:-(?<to>\d+))?)?$/;
-const GITHUB = /github\.com[:/](?<name>[\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/;
+const GITHUB = /^(?:https?:\/\/|ssh:\/\/)?(?:[^@/]*@)?github\.com(?::\d+\/|[:/])(?<name>[\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/;
 
 /**
  * Looks up places in code, such as "src/api.ts:10-32", so that a picture never points at something that isn't there.
@@ -23,7 +23,9 @@ function look(folder, place) {
   let file, lines;
   try {
     file = realpathSync(resolve(folder, path));
-    lines = readFileSync(file, 'utf8').replace(/\n$/, '').split('\n').length;
+    // Reading a pipe would wait forever.
+    if (!statSync(file).isFile()) throw new Error();
+    lines = readFileSync(file, 'utf8').split(/(?<=\n)/).filter(Boolean).length;
   } catch { throw new Error(`${path} is not a file in ${resolve(folder)}. Pick the folder with --repo`); }
   if (from && (from < 1 || Number(to) < Number(from) || Number(to) > lines)) throw new Error(`${path} has ${lines} lines, so ${from}-${to} does not exist`);
   const url = onGitHub(file);
@@ -31,15 +33,16 @@ function look(folder, place) {
   return { place, url: url && from ? `${url}?plain=1#L${from}-L${to}` : url };
 }
 
-/** The address of a file as it is now, or null if GitHub doesn't have it like that. */
+/** The address of a file as it is now, or null if GitHub doesn't have it like that, as far as the last fetch or push tells. */
 function onGitHub(file) {
-  const git = (...args) => execFileSync('git', ['-C', dirname(file), ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  const git = (...args) => execFileSync('git', ['-C', dirname(file), '--literal-pathspecs', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).replace(/[\0\n]$/, '');
   try {
-    const path = git('ls-files', '--full-name', '--error-unmatch', '--', file);
-    if (git('status', '--porcelain', '--', file)) return null;
+    const path = git('ls-files', '-z', '--full-name', '--error-unmatch', '--', file);
     const { name } = GITHUB.exec(git('remote', 'get-url', 'origin')).groups;
     // The commit that last changed the file is on GitHub more often than the newest one.
     const commit = git('log', '-1', '--format=%H', '--', file);
+    // Compares the content itself, because Git can be told not to notice changes.
+    if (git('hash-object', '--', file) !== git('rev-parse', `${commit}:${path}`)) return null;
     if (!git('for-each-ref', '--count=1', '--contains', commit, 'refs/remotes/origin')) return null;
     return `https://github.com/${name}/blob/${commit}/${path.split('/').map(encodeURIComponent).join('/')}`;
   } catch { return null; }
