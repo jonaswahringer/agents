@@ -1,0 +1,2 @@
+hosts:
+  cdn.playwright.dev: [GET /**]

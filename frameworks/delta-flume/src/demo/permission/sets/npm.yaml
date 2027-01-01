@@ -1,0 +1,7 @@
+hosts:
+  registry.npmjs.org:
+    - GET /**
+    - POST /-/npm/v1/security/advisories/bulk # npm audit
+    - POST /-/npm/v1/security/audits/quick
+  registry.yarnpkg.com: [GET /**]
+  nodejs.org: [GET /**]

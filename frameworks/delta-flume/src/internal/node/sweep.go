@@ -17,7 +17,8 @@ const (
 	sweepEvery = 24 * time.Hour
 )
 
-// sweep removes old folders in the background, once a day. The work in the
+// sweep removes old folders in the background, at the start and once a day, and
+// lets the runner do the same with what it keeps elsewhere. The work in the
 // folder of a unit that can still go on may exist nowhere else, so those stay
 // however old they are.
 func (n *Node) sweep(ctx context.Context, unfinished []string) {
@@ -32,6 +33,11 @@ func (n *Node) sweep(ctx context.Context, unfinished []string) {
 	n.sweeping.Go(func() {
 		if err := sweep(ctx, n.runs(), stay, time.Now().Add(-keep)); err != nil {
 			n.Log.Warn("cannot remove old folders", "error", err)
+		}
+		if runner, ok := n.Runner.(Sweeper); ok {
+			if err := runner.Sweep(ctx, n.runs()); err != nil {
+				n.Log.Warn("cannot remove what old runs have left", "error", err)
+			}
 		}
 	})
 }

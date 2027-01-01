@@ -1,6 +1,9 @@
 package node
 
-import "os/exec"
+import (
+	"context"
+	"os/exec"
+)
 
 // Runner starts one kind of agent, such as Claude Code. The node does the
 // rest: it prepares the folder, and stops the agent.
@@ -12,6 +15,14 @@ type Runner interface {
 	// Problem finds out from what the program printed why it stopped, or
 	// returns "" when it saw no problem.
 	Problem(output []byte) string
+}
+
+// Sweeper is a Runner that keeps something for a unit outside its folder, such
+// as a sandbox. Sweep removes that of units that have no folder in runs any
+// more, and ends what a crash has left running. The node asks for it each time
+// after it has removed old folders. Runs can begin meanwhile.
+type Sweeper interface {
+	Sweep(ctx context.Context, runs string) error
 }
 
 // Job is what an agent works on, and with.
