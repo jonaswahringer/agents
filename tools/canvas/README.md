@@ -68,7 +68,7 @@ Every folder has one job and uses only those below it in this table. `tests/desi
 
 `vendor/` has the third-party code and fonts, bundled and committed, so there is nothing to install.
 
-The text is [OpenUI Lang](https://www.openui.com/). Only its parser is used, when you draw. The page contains no OpenUI code, no React and no network requests. [ELK](https://eclipse.dev/elk/) places the boxes, once for each of three widths, and the page picks the one that fits. A page also carries one arrangement for every box that opens, so each adds about 5 to 30 KB. `canvas draw` says so when a page gets too large for a T3 Code thread (512 KB).
+The text is [OpenUI Lang](https://www.openui.com/). Only its parser is used, when you draw. The page contains no OpenUI code, no React and no network requests. [ELK](https://eclipse.dev/elk/) places the boxes, once for each of three widths, and the page picks the one that fits. A page also carries one arrangement for every box that opens, so each adds about 5 to 50 KB. `canvas draw` says so when a page gets too large for a T3 Code thread (512 KB).
 
 ### Add a component
 
