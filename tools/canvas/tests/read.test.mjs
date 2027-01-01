@@ -76,6 +76,25 @@ describe('problems', () => {
   };
   for (const [name, [text, expected]] of Object.entries(cases)) test(name, () => assert.match(problems(text).join('\n'), new RegExp(expected.source, 'm')));
 
+  describe('inside a box', () => {
+    const shop = (arrow, inside = '[cart]') => page(`Diagram([user, shop], [Arrow(user, shop, "order", "asks")])\nuser = Box("shopper", "person")\nshop = Box("Shop", "service", null, {inside: d})\nd = Diagram(${inside}, [${arrow}])\ncart = Box("Cart", "module")`);
+    test('an arrow points at what stands around the box by name or title', () => {
+      for (const name of ['user', 'shopper']) assert.deepEqual(problems(shop(`Arrow("${name}", cart, "order", "asks")`)), []);
+    });
+    test('a name that is not there is a mistake, and the message lists the others', () => {
+      assert.match(problems(shop('Arrow("usr", cart, "order", "asks")')).join('\n'), /^5: Diagram: an arrow points at "usr", but nothing around it has that name\. There is user$/);
+      assert.match(problems(page('Diagram([a], [Arrow("b", a, "x", "asks")])\na = Box("A", "service")')).join('\n'), /it is not inside a box/);
+    });
+    test('the box itself is not around what is in it', () => assert.match(problems(shop('Arrow("shop", cart, "order", "asks")')).join('\n'), /points at "shop"/));
+    test('a second box for the same thing is a mistake', () => {
+      assert.match(problems(shop('Arrow(again, cart, "order", "asks")', '[again, cart]') + '\nagain = Box("shopper", "person")').join('\n'), /"shopper" stands around this box already, as user/);
+    });
+    test('a circle is one problem, and the message says how to do without', () => {
+      const found = problems(shop('Arrow(shop, cart, "order", "asks")'));
+      assert.equal(found.length, 1, found.join('\n'));
+      assert.match(found[0], /"shop" contains itself\. .*Arrow\(part, "shop", \.\.\.\)/);
+    });
+  });
   test('a mistake in a box used twice is reported once', () => {
     assert.equal(problems(page('Diagram([a, b], [Arrow(a, b), Arrow(b, a)])\na = Box("A", "thing")\nb = Box("B", "service")')).filter(p => p.startsWith('3:')).length, 1);
   });

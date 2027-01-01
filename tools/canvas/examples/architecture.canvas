@@ -19,7 +19,7 @@ reads = Arrow(server, file, null, "reads")
 prompts = Arrow(server, claude, "prompt", "asks", {text: "The visible part of the report with your edits, the question, and the last eight exchanges."})
 requests = Arrow(claude, api, "request", "asks")
 
-parts = Diagram([http, talk, build, decode], [Arrow(http, talk, "question", "asks"), Arrow(http, build, "page", "asks"), Arrow(build, decode, null, "uses")])
+parts = Diagram([http, talk, build, decode], [Arrow("page", http, "question", "asks"), Arrow(http, talk, "question", "asks"), Arrow(http, build, "page", "asks"), Arrow(build, decode, null, "uses"), Arrow(build, "file", null, "reads"), Arrow(talk, "claude", "prompt", "asks")])
 http = Box("server.mjs", "module", "routes", {source: "tools/redline/src/server.mjs:1-12"})
 talk = Box("conversation.mjs", "module", "one chat")
 build = Box("page.mjs", "module", "adds the chat")

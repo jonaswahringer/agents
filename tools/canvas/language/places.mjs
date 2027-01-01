@@ -10,14 +10,21 @@ const GITHUB = /^(?:(?:https?|ssh|git):\/\/(?:[^@/]*@)?github\.com(?::\d+)?\/|(?
  * The page gets a link to them, and never the code itself.
  */
 export function openFolder(folder) {
-  const found = new Map();
-  return place => {
-    if (!found.has(place)) found.set(place, look(folder, place));
-    return found.get(place);
+  // Starting Git takes longer than drawing, and many places are in the same file.
+  const addressOf = once(onGitHub);
+  return once(place => look(folder, place, addressOf));
+}
+
+/** Remembers the answers. */
+function once(ask) {
+  const known = new Map();
+  return question => {
+    if (!known.has(question)) known.set(question, ask(question));
+    return known.get(question);
   };
 }
 
-function look(folder, place) {
+function look(folder, place, addressOf) {
   const { path, from, to = from } = PLACE.exec(place)?.groups ?? {};
   if (!path) throw new Error(`"${place}" is not a place in code. Write path:10-30`);
   const missing = new Error(`${path} is not a file in ${resolve(folder)}. Pick the folder with --repo`);
@@ -30,7 +37,7 @@ function look(folder, place) {
   if (!statSync(file).isFile()) throw missing;
   const lines = readFileSync(file, 'utf8').split(/(?<=\n)/).filter(Boolean).length;
   if (from && (from < 1 || Number(to) < Number(from) || Number(to) > lines)) throw new Error(`${path} has ${lines} lines, so ${from}-${to} does not exist`);
-  const url = onGitHub(file);
+  const url = addressOf(file);
   // Without plain=1, GitHub shows a Markdown file as a text without lines.
   return { place, url: url && from ? `${url}?plain=1#L${from}-L${to}` : url };
 }

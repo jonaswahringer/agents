@@ -28,10 +28,10 @@ describe.skipIf(!findBrowser())('in a browser', () => {
     return page;
   }
   const shot = async (page, name) => { if (SHOTS) writeFileSync(join(SHOTS, `${name}.png`), await page.shot()); };
-  const key = (page, key, code = key) => ['keyDown', 'keyUp'].reduce((before, type) => before.then(() => page.call('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: { Enter: 13, Escape: 27, Tab: 9, ArrowRight: 39, ArrowLeft: 37 }[key] })), Promise.resolve());
+  const key = (page, key, code = key) => ['keyDown', 'keyUp'].reduce((before, type) => before.then(() => page.call('Input.dispatchKeyEvent', { type, key, code, ...(key === 'Enter' && type === 'keyDown' && { text: '\r' }), windowsVirtualKeyCode: { Enter: 13, Escape: 27, Tab: 9, ArrowRight: 39, ArrowLeft: 37 }[key] })), Promise.resolve());
   /** Labels of what is lit up, and how many parts are. */
   const lit = page => page.run(() => [...document.querySelectorAll('.view:not([hidden]) .tier')].find(s => s.getClientRects().length).querySelectorAll('.arrow.on .label').values().map(t => t.textContent).toArray());
-  const detail = page => page.run(() => document.querySelector('.view:not([hidden]) .detail:not([hidden])')?.querySelector('h4').textContent ?? null);
+  const detail = page => page.run(() => document.querySelector('.detail:not([hidden])')?.querySelector('h4').textContent ?? null);
   const NODE = (page, title) => page.run(title => { const n = [...document.querySelectorAll('.view:not([hidden]) .node')].find(n => n.getClientRects().length && n.querySelector('.name,.question').textContent === title); n.dataset.test = title; return `[data-test="${title}"]`; }, title);
 
   for (const width of [360, 390, 728, 1200]) test(`nothing sticks out at ${width} pixels`, async () => {
@@ -138,7 +138,7 @@ small = Diagram([a, b], [go], {title: "DeliveryGatewayCustomerAccountActivityHis
     await page.click(claude);
     assert.equal(await detail(page), null);
     await page.click(claude);
-    await page.click('.view:not([hidden]) .close');
+    await page.click('.close');
     assert.equal(await detail(page), null);
   });
 
@@ -212,21 +212,80 @@ small = Diagram([a, b], [go], {title: "DeliveryGatewayCustomerAccountActivityHis
     assert.equal(Math.round(before.top - after.top), 20);
     await scroll(5000);
     assert.equal((await look()).shown, 'hidden');
-    assert.equal(await page.run(() => document.querySelector('.view').style.minHeight), '', 'hidden details leave a gap');
+    assert.equal(await page.run(() => document.querySelector('.diagram').style.minHeight), '', 'hidden details leave a gap');
   });
 
-  test('a box opens its inside view, and there is a way back', async () => {
+  /** Opens or closes a box, and waits until everything has moved to its place. */
+  const turn = async (page, selector) => { await page.click(selector); await page.run(() => Promise.allSettled(document.getAnimations().map(a => a.finished)).then(() => null)); };
+  /** Titles of the boxes that are open, and of all that can be seen. */
+  const seen = page => page.run(() => { const title = n => [...n.querySelectorAll('.name')].map(t => t.textContent).join(' '), nodes = [...document.querySelectorAll('.node')].filter(n => n.getClientRects().length); return { open: nodes.filter(n => n.matches('.head')).map(title), all: nodes.map(title) }; });
+  const PARTS = ['server.mjs', 'conversation.mjs', 'page.mjs', 'decode.mjs'];
+  test('a box opens in place: what is around it stays, and it closes again', async () => {
+    for (const width of [360, 728, 1200]) {
+      const page = await open('architecture', { width }), before = await seen(page);
+      await turn(page, '.switch:not([data-shut])');
+      await shot(page, `open-${width}`);
+      const after = await seen(page);
+      assert.deepEqual([after.open, after.all.toSorted()], [['redline chat'], [...before.all, ...PARTS].toSorted()], `at ${width}`);
+      const box = await page.run(() => { const [frame, inner] = ['.opened rect', '.node:not(.head)'].map(s => [...document.querySelectorAll(s)].filter(e => e.getClientRects().length).map(e => e.getBoundingClientRect())); return inner.filter(r => r.left > frame[0].left && r.right < frame[0].right && r.top > frame[0].top && r.bottom < frame[0].bottom).length; });
+      assert.equal(box, PARTS.length, 'its parts are in it');
+      await turn(page, '.switch[data-shut]');
+      assert.deepEqual(await seen(page), before);
+    }
+  });
+  test('the details and the keyboard open and close a box too', async () => {
     const page = await open('architecture');
-    await page.click('.corner[data-open]');
-    assert.equal(await page.run(() => document.querySelector('.view:not([hidden]) h3').textContent), 'redline chat');
-    await shot(page, 'inside');
-    await page.click('.view:not([hidden]) .bar [data-go]');
-    assert.ok(await NODE(page, 'claude'));
     await page.click(await NODE(page, 'redline chat'));
     assert.equal(await page.run(() => document.querySelector('.detail:not([hidden]) .places').textContent), 'tools/redline/src/server.mjs:10-40');
-    await page.click('.detail:not([hidden]) [data-go]');
+    const buttons = () => page.run(() => [...document.querySelectorAll('.detail:not([hidden]) [data-go]')].filter(b => b.getClientRects().length).map(b => b.textContent));
+    assert.deepEqual(await buttons(), ['open redline chat →']);
+    await turn(page, '.detail:not([hidden]) [data-go]');
+    assert.deepEqual([await detail(page), (await seen(page)).open], [null, ['redline chat']]);
+    await page.click('.head');
+    assert.deepEqual(await buttons(), ['close redline chat ×']);
     await key(page, 'Escape');
-    assert.ok(await NODE(page, 'claude'));
+    assert.equal(await detail(page), null);
+    await key(page, 'Escape');
+    assert.deepEqual((await seen(page)).open, []);
+    await page.run(selector => document.querySelector(selector).focus(), await NODE(page, 'redline chat'));
+    await key(page, 'Enter');
+    await key(page, 'Enter');
+    assert.deepEqual((await seen(page)).open, ['redline chat']);
+    assert.equal(await page.run(() => document.activeElement.querySelector('.name')?.textContent), 'redline chat', 'the keyboard stays at the box');
+  });
+  test('a box in a box opens, another box closes them, and the chosen path and size go along', async () => {
+    space.file('deep.canvas', `root = Canvas("Deep", [map])
+map = Diagram([user, shop, db], [buys, stores], {traces: [Trace("buy", [buys, stores])]})
+user = Box("user", "person")
+shop = Box("shop", "service", null, {inside: inner})
+db = Box("orders", "database", null, {inside: tables})
+buys = Arrow(user, shop, "order", "asks")
+stores = Arrow(shop, db, "row", "writes")
+inner = Diagram([user, cart, pay, db], [Arrow(user, cart, "order", "asks"), Arrow(cart, pay, null, "asks"), Arrow(pay, db, "row", "writes")])
+cart = Box("cart", "module", null, {inside: steps})
+pay = Box("pay", "module")
+steps = Diagram([check, total], [Arrow(check, total)])
+check = Box("check", "step")
+total = Box("total", "step")
+tables = Diagram([t], [])
+t = Box("table", "storage")`);
+    assert.equal(canvas('draw', join(space.folder, 'deep.canvas')).status, 0);
+    const page = await open('deep');
+    const openBox = async title => turn(page, `${await NODE(page, title)} .switch:not([data-shut])`);
+    await page.click('.chip', 'buy');
+    await page.click('[data-zoom="1"]');
+    const size = () => page.run(() => [...document.querySelectorAll('.tier')].filter(s => s.getClientRects().length).map(s => s.getBoundingClientRect().width / s.dataset.width)[0]);
+    const zoomed = await size();
+    await openBox('shop');
+    assert.deepEqual([(await seen(page)).open, (await lit(page)).toSorted(), await size()], [['shop'], ['order', 'row'], zoomed]);
+    assert.deepEqual(await page.run(() => [...document.querySelectorAll('.steps:not([hidden]) li')].filter(l => l.getClientRects().length).map(l => l.textContent)), ['user → cart order', 'pay → orders row'], 'the path goes on to the parts');
+    await openBox('cart');
+    assert.deepEqual((await seen(page)).open, ['shop', 'cart']);
+    await shot(page, 'deep');
+    await openBox('orders');
+    assert.deepEqual((await seen(page)).open, ['orders']);
+    await turn(page, '.switch[data-shut]');
+    assert.deepEqual((await seen(page)).open, []);
   });
 
   test('a path shows its steps in order, and each step on its own', async () => {
