@@ -39,8 +39,10 @@ describe('draw', () => {
     assert.equal(result.status, 0, result.err);
     const html = readFileSync(join(space.folder, 'page.html'), 'utf8');
     assert.ok(html.split('&lt;/script&gt;&lt;img src=x').length > 10, 'the text is missing');
-    assert.ok(!/<img|href="javascript|"onclick/.test(html), 'text became markup');
-    assert.equal(html.match(/<\/script>/g).length, 1);
+    const drawn = html.slice(html.indexOf('<main>'), html.indexOf('</main>'));
+    assert.ok(!/<img|href="javascript|"onclick/.test(drawn), 'text became markup');
+    assert.ok(!/<img/.test(html), 'the text a page carries became markup');
+    assert.equal(html.match(/<\/script>/g).length, 2, 'the text and the behaviour');
   });
 });
 
@@ -60,10 +62,56 @@ test('an arrow shows its action by tips, line and sign, and the key explains it'
   canvas('draw', local('../examples/arrows.canvas'), '-o', join(space.folder, 'page.html'));
   assert.equal(readFileSync(join(space.folder, 'page.html'), 'utf8').match(/<ul class="key">[^]*?<\/ul>/)[0].match(/<li>/g).length, 6);
 });
+test('a unit that is a word stands apart from its number', () => {
+  const shown = unit => { draw(page(`Bars([Bar("b", 3)], {unit: "${unit}"})`)); return /class="bar-value">([^<]*)</.exec(readFileSync(join(space.folder, 'page.html'), 'utf8'))[1]; };
+  assert.deepEqual(['lines', 'e\u0301tapes', 'MB', 's', '%', '$'].map(shown), ['3\u00a0lines', '3\u00a0e\u0301tapes', '3\u00a0MB', '3s', '3%', '$3']);
+});
 test('small numbers stay apart, and sums have no rounding errors', () => {
   assert.equal(draw(page('Grid([Table(["n"], [[0.00001], [0.00002], [1234567.89], [1234567890123457]]), Bars([Bar("b", [0.1, 0.2])], {parts: ["p", "q"]})])')).status, 0);
   const html = readFileSync(join(space.folder, 'page.html'), 'utf8');
   for (const shown of ['>0.00001<', '>0.00002<', '>1,234,567.89<', '>1,234,567,890,123,457<', '>0.3<']) assert.ok(html.includes(shown), shown);
+});
+
+describe('a page carries its text', () => {
+  const back = file => canvas('text', file);
+  const drawn = text => { const { status, err } = draw(text); assert.equal(status, 0, err); return back(join(space.folder, 'page.html')); };
+  test('exactly as it was written', () => {
+    const text = `\n${page(String.raw`Text("a\nb </script><!-- \"quotes\" \\u003c $& # // ü 🎨 <script id=\"canvas-text\">\\")`)}\r\n\n`;
+    const result = drawn(text);
+    assert.equal(result.status, 0, result.err);
+    assert.equal(result.out, text);
+  });
+  test('without the comments', () => {
+    const text = '# secret 1\nroot = Canvas("T", [ # secret "2\n  // secret 3\n  x // secret 4\n])\n\n  # secret 5\nx = Text("https://a.b/#c\n# not a comment")\n# secret 6';
+    assert.equal(drawn(text).out, '\nroot = Canvas("T", [\n\n  x\n])\n\n\nx = Text("https://a.b/#c\n# not a comment")\n');
+    assert.ok(!readFileSync(join(space.folder, 'page.html'), 'utf8').includes('secret'));
+    assert.equal(drawn('```canvas 12" wide\nroot = Canvas("T", [x]) # secret\nx = Text("a\n```\nb")\n```').out, '\nroot = Canvas("T", [x])\nx = Text("a\n```\nb")\n');
+    assert.equal(drawn('root = Canvas("T", [x])\r# secret\rx = Text("a")').out, 'root = Canvas("T", [x])\r\rx = Text("a")');
+  });
+  test('so it can be drawn again without the file', () => {
+    const [first, second] = ['first', 'second'].map(name => join(space.folder, `${name}.html`));
+    canvas('draw', local('../examples/plan.canvas'), '-o', first);
+    // T3 Code adds its own parts to the pages it keeps.
+    const kept = space.file('kept.html', readFileSync(first, 'utf8').replace('<head>', '<head><style id="t3-theme"></style><script>1</script>'));
+    assert.equal(canvas('draw', space.file('again.canvas', back(kept).out), '-o', second).status, 0);
+    assert.equal(readFileSync(second, 'utf8'), readFileSync(first, 'utf8'));
+  });
+  test('also when another tool wrote the tags its own way', () => {
+    const text = page('Text("a")');
+    draw(text);
+    const html = readFileSync(join(space.folder, 'page.html'), 'utf8').replace('type="application/json" id="canvas-text"', "ID = 'canvas-text' type='application/json'").replace('</script>', '</SCRIPT ><script id="canvas-text-backup">"wrong"</script><script data-id="canvas-text">"wrong"</script>');
+    assert.equal(back(space.file('tidy.html', html)).out, text);
+  });
+  test('and other files are refused', () => {
+    for (const inside of ['<script>1</script>', ...['</script>', '{}</script>', '"a'].map(rest => `<script type="application/json" id="canvas-text">${rest}`)]) {
+      const { status, out, err } = back(space.file('other.html', inside));
+      assert.deepEqual([status, out], [1, ''], inside);
+      assert.match(err, /^[^\n]*other\.html has no canvas text[^\n]*\n$/, inside);
+    }
+    const old = space.file('old.canvas', Buffer.from(page('Text("caf\xe9")'), 'latin1'));
+    assert.match(canvas('draw', old).err, /old\.canvas is not UTF-8/);
+    assert.match(back('missing.html').err, /no such file/);
+  });
 });
 
 describe('refuses', () => {
@@ -78,7 +126,7 @@ describe('refuses', () => {
     assert.equal(readFileSync(file, 'utf8'), page('Text("a")'));
   });
   test('wrong use', () => {
-    for (const args of [[], ['paint'], ['draw'], ['draw', 'a', 'b'], ['draw', 'a', '--wat']]) assert.equal(canvas(...args).status, 2, args.join(' '));
+    for (const args of [[], ['paint'], ['draw'], ['text'], ['draw', 'a', 'b'], ['draw', 'a', '--wat']]) assert.equal(canvas(...args).status, 2, args.join(' '));
     assert.match(canvas('draw', 'missing.canvas').err, /no such file/);
     assert.equal(canvas('--help').status, 0);
   });

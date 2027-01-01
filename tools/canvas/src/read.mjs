@@ -8,9 +8,15 @@ const kit = new Map(COMPONENTS.map(c => [c.name, c]));
 
 export const isElement = value => value?.type === 'element' && typeof value.typeName === 'string';
 
+/**
+ * Takes out comments, which start with # or // and end with their line, and the ``` around a code block.
+ * The lines stay, so that problems are found where they are.
+ */
+export const withoutComments = text => text.replace(/("(?:\\[^]|[^"\\])*"?)|^[^\S\r\n]*```[^\r\n]*|[^\S\r\n]*(?:#|\/\/)[^\r\n]*/gm, (all, quoted) => quoted ?? '');
+
 /** Reads canvas text. Returns the tree to draw and every problem, with its line. */
 export function read(text, find) {
-  const source = text.replace(/\r\n?/g, '\n').replace(/^\s*```.*$/gm, '');
+  const source = withoutComments(text).replace(/\r\n?/g, '\n');
   const problems = new Map();
   const say = (line, message) => problems.set(`${line} ${message}`, { line, message });
   const lines = findStatements(source, say);
@@ -73,7 +79,7 @@ function findStatements(source, say) {
   const end = () => {
     const statement = text.trim();
     text = '';
-    if (!statement || statement.startsWith('#') || statement.startsWith('//')) return;
+    if (!statement) return;
     const name = /^([a-z_$][\w$]*)\s*=(?!=)/i.exec(statement)?.[1];
     if (!name) say(start, `Not a statement: ${statement.slice(0, 40)}. Write name = Component(...)`);
     else if (found.has(name)) say(start, `"${name}" is already defined in line ${found.get(name)}`);
@@ -86,8 +92,6 @@ function findStatements(source, say) {
     }
     if (!text.trim() && c.trim()) start = line;
     text += c;
-    // Brackets and quotes in a comment mean nothing.
-    if (!depth && !quoted && /^\s*(#|\/\/)/.test(text)) continue;
     if (quoted) {
       if (escaped) escaped = false;
       else if (c === '\\') escaped = true;

@@ -6,6 +6,7 @@ Draw diagrams, dashboards, plans and comparisons from a short text file. The res
 canvas guide                    # how to write the text, with every component
 canvas check plan.canvas        # only list the problems
 canvas draw plan.canvas         # writes plan.html next to it
+canvas text plan.html           # prints the text a page was drawn from
 ```
 
 Needs Node 22 and no network. `agents update` installs `canvas`; from a checkout, run `tools/canvas/canvas`. The [skill](../../skills/jonasw/canvas/SKILL.md) tells agents when to draw what. [examples/](examples/) has one file for each kind of page.
@@ -21,18 +22,28 @@ db = Box("orders", "database", "Postgres")
 ## What the reader can do
 
 - **Point at a part** to light up what it is connected to. **Pick it** to read more about it right beside it, with links to the code. Boxes that say "details" and underlined labels have some.
-- **Tell arrows apart**: asking, reading, writing, sending, starting and using each look different, and a key explains those in the picture.
+- **Tell arrows apart**: asking, reading, writing, sending, starting and using each look different, and a key explains those in the diagram.
 - **Open a box** that has a diagram inside, and go back.
 - **Follow a path** through a diagram, with numbered steps.
 - **Zoom and move** a diagram, **sort and search** a table, **read values** off a chart.
 
-Everything works with the keyboard and by touch. Without JavaScript the page still shows its pictures and tables. Moving parts around and sending changes back to the agent is not built yet.
+Everything works with the keyboard and by touch. Without JavaScript the page still shows its diagrams and tables. Moving parts around and sending changes back to the agent is not built yet.
 
 ## Sources
 
 `source: "src/api.ts:10-32"` names the place in the code that a box or arrow is about. Canvas looks it up in `--repo` (the current folder if you leave it out) and refuses to draw if the file or the lines don't exist, or if the file is outside that folder.
 
 On the page it is a link to those lines on GitHub, in the version that was drawn. If that version isn't pushed, or the repository isn't on GitHub, the place stays plain text. The page never contains the code itself.
+
+## Change a page later
+
+A page carries the text it was drawn from, without the comments, so it can be changed when the `.canvas` file is gone:
+
+```sh
+canvas text plan.html > plan.canvas
+```
+
+Pages from before this was added have no text in them, and the command says so. Whoever gets a page can read its text too.
 
 ## How it works
 
@@ -47,7 +58,7 @@ plan.canvas ──> src/read.mjs ──> kit/ ──────────> sr
 | --- | --- |
 | `kit/` | The components: what they accept, how they are explained, how they are drawn |
 | `page/` | Look and behaviour. Colours and sizes are only in `theme.css` |
-| `src/` | Reading, layout, places in code, page |
+| `src/` | Reading, layout, places in code, page, the text inside the page |
 | `vendor/` | Third-party code and fonts, bundled and committed, so there is nothing to install |
 
 The text is [OpenUI Lang](https://www.openui.com/). Only its parser is used, when you draw. The page contains no OpenUI code, no React and no network requests. [ELK](https://eclipse.dev/elk/) places the boxes, once for each of three widths, and the page picks the one that fits.

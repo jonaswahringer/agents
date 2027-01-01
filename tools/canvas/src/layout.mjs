@@ -3,7 +3,7 @@ import { ELK } from '../vendor/deps.mjs';
 /* Places boxes and arrows. The same diagram is arranged for three widths, because what reads
    left to right on a desktop has to go top to bottom on a phone. */
 const TIERS = [{ name: 'l', width: 1040 }, { name: 'm', width: 700 }, { name: 's', width: 344 }];
-export const SMALLEST_SCALE = 0.75; // below this, text gets too small, so the picture scrolls instead
+export const SMALLEST_SCALE = 0.75; // below this, text gets too small, so the diagram scrolls instead
 const FRAME_PADDING = '[top=40,left=16,bottom=16,right=16]';
 
 const SPACING = {
@@ -53,7 +53,7 @@ function cost({ width, height, narrow }, room) {
   return (hidden ? 2 + hidden * 2 : 0) + (1 - scale) * 4 + (height * scale / room) * 0.6 + (narrow ? 0.1 : 0);
 }
 
-/** Arrows that run against the ones before them, like the answer to a question. They must not turn the picture around. */
+/** Arrows that run against the ones before them, like the answer to a question. They must not turn the diagram around. */
 function backward(arrows) {
   const next = new Map(), back = new Set();
   const reaches = (from, to, seen = new Set()) => from === to || (!seen.has(from) && (seen.add(from), (next.get(from) ?? []).some(n => reaches(n, to, seen))));
@@ -69,7 +69,7 @@ async function place(graph, direction, narrow) {
   const node = item => ({
     id: item.id,
     ...(item.items
-      ? { children: item.items.map(node), // A frame does not take over the spacing of the picture it is in.
+      ? { children: item.items.map(node), // A frame does not take over the spacing of the diagram it is in.
         layoutOptions: { ...SPACING, 'elk.padding': FRAME_PADDING, 'elk.nodeSize.constraints': 'MINIMUM_SIZE', 'elk.nodeSize.minimum': `(${item.size(narrow).width},0)` } }
       : item.size(narrow)),
   });

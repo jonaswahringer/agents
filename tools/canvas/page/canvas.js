@@ -33,7 +33,7 @@
     }
     function pick(id, event) {
       picked = id === picked ? null : id;
-      // An arrow is long, so remember where on the picture it was clicked. Shares of its size survive zooming and moving.
+      // An arrow is long, so remember where on the diagram it was clicked. Shares of its size survive zooming and moving.
       const svg = shown(), size = svg?.getBoundingClientRect();
       spot = picked && event?.target.closest('.arrow') ? { svg, x: (event.clientX - size.left) / size.width, y: (event.clientY - size.top) / size.height } : null;
       all('.node', view).forEach(n => n.classList.toggle('picked', n.dataset.id === picked));
@@ -41,7 +41,7 @@
       place();
       rest();
     }
-    /** Puts the details where the reader just clicked: to the right of the picture if there is room, else below the part. */
+    /** Puts the details where the reader just clicked: to the right of the diagram if there is room, else below the part. */
     function place() {
       const card = view.querySelector('.details'), svg = shown();
       const part = picked && svg && all(`[data-id="${picked}"]`, svg)[0];
@@ -49,14 +49,14 @@
       card.classList.toggle('placed', Boolean(part));
       card.style.cssText = view.style.minHeight = '';
       if (!part) return;
-      const frame = view.getBoundingClientRect(), picture = svg.getBoundingClientRect(), visible = pan.getBoundingClientRect();
-      const point = spot?.svg === svg && new DOMRect(picture.left + spot.x * picture.width, picture.top + spot.y * picture.height);
+      const frame = view.getBoundingClientRect(), drawing = svg.getBoundingClientRect(), visible = pan.getBoundingClientRect();
+      const point = spot?.svg === svg && new DOMRect(drawing.left + spot.x * drawing.width, drawing.top + spot.y * drawing.height);
       const at = point || (part.querySelector('.label') ?? part).getBoundingClientRect();
-      const right = picture.right - frame.left + 20, room = frame.width - right;
+      const right = drawing.right - frame.left + 20, room = frame.width - right;
       const beside = room >= 320, width = Math.min(beside ? room : frame.width, 440);
-      const left = beside ? right : Math.max(0, Math.min(at.left - frame.left, frame.width - width));
+      const left = beside ? right : Math.max(0, Math.min((at.left + at.right - width) / 2 - frame.left, frame.width - width));
       const top = (beside ? at.top : at.bottom + 8) - frame.top;
-      // Moving the picture can take the part out of sight, and the card goes with it.
+      // Moving the diagram can take the part out of sight, and the card goes with it.
       const seen = at.right > visible.left && at.left < visible.right && at.bottom > visible.top && at.top < visible.bottom;
       card.style.cssText = `left:${left}px;top:${top}px;width:${width}px${seen ? '' : ';visibility:hidden'}`;
       // The page grows with the card, because a frame around it cuts off what sticks out.
@@ -158,7 +158,7 @@
     new ResizeObserver(() => { buttons(); place(); }).observe(pan);
     pan.addEventListener('scroll', place);
 
-    // Dragging with a mouse moves the picture. Touch scrolls by itself.
+    // Dragging with a mouse moves the diagram. Touch scrolls by itself.
     pan.addEventListener('pointerdown', event => {
       pan.moved = false;
       if (event.pointerType !== 'mouse' || event.button || !pan.classList.contains('grab')) return;
