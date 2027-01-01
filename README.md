@@ -6,6 +6,7 @@ the machine profile, selected skills and local commands.
 - [`setup/`](setup/README.md): install and configure shared instructions and commands.
 - [`tools/`](tools/): local commands.
   - [`agents-cli/`](tools/agents-cli/README.md): update, select skills, inspect links and sync upstream copies.
+  - [`canvas/`](tools/canvas/README.md): draw diagrams, dashboards, plans and comparisons from a short text file.
   - [`comms/`](tools/comms/README.md): publish reports and media to reachable tailnet URLs.
   - [`furnace/`](tools/furnace/README.md): a private backlog with claims, checkpoints and review reports, shared between machines through a small server.
   - [`redline/`](tools/redline/README.md): edit an HTML page while you read it, or ask an agent about it and accept or reject its edits.

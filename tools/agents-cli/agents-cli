@@ -259,7 +259,7 @@ resolve_skill() {
   local wanted="$1" skill matches=""
   case "$wanted" in
     nice-to-read|jonasw/nice-to-read) wanted="jonasw/nice" ;;
-    minj/c4-explorer) wanted="jonasw/c4-explorer" ;;
+    c4-explorer|minj/c4-explorer|jonasw/c4-explorer) wanted="jonasw/canvas" ;;
   esac
   for skill in "${SKILLS[@]}"; do
     if [[ "$skill" == "$wanted" || "${skill##*/}" == "$wanted" ]]; then
@@ -1407,7 +1407,7 @@ install_usage_command() {
 }
 
 # Tools that are one command, installed for everyone. Skills that use them stay optional.
-TOOL_COMMANDS="furnace redline"
+TOOL_COMMANDS="canvas furnace redline"
 
 install_tool_commands() {
   local name source

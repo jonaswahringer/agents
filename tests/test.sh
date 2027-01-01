@@ -456,22 +456,26 @@ assert_link "$MIGRATE_HOME/.claude/skills/nice"
 assert_link "$MIGRATE_HOME/.codex/skills/nice"
 assert_contains "$MIGRATE_HOME/.config/agents/selected-skills" "jonasw/nice"
 
-# Moving the explorer to its author folder preserves saved selections and repairs
-# managed links from the original folder, while its public name stays the same.
-HOME="$MIGRATE_HOME" "$MIGRATE_HOME/.local/bin/agents" skills add minj/c4-explorer >/dev/null
-printf 'jonasw/nice\nminj/c4-explorer\n' > "$MIGRATE_HOME/.config/agents/selected-skills"
-rm "$MIGRATE_HOME/.agents/skills/c4-explorer"
-ln -s "$MIGRATE_ROOT/skills/minj/c4-explorer" "$MIGRATE_HOME/.agents/skills/c4-explorer"
-HOME="$MIGRATE_HOME" "$MIGRATE_HOME/.local/bin/agents" update > "$TEST_ROOT/c4-update.txt"
-assert_contains "$MIGRATE_HOME/.config/agents/selected-skills" "jonasw/nice"
-assert_contains "$MIGRATE_HOME/.config/agents/selected-skills" "jonasw/c4-explorer"
-assert_not_contains "$MIGRATE_HOME/.config/agents/selected-skills" "minj/c4-explorer"
-assert_link "$MIGRATE_HOME/.agents/skills/c4-explorer"
-assert_link "$MIGRATE_HOME/.claude/skills/c4-explorer"
-assert_link "$MIGRATE_HOME/.codex/skills/c4-explorer"
-[[ "$(readlink "$MIGRATE_HOME/.agents/skills/c4-explorer")" == "$MIGRATE_ROOT/skills/jonasw/c4-explorer" ]] || fail "explorer link should point to jonasw"
+# canvas replaced c4-explorer. Selections saved under either of its folders move to
+# canvas, and the links to the old skill go away.
+for old_folder in minj jonasw; do
+  printf 'jonasw/nice\n%s/c4-explorer\n' "$old_folder" > "$MIGRATE_HOME/.config/agents/selected-skills"
+  rm -f "$MIGRATE_HOME/.agents/skills/canvas" "$MIGRATE_HOME/.claude/skills/canvas" "$MIGRATE_HOME/.codex/skills/canvas"
+  ln -s "$MIGRATE_ROOT/skills/$old_folder/c4-explorer" "$MIGRATE_HOME/.agents/skills/c4-explorer"
+  ln -s "$MIGRATE_HOME/.agents/skills/c4-explorer" "$MIGRATE_HOME/.claude/skills/c4-explorer"
+  ln -s "$MIGRATE_HOME/.agents/skills/c4-explorer" "$MIGRATE_HOME/.codex/skills/c4-explorer"
+  HOME="$MIGRATE_HOME" "$MIGRATE_HOME/.local/bin/agents" update > "$TEST_ROOT/c4-update.txt"
+  assert_contains "$MIGRATE_HOME/.config/agents/selected-skills" "jonasw/nice"
+  assert_contains "$MIGRATE_HOME/.config/agents/selected-skills" "jonasw/canvas"
+  assert_not_contains "$MIGRATE_HOME/.config/agents/selected-skills" "c4-explorer"
+  for agent_folder in .agents .claude .codex; do
+    assert_missing "$MIGRATE_HOME/$agent_folder/skills/c4-explorer"
+    assert_link "$MIGRATE_HOME/$agent_folder/skills/canvas"
+  done
+done
+[[ "$(readlink "$MIGRATE_HOME/.agents/skills/canvas")" == "$MIGRATE_ROOT/skills/jonasw/canvas" ]] || fail "canvas link should point to jonasw"
 HOME="$MIGRATE_HOME" "$MIGRATE_HOME/.local/bin/agents" _menu_snapshot > "$TEST_ROOT/c4-menu.txt"
-assert_contains "$TEST_ROOT/c4-menu.txt" "[x] c4-explorer"
+assert_contains "$TEST_ROOT/c4-menu.txt" "[x] canvas"
 assert_not_contains "$TEST_ROOT/c4-menu.txt" "[ ] minj"
 assert_not_contains "$TEST_ROOT/c4-menu.txt" "[x] minj"
 

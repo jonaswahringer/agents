@@ -1,0 +1,246 @@
+/* Makes a canvas page explorable. Everything it shows is already in the page, and text only moves as text. */
+(() => {
+  const all = (selector, from = document) => [...from.querySelectorAll(selector)];
+  const root = document.documentElement;
+  // T3 Code hands its colours to pages it shows in a thread.
+  if (getComputedStyle(root).getPropertyValue('--background').trim()) root.classList.add('embedded');
+
+  all('[data-diagram]').forEach(diagram => all('.view', diagram).forEach(view => explore(diagram, view)));
+  all('[data-table]').forEach(table);
+  all('[data-tabs]').forEach(tabs);
+  tooltips();
+
+  function explore(diagram, view) {
+    let picked = null, trace = null;
+    const parts = id => all(`[data-id="${id}"]`, view);
+    const arrows = all('.arrow', view);
+
+    /** Lights up arrows with both of their ends, and dims everything else. */
+    function light(ids, nodes = []) {
+      all('.on', view).forEach(e => e.classList.remove('on'));
+      const on = new Set(nodes);
+      arrows.filter(a => ids.has(a.dataset.id)).forEach(a => { a.classList.add('on'); on.add(a.dataset.from).add(a.dataset.to); });
+      on.forEach(id => parts(id).forEach(p => p.classList.add('on')));
+      all('.tier', view).forEach(svg => svg.classList.toggle('dim', on.size > 0));
+    }
+    const around = id => light(new Set(arrows.filter(a => [a.dataset.id, a.dataset.from, a.dataset.to].includes(id)).map(a => a.dataset.id)), parts(id)[0]?.matches('.arrow') ? [] : [id]);
+
+    /** What shows when nothing is pointed at: the picked part, else the chosen path. */
+    function rest() {
+      if (picked) around(picked);
+      else if (trace) light(new Set(trace));
+      else light(new Set());
+    }
+    function pick(id) {
+      picked = id === picked ? null : id;
+      all('.node', view).forEach(n => n.classList.toggle('picked', n.dataset.id === picked));
+      all('.detail', view).forEach(d => { d.hidden = d.dataset.for !== picked; });
+      rest();
+    }
+    function follow(button) {
+      const chosen = button && button.getAttribute('aria-pressed') !== 'true' ? button : null;
+      if (picked) pick(picked);
+      all('[data-trace]', view).forEach(b => b.setAttribute('aria-pressed', String(b === chosen)));
+      all('.steps', view).forEach(s => { s.hidden = s.dataset.steps !== chosen?.dataset.trace; });
+      trace = chosen && all(`[data-steps="${chosen.dataset.trace}"] li`, view).map(li => li.dataset.step);
+      arrows.forEach(a => {
+        const number = a.querySelector('.number'), at = trace?.flatMap((id, i) => (id === a.dataset.id ? i + 1 : [])) ?? [];
+        number.toggleAttribute('hidden', !at.length);
+        if (!at.length) return;
+        const text = at.join(','), width = text.length * 7 + 9;
+        number.querySelector('text').textContent = text;
+        number.querySelector('rect').setAttribute('x', -width / 2);
+        number.querySelector('rect').setAttribute('width', width);
+      });
+      rest();
+    }
+    function go(id) {
+      const next = all('.view', diagram).find(v => v.dataset.view === id);
+      if (!next) return;
+      view.hidden = true;
+      next.hidden = false;
+      (next.querySelector('[data-go]') ?? next.querySelector('.node'))?.focus({ preventScroll: true });
+      if (next.getBoundingClientRect().top < 0) next.scrollIntoView();
+    }
+
+    view.addEventListener('pointerover', event => {
+      if (event.pointerType === 'touch') return;
+      const step = event.target.closest('[data-step]'), part = event.target.closest('.node, .arrow');
+      if (step) light(new Set([step.dataset.step]));
+      else if (part) around(part.dataset.id);
+      else rest();
+    });
+    view.addEventListener('pointerleave', rest);
+    view.addEventListener('focusin', event => {
+      const step = event.target.closest('[data-step]'), part = event.target.closest('.node, .arrow');
+      if (!event.target.matches(':focus-visible')) return;
+      if (step) light(new Set([step.dataset.step]));
+      else if (part) around(part.dataset.id);
+    });
+    view.addEventListener('focusout', rest);
+    view.addEventListener('click', event => {
+      if (pan.moved) return;
+      const button = event.target.closest('button'), part = event.target.closest('.node, .arrow.more');
+      if (button?.dataset.go) go(button.dataset.go);
+      else if (button?.dataset.trace) follow(button);
+      else if (button?.dataset.zoom) zoom(Number(button.dataset.zoom));
+      else if (part && event.target.closest('[data-open]')) go(all(`.detail[data-for="${part.dataset.id}"]`, view)[0]?.dataset.inside);
+      else if (part) pick(part.dataset.id);
+      else if (picked && event.target.closest('.pan')) pick(picked);
+    });
+    view.addEventListener('keydown', event => {
+      const part = event.target.closest('.node, .arrow.more');
+      if (part && ['Enter', ' '].includes(event.key)) { event.preventDefault(); pick(part.dataset.id); }
+      if (event.key !== 'Escape') return;
+      if (picked) pick(picked);
+      else if (trace) follow(null);
+      else if (view.querySelector('.bar > [data-go]')) go(view.querySelector('.bar > [data-go]').dataset.go);
+    });
+
+    const pan = view.querySelector('.pan');
+    let level = 0;
+    const steps = [0, 1, 1.5, 2.25];
+    const shown = () => all('.tier', pan).find(svg => svg.getClientRects().length);
+    function zoom(by) {
+      const svg = shown();
+      if (!svg) return;
+      const full = Number(svg.dataset.width), fits = svg.getBoundingClientRect().width >= full - 1;
+      // At full size already, so the first step would change nothing.
+      let next = Math.min(steps.length - 1, Math.max(0, level + by));
+      if (steps[next] === 1 && fits && by > 0 && level === 0) next++;
+      if (steps[next] === 1 && by < 0 && full <= pan.clientWidth) next = 0;
+      const middle = { x: (pan.scrollLeft + pan.clientWidth / 2) / pan.scrollWidth, y: (pan.scrollTop + pan.clientHeight / 2) / pan.scrollHeight };
+      // The frame keeps its height, so that the page does not jump.
+      if (level === 0 && next > 0) pan.style.height = `${Math.max(pan.clientHeight, Math.min(360, pan.clientHeight * steps[next]))}px`;
+      level = next;
+      if (!level) pan.style.height = '';
+      all('.tier', pan).forEach(s => {
+        const size = `${Number(s.dataset.width) * steps[level]}px`;
+        s.style.maxWidth = level ? 'none' : `${s.dataset.width}px`;
+        s.style.width = level ? size : '';
+      });
+      pan.scrollTo(middle.x * pan.scrollWidth - pan.clientWidth / 2, middle.y * pan.scrollHeight - pan.clientHeight / 2);
+      buttons();
+    }
+    function buttons() {
+      const [out, into] = all('[data-zoom]', view);
+      out.disabled = level === 0;
+      into.disabled = level === steps.length - 1;
+      pan.classList.toggle('grab', pan.scrollWidth > pan.clientWidth + 1 || pan.scrollHeight > pan.clientHeight + 1);
+    }
+    new ResizeObserver(buttons).observe(pan);
+
+    // Dragging with a mouse moves the picture. Touch scrolls by itself.
+    pan.addEventListener('pointerdown', event => {
+      pan.moved = false;
+      if (event.pointerType !== 'mouse' || event.button || !pan.classList.contains('grab')) return;
+      const start = { x: event.clientX + pan.scrollLeft, y: event.clientY + pan.scrollTop, cx: event.clientX, cy: event.clientY };
+      const move = e => {
+        if (!pan.moved && Math.hypot(e.clientX - start.cx, e.clientY - start.cy) < 5) return;
+        pan.moved = true;
+        pan.classList.add('grabbing');
+        pan.scrollTo(start.x - e.clientX, start.y - e.clientY);
+      };
+      const stop = () => {
+        pan.classList.remove('grabbing');
+        removeEventListener('pointermove', move);
+        // The click that ends a drag comes right after this.
+        setTimeout(() => { pan.moved = false; });
+      };
+      addEventListener('pointermove', move);
+      addEventListener('pointerup', stop, { once: true });
+      addEventListener('pointercancel', stop, { once: true });
+    });
+  }
+
+  function table(box) {
+    const body = box.querySelector('tbody'), rows = [...body.rows], heads = all('th', box);
+    const valueOf = (row, i) => row.cells[i].textContent.trim();
+    const numberOf = text => parseFloat(text.replace('−', '-').replace(/[^\d.-]/g, ''));
+    heads.forEach((head, i) => head.querySelector('button').addEventListener('click', () => {
+      const down = head.getAttribute('aria-sort') === 'ascending', numeric = head.classList.contains('num');
+      heads.forEach(h => h.setAttribute('aria-sort', 'none'));
+      head.setAttribute('aria-sort', down ? 'descending' : 'ascending');
+      const sorted = [...rows].sort((a, b) => (numeric ? numberOf(valueOf(a, i)) - numberOf(valueOf(b, i)) : valueOf(a, i).localeCompare(valueOf(b, i), undefined, { numeric: true })));
+      body.append(...(down ? sorted.reverse() : sorted));
+    }));
+    box.querySelector('input')?.addEventListener('input', event => {
+      const words = event.target.value.toLowerCase().split(/\s+/).filter(Boolean);
+      rows.forEach(row => { const text = row.textContent.toLowerCase(); row.hidden = !words.every(w => text.includes(w)); });
+    });
+  }
+
+  function tabs(box) {
+    // Only this set: a tab can hold tabs of its own.
+    const list = [...box.firstElementChild.children];
+    const show = tab => list.forEach(t => {
+      t.setAttribute('aria-selected', String(t === tab));
+      t.tabIndex = t === tab ? 0 : -1;
+      document.getElementById(t.getAttribute('aria-controls')).hidden = t !== tab;
+    });
+    list.forEach((tab, i) => {
+      tab.addEventListener('click', () => show(tab));
+      tab.addEventListener('keydown', event => {
+        const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: list.length - 1 }[event.key];
+        if (to === undefined) return;
+        event.preventDefault();
+        const next = list[(to + list.length) % list.length];
+        show(next);
+        next.focus();
+      });
+    });
+  }
+
+  function tooltips() {
+    const tip = document.createElement('div');
+    tip.className = 'tip';
+    tip.hidden = true;
+    document.body.append(tip);
+    const row = (value, name, series) => {
+      const line = document.createElement('div');
+      if (series) { const key = document.createElement('i'); key.className = series; line.append(key); }
+      const strong = document.createElement('b'), label = document.createElement('span');
+      strong.textContent = value;
+      label.textContent = name;
+      line.append(strong, label);
+      return line;
+    };
+    const show = (x, y, rows) => {
+      tip.replaceChildren(...rows);
+      tip.hidden = false;
+      const { width, height } = tip.getBoundingClientRect();
+      const left = x + 14 + width > root.clientWidth ? x - width - 14 : x + 14;
+      tip.style.left = `${Math.max(4, left) + scrollX}px`;
+      tip.style.top = `${Math.max(4, y - height - 10) + scrollY}px`;
+    };
+    const hide = () => { tip.hidden = true; };
+
+    document.addEventListener('pointerover', event => { if (!event.target.closest?.('[data-tip], .plot')) hide(); });
+    all('[data-tip]').forEach(bar => {
+      bar.addEventListener('pointermove', e => show(e.clientX, e.clientY, [row(bar.dataset.tip, bar.dataset.tipName)]));
+      bar.addEventListener('pointerleave', hide);
+    });
+    all('[data-lines]').forEach(box => {
+      const plot = box.querySelector('.plot'), cross = box.querySelector('.cross');
+      const [head, ...body] = [...box.parentElement.querySelector('.numbers table').rows].map(r => [...r.cells].map(c => c.textContent));
+      const series = all('path', plot).map(p => p.getAttribute('class'));
+      let at = body.length - 1;
+      const point = (index, y) => {
+        at = Math.min(body.length - 1, Math.max(0, index));
+        const area = plot.getBoundingClientRect(), x = at / (body.length - 1);
+        cross.hidden = false;
+        cross.style.left = `${x * 100}%`;
+        show(area.left + x * area.width, y ?? area.top + 40, [row('', body[at][0]), ...body[at].slice(1).map((v, i) => row(v, head[i + 1], series[i]))]);
+      };
+      const leave = () => { cross.hidden = true; hide(); };
+      plot.addEventListener('pointermove', e => { const area = plot.getBoundingClientRect(); point(Math.round((e.clientX - area.left) / area.width * (body.length - 1)), e.clientY); });
+      plot.addEventListener('pointerleave', leave);
+      plot.addEventListener('focus', () => { if (plot.matches(':focus-visible')) point(at); });
+      plot.addEventListener('blur', leave);
+      plot.addEventListener('keydown', e => {
+        const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+        if (by) { e.preventDefault(); point(at + by); }
+      });
+    });
+  }
+})();

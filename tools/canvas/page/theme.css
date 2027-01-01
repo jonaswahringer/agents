@@ -1,0 +1,23 @@
+/* The Readout design system: colours mean something, lines separate, nothing decorates.
+   blue = code, green = data, purple = a model, orange = what you point at. */
+:root{color-scheme:light;--ground:#f6f6f4;--surface:#fff;--raised:#ececea;--hairline:#dcdcd8;--edge:#8a8a86;--edge-strong:#5b5d63;--ink:#0b0b0c;--muted:#5b5d63;
+--code:#1d64c4;--code-tint:#eef3fc;--code-edge:#5f86c8;--data:#0f7d50;--data-tint:#ecf7f1;--data-edge:#3f9a72;--model:#7c4ddb;--model-tint:#f3eefc;--model-edge:#9a78e0;--highlight:#bf3c16;
+--good:#1a7f37;--good-tint:#edf8f0;--good-edge:#4f9e64;--warning:#8a5a00;--warning-tint:#fbf5e6;--warning-edge:#a87b1e;--bad:#c4213a;--bad-tint:#fcedef;--bad-edge:#cf5a6e;
+--mono:"Canvas Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;--sans:"Canvas Sans","Helvetica Neue",Arial,sans-serif;--float:0 0 0 1px #dcdcd8,0 16px 48px rgba(11,11,12,.12)}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--ground:#000;--surface:#07080c;--raised:#14161d;--hairline:#262931;--edge:#5c606b;--edge-strong:#8b8d93;--ink:#f5f5f3;--muted:#8b8d93;
+--code:#5aa2ff;--code-tint:#050a16;--code-edge:#3863ad;--data:#3fdc98;--data-tint:#04100b;--data-edge:#24734f;--model:#b18cff;--model-tint:#0c0716;--model-edge:#6a4bb0;--highlight:#ff6a3d;
+--good:#7ee787;--good-tint:#06140a;--good-edge:#2f7a3c;--warning:#f5c451;--warning-tint:#151004;--warning-edge:#8a6a18;--bad:#ff5c6c;--bad-tint:#1a0508;--bad-edge:#b03a49;--float:0 0 0 1px #262931,0 16px 48px rgba(0,0,0,.6)}}
+/* Inside T3 Code the thread is the ground. */
+:root.embedded{--ground:var(--background);--surface:color-mix(in srgb,var(--ink) 3%,var(--ground));--raised:color-mix(in srgb,var(--ink) 9%,var(--ground));--hairline:color-mix(in srgb,var(--ink) 15%,var(--ground));
+--code-tint:color-mix(in srgb,var(--code) 8%,var(--ground));--data-tint:color-mix(in srgb,var(--data) 8%,var(--ground));--model-tint:color-mix(in srgb,var(--model) 8%,var(--ground));
+--good-tint:color-mix(in srgb,var(--good) 8%,var(--ground));--warning-tint:color-mix(in srgb,var(--warning) 8%,var(--ground));--bad-tint:color-mix(in srgb,var(--bad) 8%,var(--ground))}
+.tone-neutral{--k:var(--muted);--k-tint:var(--surface);--k-edge:var(--edge)}
+.tone-info{--k:var(--code);--k-tint:var(--code-tint);--k-edge:var(--code-edge)}
+.tone-good{--k:var(--good);--k-tint:var(--good-tint);--k-edge:var(--good-edge)}
+.tone-warning{--k:var(--warning);--k-tint:var(--warning-tint);--k-edge:var(--warning-edge)}
+.tone-bad{--k:var(--bad);--k-tint:var(--bad-tint);--k-edge:var(--bad-edge)}
+.kind-person,.kind-step,.choice{--k:var(--ink);--k-tint:var(--surface);--k-edge:var(--edge)}
+.kind-code{--k:var(--code);--k-tint:var(--code-tint);--k-edge:var(--code-edge)}
+.kind-data{--k:var(--data);--k-tint:var(--data-tint);--k-edge:var(--data-edge)}
+.kind-model{--k:var(--model);--k-tint:var(--model-tint);--k-edge:var(--model-edge)}
+.series-code{--k:var(--code)}.series-data{--k:var(--data)}.series-model{--k:var(--model)}.series-highlight{--k:var(--highlight)}
