@@ -13,6 +13,9 @@ draw   turns a file into one HTML page that works offline
        --repo  the folder that sources such as "src/api.ts:10-30" are in. Without it: the current folder
 text   prints the text a page was drawn from, to change it and draw it again`;
 
+/** Threads in T3 Code and the report store comms both stop here. */
+const LARGEST = 512000;
+
 function fail(message, code = 1) { console.error(message); process.exit(code); }
 
 let options, positionals;
@@ -59,4 +62,5 @@ async function make(command, file) {
   if (out === resolve(file)) fail(`${file} would be overwritten. Pick another file with -o`);
   writeFileSync(out, page);
   console.log(`${out} (${Math.ceil(page.length / 1024)} KB)`);
+  if (page.length > LARGEST) console.log(`T3 Code can't show this page in a thread: it takes up to ${LARGEST / 1000} KB. Let fewer boxes open, or split the page`);
 }

@@ -11,7 +11,7 @@ The diagram is only as good as what you read. Every box and arrow needs a place 
 
 ## Draw
 
-Start with the overview, and stop there unless the question needs more. Put what only some readers want into `text`, which opens with a click. Go deeper only where it helps, with `inside`:
+Start with the overview, and stop there unless the question needs more. Put what only some readers want into `text`, which opens with a click. Go deeper only where it helps, with `inside`. The box opens in place, so the reader keeps the overview. What belongs to another system stays outside: list it in the overview, and use its name again inside:
 
 | Level | Boxes |
 | --- | --- |

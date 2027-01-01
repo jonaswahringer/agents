@@ -58,12 +58,12 @@ button{font:500 13px/20px var(--mono);color:var(--ink);background:none;border:0;
 .tier text{font-family:var(--mono);fill:var(--ink)}
 .node,.arrow,.frame{transition:opacity 120ms ease-out}
 .node{cursor:pointer;outline:none}
-.node rect,.node polygon{fill:var(--k-tint);stroke:var(--k-edge);transition:stroke 120ms ease-out}
-.node.outside rect{stroke-dasharray:4 4}
+.node>rect,.node>polygon{fill:var(--k-tint);stroke:var(--k-edge);transition:stroke 120ms ease-out}
+.node.outside>rect,.frame.outside>rect{stroke-dasharray:4 4}
 .node.removed .name{text-decoration:line-through}
-.node:hover rect,.node:hover polygon,.node.on rect,.node.on polygon{stroke:var(--k)}
-.node.picked rect,.node.picked polygon{stroke:var(--highlight);stroke-width:2}
-.node:focus-visible rect,.node:focus-visible polygon{stroke:var(--code);stroke-width:2}
+.node:hover>rect,.node:hover>polygon,.node.on>rect,.node.on>polygon{stroke:var(--k)}
+.node.picked>rect,.node.picked>polygon,.frame.picked>rect{stroke:var(--highlight);stroke-width:2}
+.node:focus-visible>rect,.node:focus-visible>polygon{stroke:var(--code);stroke-width:2}
 .tier .kind{font-size:11px;letter-spacing:1.1px}
 .node .kind{fill:var(--k)}
 .node .kind tspan{fill:var(--k)}
@@ -71,12 +71,19 @@ button{font:500 13px/20px var(--mono);color:var(--ink);background:none;border:0;
 .tier .question{font-size:13px}
 .tier .note,.tier .label{font-size:12px;fill:var(--muted)}
 .tier .corner{font-size:11px;letter-spacing:1.1px;fill:var(--muted)}
-.tier .corner[data-open]{fill:var(--ink)}
+.switch rect{fill:transparent}
+.tier .switch .corner{fill:var(--ink)}
 .node:hover .corner{fill:var(--ink)}
-.tier .corner[data-open]:hover{text-decoration:underline}
+.switch:hover .corner{text-decoration:underline}
 .frame rect{fill:none;stroke:var(--hairline)}
+/* An open box keeps its words where they were, and its border goes around what is inside it. */
+.frame.opened rect{stroke:var(--k-edge)}
+.frame.opened.on rect{stroke:var(--k)}
+/* An arrow that has to pass here goes behind the words. */
+.tier .node.head>rect{fill:var(--ground);stroke:none}
+.node.head:focus-visible>rect{stroke:var(--code)}
 .tier .frame-title{font-size:11px;letter-spacing:1.1px;fill:var(--muted);paint-order:stroke;stroke:var(--ground);stroke-width:6px;stroke-linejoin:round}
-.frame.on rect{stroke:var(--highlight)}
+.frame.on:not(.opened) rect{stroke:var(--highlight)}
 .life{stroke:var(--hairline)}
 .arrow path{fill:none;stroke:var(--edge-strong);stroke-width:1.2}
 .arrow polygon{fill:var(--edge-strong)}
@@ -95,14 +102,14 @@ button{font:500 13px/20px var(--mono);color:var(--ink);background:none;border:0;
 .arrow.on .label,.arrow:hover .label{fill:var(--highlight)}
 .arrow .number rect{fill:var(--highlight)}
 .tier .number text{font-size:11px;font-weight:600;fill:var(--ground)}
-.dim .node:not(.on),.dim .arrow:not(.on){opacity:.25}
+.dim .node:not(.on,.head),.dim .arrow:not(.on){opacity:.25}
 .details:not(:has(.detail:not([hidden]))){display:none}
 .key{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 24px;max-width:720px;margin:16px auto 0;padding:0;list-style:none;font-size:12px;line-height:18px;color:var(--muted);pointer-events:none}
 .key li{display:flex;align-items:center;gap:8px}
 .key b{font-weight:500;color:var(--ink)}
 .key svg{flex:none}
 /* Opens next to the part it is about. Without JavaScript all details stand below the diagram. */
-.view{position:relative}
+.diagram{position:relative}
 .details.placed{position:absolute;z-index:8;padding:16px 18px 18px;border-radius:8px;background:var(--surface);box-shadow:var(--float)}
 .placed .detail{margin:0;padding:0;border:0}
 .placed h4{padding-right:32px}

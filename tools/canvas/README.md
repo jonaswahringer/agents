@@ -23,7 +23,7 @@ db = Box("orders", "database", "Postgres")
 
 - **Point at a part** to light up what it is connected to. **Pick it** to read more about it right beside it, with links to the code. Boxes that say "details" and underlined labels have some.
 - **Tell arrows apart**: asking, reading, writing, sending, starting and using each look different, and a key explains those in the diagram.
-- **Open a box** that has a diagram inside, and go back.
+- **Open a box** that has a diagram inside. It grows in place, its parts show up in it, and arrows go on to the part they are about. Everything around it stays, and another click closes it. One box is open at a time, with the boxes it is in.
 - **Follow a path** through a diagram, with numbered steps.
 - **Zoom and move** a diagram, **sort and search** a table, **read values** off a chart.
 
@@ -63,18 +63,22 @@ Every folder has one job and uses only those below it in this table. `tests/desi
 | `language/` | Text in, checked content or a list of problems out. Also the guide, and looking up places in code |
 | `kit/` | The components: what they accept, how they are explained, what they check. Charts, tables and plans draw themselves here |
 | `drawing/` | Turns a system into markup: shapes, arrows, cards, text |
-| `layout/` | Gets sizes and returns positions. `diagram.mjs` is the only file that knows ELK |
-| `model/` | What a diagram is about: parts, links, paths, and what opens inside a part. No sizes, no markup |
+| `layout/` | Gets sizes and returns positions. `widths.mjs` has the contract. `diagram.mjs` is the only file that knows ELK, `room.mjs` makes room when a box opens, and `lines.mjs` straightens arrows and finds what is wrong with them |
+| `model/` | What a diagram is about: parts, links, paths, what opens inside a part, and what shows when it is open. No sizes, no markup |
 
 `vendor/` has the third-party code and fonts, bundled and committed, so there is nothing to install.
 
-The text is [OpenUI Lang](https://www.openui.com/). Only its parser is used, when you draw. The page contains no OpenUI code, no React and no network requests. [ELK](https://eclipse.dev/elk/) places the boxes, once for each of three widths, and the page picks the one that fits.
+The text is [OpenUI Lang](https://www.openui.com/). Only its parser is used, when you draw. The page contains no OpenUI code, no React and no network requests. [ELK](https://eclipse.dev/elk/) places the boxes, once for each of three widths, and the page picks the one that fits. A page also carries one arrangement for every box that opens, so each adds about 5 to 30 KB. `canvas draw` says so when a page gets too large for a T3 Code thread (512 KB).
 
 ### Add a component
 
 1. Write it in the fitting file in `kit/`, with `component(name, description, { props, check, draw })`. The description is what agents read in `canvas guide`, so say when to use it.
 2. Add it to a chapter in `kit/index.mjs`, and to `GROUPS` in `kit/define.mjs` if it can stand on a page or in a diagram. The guide and the checks follow from that.
 3. Style it in `page/canvas.css` with the variables of `theme.css`, and use it in an example, which the tests draw at four widths.
+
+### Change the layout engine
+
+Replace `layout/diagram.mjs` with one that keeps to the contract in `layout/widths.mjs`. Nothing else knows ELK. `tests/layout.test.mjs` checks the contract.
 
 ### Update the third-party code
 

@@ -69,7 +69,12 @@ test('odd diagrams are drawn too', () => {
     return readFileSync(join(space.folder, 'page.html'), 'utf8').split('<main>')[1].split('</main>')[0];
   };
   assert.equal(drawn(`Sequence([a, b], [Message(a, b, ""), Message(b, b, ""), Message(b, a, "x")])\n${shop}`).split('<svg')[1].match(/class="arrow/g).length, 3, 'messages without words');
-  assert.match(drawn(`Diagram([c], [])\nc = Box("", "api", null, {inside: d})\nd = Diagram([a, b], [])\n${shop}`), /← overview<\/button><h3><\/h3>/, 'a box without a title');
+  const opened = text => drawn(`Diagram([a, b, c], [Arrow(a, c, "x", "asks"), Arrow(c, c, "y", "uses")])\nc = Box("", "api", null, {inside: d})\nd = ${text}\n${shop}`).match(/class="frame opened/g).length;
+  assert.ok(opened('Diagram([e], [])\ne = Box("E", "job")'), 'a box without a title');
+  assert.ok(opened('Diagram([a, e, g, b], [Arrow(a, e, "in", "asks"), Arrow(a, g, "in too", "asks"), Arrow(g, b, "out", "sends")])\ne = Box("E", "job")\ng = Box("G", "job")'), 'more arrows inside than outside');
+  assert.ok(opened('Diagram([a], [])'), 'nothing inside but what is around it');
+  assert.ok(opened('Diagram([f, b], [Arrow(f, b, null, "uses")])\nf = Frame("F", [a])'), 'a frame with nothing else inside');
+  assert.ok(opened('Diagram([f, a], [Arrow(a, g, null, "uses")], {direction: "right"})\nf = Frame("F", [g])\ng = Frame("G", [e])\ne = Box("E", "job")'), 'frames in frames');
   const [, first, second] = drawn(`Diagram([a, b], [go, go], {traces: [Trace("t", [go])]})\ngo = Arrow(a, b, "x", "asks")\n${shop}`).split('<svg')[1].split('<g class="arrow').map(text => /data-id="(\w+)"/.exec(text)?.[1]);
   assert.notEqual(first, second);
   assert.ok(readFileSync(join(space.folder, 'page.html'), 'utf8').includes(`data-step="${first}"`), 'a path uses the first of two');

@@ -10,7 +10,7 @@ const checkSources = ({ more }, say, find) => {
 /** Components are told apart by their name in the text, so the same box can be used in many places. */
 const keyOf = node => node.statementId;
 
-const Box = component('Box', 'A thing in a diagram. `kind` is the word above the title and sets its colour, so pick the most exact one: an agent is not a model, and a page is `web`, not `app`. If none is exact, take the closest and write the right word in `type`. `note` is one short line, such as its technology. The reader opens `text`, `source` and `inside` with a click.', {
+const Box = component('Box', 'A thing in a diagram. `kind` is the word above the title and sets its colour, so pick the most exact one: an agent is not a model, and a page is `web`, not `app`. If none is exact, take the closest and write the right word in `type`. `note` is one short line, such as its technology. The reader opens `text`, `source` and `inside` with a click. `inside` is a diagram of what the box is made of. It opens in place, and everything around the box stays. So list what the box talks to in there too, under the same name, and draw the arrows to it: nothing is drawn twice, and the arrows then lead to the part inside that they are about.', {
   props: {
     title: z.string(), kind: z.enum(KINDS), note: z.string().optional(),
     more: z.object({

@@ -6,15 +6,35 @@
   // T3 Code hands its colours to pages it shows in a thread.
   if (getComputedStyle(root).getPropertyValue('--background').trim()) root.classList.add('embedded');
 
-  all('[data-diagram]').forEach(diagram => all('.view', diagram).forEach(view => explore(diagram, view)));
+  all('[data-diagram]').forEach(explore);
   all('[data-table]').forEach(table);
   all('[data-tabs]').forEach(tabs);
   tooltips();
 
-  function explore(diagram, view) {
+  /** A diagram has a view for each box that is open. They share the cards, and only one of them shows. */
+  function explore(diagram) {
+    const views = all('.view', diagram).map(view => explorable(diagram, view, go)), current = () => views.find(v => !v.view.hidden);
+    diagram.addEventListener('click', event => current().click(event));
+    diagram.addEventListener('keydown', event => current().press(event));
+    /** Shows the view in which a box is open. `shut` is for the box that closes again. */
+    function go(id, shut) {
+      const now = current(), next = views.find(v => v.view.dataset.view === id);
+      if (!next || next === now) return;
+      const before = now.leave();
+      next.enter(before);
+      const box = shut ?? next.open().at(-1);
+      if (before.places.has(box)) next.keep(box, before.places.get(box));
+      next.slide(before.places);
+      if (before.focused) next.focus(box);
+    }
+  }
+
+  function explorable(diagram, view, go) {
+    const card = diagram.querySelector('.details'), pan = view.querySelector('.pan');
     let picked = null, trace = null, spot = null;
     const parts = id => all(`[data-id="${id}"]`, view);
     const arrows = all('.pan .arrow', view);
+    const shown = () => all('.tier', pan).find(svg => svg.getClientRects().length);
 
     /** Lights up arrows with both of their ends, and dims everything else. */
     function light(ids, nodes = []) {
@@ -26,9 +46,9 @@
     }
     const around = id => light(new Set(arrows.filter(a => [a.dataset.id, a.dataset.from, a.dataset.to].includes(id)).map(a => a.dataset.id)), parts(id)[0]?.matches('.arrow') ? [] : [id]);
 
-    /** What shows when nothing is pointed at: the picked part, else the chosen path. */
+    /** What shows when nothing is pointed at: the picked part, else the chosen path. An open box shows its connections already. */
     function rest() {
-      if (picked) around(picked);
+      if (picked && !open().includes(picked)) around(picked);
       else if (trace) light(new Set(trace));
       else light(new Set());
     }
@@ -37,20 +57,21 @@
       // An arrow is long, so remember where on the diagram it was clicked. Shares of its size survive zooming and moving.
       const svg = shown(), size = svg?.getBoundingClientRect();
       spot = picked && event?.target.closest('.arrow') ? { svg, x: (event.clientX - size.left) / size.width, y: (event.clientY - size.top) / size.height } : null;
-      all('.node', view).forEach(n => n.classList.toggle('picked', n.dataset.id === picked));
-      all('.detail', view).forEach(d => { d.hidden = d.dataset.for !== picked; });
+      all('.node, .frame', view).forEach(n => n.classList.toggle('picked', n.dataset.id === picked));
+      all('.detail', diagram).forEach(d => { d.hidden = d.dataset.for !== picked; });
+      const open = view.querySelector(`.opened[data-id="${picked}"]`);
+      all('.detail:not([hidden]) [data-go]', diagram).forEach(b => { b.hidden = b.matches('[data-shut]') !== Boolean(open); });
       place();
       rest();
     }
     /** Puts the details where the reader just clicked: to the right of the diagram if there is room, else below the part. */
     function place() {
-      const card = view.querySelector('.details'), svg = shown();
-      const part = picked && svg && all(`[data-id="${picked}"]`, svg)[0];
-      if (!card) return;
+      if (!card || view.hidden) return;
+      const svg = shown(), part = picked && svg && all(`.node[data-id="${picked}"], .arrow[data-id="${picked}"]`, svg)[0];
       card.classList.toggle('placed', Boolean(part));
-      card.style.cssText = view.style.minHeight = '';
+      card.style.cssText = diagram.style.minHeight = '';
       if (!part) return;
-      const frame = view.getBoundingClientRect(), drawing = svg.getBoundingClientRect(), visible = pan.getBoundingClientRect();
+      const frame = diagram.getBoundingClientRect(), drawing = svg.getBoundingClientRect(), visible = pan.getBoundingClientRect();
       const point = spot?.svg === svg && new DOMRect(drawing.left + spot.x * drawing.width, drawing.top + spot.y * drawing.height);
       const at = point || (part.querySelector('.label') ?? part).getBoundingClientRect();
       const right = drawing.right - frame.left + 20, room = frame.width - right;
@@ -61,7 +82,7 @@
       const seen = at.right > visible.left && at.left < visible.right && at.bottom > visible.top && at.top < visible.bottom;
       card.style.cssText = `left:${left}px;top:${top}px;width:${width}px${seen ? '' : ';visibility:hidden'}`;
       // The page grows with the card, because a frame around it cuts off what sticks out.
-      if (seen) view.style.minHeight = `${top + card.offsetHeight + 8}px`;
+      if (seen) diagram.style.minHeight = `${top + card.offsetHeight + 8}px`;
     }
     function follow(button) {
       const chosen = button && button.getAttribute('aria-pressed') !== 'true' ? button : null;
@@ -71,7 +92,7 @@
       trace = chosen && all(`[data-steps="${chosen.dataset.trace}"] li`, view).map(li => li.dataset.step);
       arrows.forEach(a => {
         const number = a.querySelector('.number'), at = trace?.flatMap((id, i) => (id === a.dataset.id ? i + 1 : [])) ?? [];
-        number.toggleAttribute('hidden', !at.length);
+        number?.toggleAttribute('hidden', !at.length);
         if (!at.length) return;
         const text = at.join(','), width = text.length * 7 + 9;
         number.querySelector('text').textContent = text;
@@ -80,54 +101,94 @@
       });
       rest();
     }
-    function go(id) {
-      const next = all('.view', diagram).find(v => v.dataset.view === id);
-      if (!next) return;
-      view.hidden = true;
-      next.hidden = false;
-      (next.querySelector('[data-go]') ?? next.querySelector('.node'))?.focus({ preventScroll: true });
-      if (next.getBoundingClientRect().top < 0) next.scrollIntoView();
+
+    /** The boxes that are open here, from the outside in. */
+    const open = () => all('.opened', shown() ?? view).map(box => box.dataset.id);
+    /** Goes back to the view in which the box was still closed, with what is around it open. */
+    function shut(box) {
+      const chain = open(), outer = chain[chain.indexOf(box) - 1];
+      go((outer ? view.querySelector(`.node[data-id="${outer}"] [data-go]`).dataset.go : diagram.querySelector('.view').dataset.view), box);
     }
+
+    const chosenPath = () => view.querySelector('[data-trace][aria-pressed="true"]');
+    const places = () => new Map(all('.frame, .node:not(.head)', shown() ?? view).map(part => [part.dataset.id, part.querySelector('rect, polygon').getBoundingClientRect()]));
+    function leave() {
+      const before = { places: places(), path: chosenPath()?.textContent, level, focused: diagram.contains(document.activeElement) && document.activeElement.matches(':focus-visible') };
+      if (picked) pick(picked);
+      if (chosenPath()) follow(chosenPath());
+      view.hidden = true;
+      return before;
+    }
+    /** Goes on with what the reader had chosen: the path and the size. */
+    function enter(before) {
+      view.hidden = false;
+      const path = all('[data-trace]', view).find(b => b.textContent === before.path);
+      if (path) follow(path);
+      if (level !== before.level) resize(before.level);
+    }
+    /** Lets every part move here from where it was, so that the reader doesn't lose it. */
+    function slide(before) {
+      const svg = shown();
+      if (!svg || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const timing = { duration: 320, easing: 'cubic-bezier(.3,0,.1,1)' }, scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width, now = places();
+      const appear = element => element.animate({ opacity: [0, 0, 1] }, { duration: 420, easing: 'ease-out' });
+      all('.node, .frame, .arrow, .frame-title', svg).forEach(part => {
+        const { id } = part.dataset, from = before.get(id), to = now.get(id);
+        if (!from || !to) return appear(part);
+        const by = `translate(${(from.left - to.left) / scale}px,${(from.top - to.top) / scale}px)`;
+        part.animate({ transform: [by, 'none'] }, timing);
+        if (part.matches('.frame')) part.querySelector('rect').animate({ width: [`${from.width / scale}px`, `${to.width / scale}px`], height: [`${from.height / scale}px`, `${to.height / scale}px`] }, timing);
+      });
+    }
+    /** The box stays where the reader clicked it, and everything else moves around it. */
+    function keep(box, { left, top }) {
+      const now = places().get(box);
+      if (!now) return;
+      pan.scrollBy({ left: now.left - left, top: now.top - top, behavior: 'instant' });
+      scrollBy({ top: places().get(box).top - top, behavior: 'instant' });
+    }
+    const focus = id => all(`.node[data-id="${id}"]`, shown() ?? view)[0]?.focus({ preventScroll: true });
 
     view.addEventListener('pointerover', event => {
       if (event.pointerType === 'touch') return;
-      const step = event.target.closest('[data-step]'), part = event.target.closest('.node, .arrow');
+      const step = event.target.closest('[data-step]'), part = event.target.closest('.node:not(.head), .arrow');
       if (step) light(new Set([step.dataset.step]));
       else if (part) around(part.dataset.id);
       else rest();
     });
     view.addEventListener('pointerleave', rest);
     view.addEventListener('focusin', event => {
-      const step = event.target.closest('[data-step]'), part = event.target.closest('.node, .arrow');
+      const step = event.target.closest('[data-step]'), part = event.target.closest('.node:not(.head), .arrow');
       if (!event.target.matches(':focus-visible')) return;
       if (step) light(new Set([step.dataset.step]));
       else if (part) around(part.dataset.id);
     });
     view.addEventListener('focusout', rest);
-    view.addEventListener('click', event => {
+    function click(event) {
       if (pan.moved) return;
-      const button = event.target.closest('button'), part = event.target.closest('.node, .arrow.more');
+      const button = event.target.closest('button, [data-go]'), part = event.target.closest('.node, .arrow.more');
       if (button?.matches('[data-close]')) pick(picked);
+      else if (button?.matches('[data-shut]')) shut(button.closest('.node')?.dataset.id ?? picked);
       else if (button?.dataset.go) go(button.dataset.go);
       else if (button?.dataset.trace) follow(button);
       else if (button?.dataset.zoom) zoom(Number(button.dataset.zoom));
-      else if (part && event.target.closest('[data-open]')) go(all(`.detail[data-for="${part.dataset.id}"]`, view)[0]?.dataset.inside);
       else if (part) pick(part.dataset.id, event);
       else if (picked && event.target.closest('.pan')) pick(picked);
-    });
-    view.addEventListener('keydown', event => {
+    }
+    function press(event) {
       const part = event.target.closest('.node, .arrow.more');
-      if (part && ['Enter', ' '].includes(event.key)) { event.preventDefault(); pick(part.dataset.id); }
+      if (part && ['Enter', ' '].includes(event.key)) {
+        event.preventDefault();
+        pick(part.dataset.id);
+        if (picked) all('.detail:not([hidden]) :is(button, a)', card).find(b => !b.hidden)?.focus({ preventScroll: true });
+      }
       if (event.key !== 'Escape') return;
-      if (picked) pick(picked);
-      else if (trace) follow(null);
-      else if (view.querySelector('.bar > [data-go]')) go(view.querySelector('.bar > [data-go]').dataset.go);
-    });
+      if (picked) { const id = picked; pick(picked); focus(id); } else if (trace) follow(null);
+      else if (open().length) shut(open().at(-1));
+    }
 
-    const pan = view.querySelector('.pan');
     let level = 0;
     const steps = [0, 1, 1.5, 2.25];
-    const shown = () => all('.tier', pan).find(svg => svg.getClientRects().length);
     function zoom(by) {
       const svg = shown();
       if (!svg) return;
@@ -136,6 +197,9 @@
       let next = Math.min(steps.length - 1, Math.max(0, level + by));
       if (steps[next] === 1 && fits && by > 0 && level === 0) next++;
       if (steps[next] === 1 && by < 0 && full <= pan.clientWidth) next = 0;
+      resize(next);
+    }
+    function resize(next) {
       const middle = { x: (pan.scrollLeft + pan.clientWidth / 2) / pan.scrollWidth, y: (pan.scrollTop + pan.clientHeight / 2) / pan.scrollHeight };
       // The frame keeps its height, so that the page does not jump.
       if (level === 0 && next > 0) pan.style.height = `${Math.max(pan.clientHeight, Math.min(360, pan.clientHeight * steps[next]))}px`;
@@ -180,6 +244,8 @@
       addEventListener('pointerup', stop, { once: true });
       addEventListener('pointercancel', stop, { once: true });
     });
+
+    return { view, click, press, open, places, leave, enter, keep, slide, focus };
   }
 
   function table(box) {

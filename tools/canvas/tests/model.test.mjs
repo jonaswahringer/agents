@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'bun:test';
 import { read } from '../language/read.mjs';
-import { conversationOf, hasMore, partsIn, systemOf, systemsIn } from '../model/system.mjs';
+import { conversationOf, hasMore, partsIn, sceneOf, systemOf, systemsIn } from '../model/system.mjs';
 
 const ids = () => { let n = 0; return () => `n${++n}`; };
 const propsOf = text => {
@@ -41,12 +41,32 @@ test('what opens from a box knows where it came from', () => {
   assert.equal(inside.title, 'Checks', 'its own name, not that of the box');
   assert.equal(shop.opener, null);
 });
-test('a box that is used twice is a part of its own each time, and no id comes twice', () => {
-  const all = systemsIn(systemOf(propsOf(SHOP), ids())), used = all.flatMap(s => [s, ...partsIn(s), ...s.links]).map(t => t.id);
+test('what already stands around a box is not drawn again inside it', () => {
+  const shop = systemOf(propsOf(SHOP), ids()), [outer, inner] = systemsIn(shop), orders = partsIn(outer).find(p => p.title === 'orders');
+  assert.deepEqual(partsIn(inner).map(p => p.title), ['check']);
+  assert.equal(inner.links[0].to, orders);
+  const used = [outer, inner].flatMap(s => [s, ...partsIn(s), ...s.links]).map(t => t.id);
   assert.equal(new Set(used).size, used.length);
-  const [outer, inner] = all.map(s => partsIn(s).find(p => p.title === 'orders'));
-  assert.notEqual(outer, inner);
-  assert.equal(all[1].links[0].to, inner);
+});
+test('with a box open, its arrows go on to what they are about inside', () => {
+  const shop = systemOf(propsOf(SHOP), ids()), [, inside] = systemsIn(shop), [buys, stores] = shop.links, closed = sceneOf(shop), open = sceneOf(inside);
+  assert.deepEqual(closed.links, [buys, stores]);
+  assert.ok(partsIn(closed).every(p => !p.open));
+  const api = partsIn(open).find(p => p.open);
+  assert.deepEqual([api.title, api.parts.map(p => p.title)], ['api', ['check']]);
+  // Nothing inside says more about the order, but the arrow to the database comes from a step now.
+  assert.deepEqual(open.links.map(l => [l.from.title, l.to.title, l.label, l.continues]), [['user', 'api', 'order', undefined], ['check', 'orders', 'row', stores.id]]);
+  assert.deepEqual(open.paths[0].steps, open.links, 'and so does the path');
+  assert.deepEqual([open.title, open.id], ['Shop', inside.id]);
+});
+test('an arrow goes on only once, and with the same words if there is a choice', () => {
+  const [, inside] = systemsIn(systemOf(propsOf(`x = Diagram([a, b], [Arrow(a, b, "one", "asks"), Arrow(a, b, "two", "asks")])
+a = Box("A", "service")
+b = Box("B", "service", null, {inside: d})
+d = Diagram([a, c, e], [Arrow(a, c, "two", "asks"), Arrow(a, e, "three", "asks"), Arrow(a, c, "four", "asks")])
+c = Box("C", "module")
+e = Box("E", "module")`), ids()));
+  assert.deepEqual(sceneOf(inside).links.map(l => [l.to.title, l.label, Boolean(l.continues)]), [['E', 'three', true], ['C', 'two', true], ['C', 'four', false]]);
 });
 test('a sequence is the same kind of thing, and its boxes have nothing to open', () => {
   const talk = conversationOf(propsOf(`x = Sequence([a, b], [Message(a, b, "hi"), Message(b, a, "yes", {reply: true})], "Talk")
