@@ -10,6 +10,7 @@ import (
 
 	"github.com/jonaswahringer/delta-flume/src/internal/claude"
 	"github.com/jonaswahringer/delta-flume/src/internal/client"
+	"github.com/jonaswahringer/delta-flume/src/internal/effect"
 	"github.com/jonaswahringer/delta-flume/src/internal/github"
 	"github.com/jonaswahringer/delta-flume/src/internal/lock"
 	"github.com/jonaswahringer/delta-flume/src/internal/node"
@@ -26,6 +27,9 @@ with it, and go on where they were after the next start.
               the command that publishes a report. It gets the path of an HTML
               file as its last argument, and prints the report's address.
   --model     the model the agents use (default: the one Claude Code uses)
+  --steps     an experiment: the folder of the steps program. It leads the agents
+              through write, verify and review, where one agent decides otherwise.
+  --check     what --steps runs after each change, such as "npm test"
 
 Pull requests are opened with GitHub's gh, which must be logged in here.
 Connect it first, with a token of the kind node: delta-flume connect --with-token
@@ -37,6 +41,7 @@ func runNode(ctx context.Context, c call) error {
 	has := flags.String("has", "", "")
 	store := flags.String("report-command", "", "")
 	model := flags.String("model", "", "")
+	steps, check := flags.String("steps", "", ""), flags.String("check", "", "")
 	if done, err := c.parse(flags); done {
 		return err
 	}
@@ -58,11 +63,10 @@ func runNode(ctx context.Context, c call) error {
 	if err != nil {
 		return err
 	}
-	runner, err := claude.Find(ctx)
+	runner, err := findRunner(ctx, *model, *steps, *check)
 	if err != nil {
 		return err
 	}
-	runner.Model = *model
 	held, err := lock.Take(home.nodeLock())
 	if errors.Is(err, lock.ErrHeld) {
 		return errors.New("this machine runs a node already")
@@ -84,6 +88,19 @@ func runNode(ctx context.Context, c call) error {
 		config.Reports = reports.Command(command)
 	}
 	return node.Run(ctx, config)
+}
+
+// findRunner looks for the programs that run agents here.
+func findRunner(ctx context.Context, model, steps, check string) (node.Runner, error) {
+	agents, err := claude.Find(ctx)
+	if err != nil {
+		return nil, err
+	}
+	agents.Model = model
+	if steps == "" {
+		return agents, nil
+	}
+	return effect.Find(ctx, agents, steps, check)
 }
 
 // machineHas is what vessel instances can need of this machine.

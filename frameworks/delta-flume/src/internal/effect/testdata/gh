@@ -1,0 +1,11 @@
+#!/bin/sh
+# Stands in for GitHub's gh, and knows one pull request.
+here="$(dirname "$0")"
+case "$1 $2" in
+  "pr list") cat "$here/url" 2>/dev/null || true ;;
+  "pr create")
+    case "$*" in *Refused*) echo "this title is refused" >&2; exit 1 ;; esac
+    echo "$*" >>"$here/gh.log"; cat >"$here/body"; echo https://github.com/test/tiro/pull/1 | tee "$here/url" ;;
+  "pr edit") echo "$*" >>"$here/gh.log"; cat >"$here/body" ;;
+  *) exit 1 ;;
+esac

@@ -1,0 +1,38 @@
+#!/usr/bin/env node
+// Stands in for Claude Code. What it does follows from what it is told, so it
+// does the same again when it is started again.
+const fs = require("node:fs"), { execFileSync } = require("node:child_process"), path = require("node:path")
+const args = process.argv.slice(2)
+if (args[0] === "--version") { console.log("2.1.358 (Claude Code)"); process.exit() }
+const after = (flag) => args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined
+const trace = (line) => fs.appendFileSync(path.join(__dirname, "trace"), line + "\n")
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+const say = (line) => process.stdout.write(JSON.stringify(line) + "\n")
+const told = fs.readFileSync(0, "utf8")
+const answer = (value) => { trace("answers"); say({ type: "result", is_error: false, result: "", structured_output: { answer: value } }) }
+
+say({ type: "system", subtype: "init" })
+if (after("--tools") === "Read,Glob,Grep") {
+  trace("reviewer begins")
+  sleep(500)
+  answer(told.includes("+a test") ? [] : ["greeting: there is no test for it"])
+} else {
+  const id = after("--resume") ?? after("--session-id")
+  if (told.includes("say what you like")) {
+    answer({ outcome: "question", question: "What should it say?" })
+    process.exit()
+  }
+  const refused = told.includes("say a wrong title") && !told.includes("was found:")
+  const round = refused || told.includes("is refused") ? 3 : told.includes("there is no test") ? 3 : told.includes("was found:") ? 2 : 1
+  trace(`writer ${round} ${args.includes("--resume") ? "goes on with" : "begins"} ${id}`)
+  const sessions = path.join(process.env.HOME, ".claude", "projects", "x")
+  fs.mkdirSync(sessions, { recursive: true })
+  fs.writeFileSync(path.join(sessions, id + ".jsonl"), "")
+  sleep(300)
+  fs.writeFileSync("greeting", ["helo\n", "hello\n", "hello\na test\n"][round - 1])
+  execFileSync("git", ["add", "greeting"])
+  execFileSync("git", ["commit", "-q", "--allow-empty", "-m", `round ${round}`])
+  trace(`writer ${round} commits`)
+  sleep(500)
+  answer({ outcome: "change", title: refused ? "Refused" : "Say hello", body: "It greets now." })
+}
