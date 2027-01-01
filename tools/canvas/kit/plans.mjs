@@ -1,4 +1,5 @@
-import { html } from '../src/html.mjs';
+import { html } from '../drawing/html.mjs';
+import { inline } from '../drawing/prose.mjs';
 import { component, slot, z } from './define.mjs';
 import { cell, drawCell } from './numbers.mjs';
 
@@ -54,7 +55,7 @@ export function dateTicks(low, high) {
 
 const Card = component('Card', 'One card of a Board.', {
   props: { title: z.string(), text: z.string().optional(), badge: slot('Badge').optional() },
-  draw: async ({ title, text, badge }, page) => html`<li class="card"><b>${title}</b>${text ? html`<span class="muted">${page.inline(text)}</span>` : ''}${badge ? await page.draw(badge) : ''}</li>`,
+  draw: async ({ title, text, badge }, page) => html`<li class="card"><b>${title}</b>${text ? html`<span class="muted">${inline(text)}</span>` : ''}${badge ? await page.draw(badge) : ''}</li>`,
 });
 
 const Column = component('Column', 'One column of a Board.', {

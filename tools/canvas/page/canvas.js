@@ -1,4 +1,5 @@
-/* Makes a canvas page explorable. Everything it shows is already in the page, and text only moves as text. */
+/* Makes a canvas page explorable. Everything it shows is already in the page, and text only moves as text.
+   It finds its way by the markers that markers.mjs explains. */
 (() => {
   const all = (selector, from = document) => [...from.querySelectorAll(selector)];
   const root = document.documentElement;

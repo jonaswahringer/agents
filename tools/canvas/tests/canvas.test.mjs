@@ -62,6 +62,18 @@ test('an arrow shows its action by tips, line and sign, and the key explains it'
   canvas('draw', local('../examples/arrows.canvas'), '-o', join(space.folder, 'page.html'));
   assert.equal(readFileSync(join(space.folder, 'page.html'), 'utf8').match(/<ul class="key">[^]*?<\/ul>/)[0].match(/<li>/g).length, 6);
 });
+test('odd diagrams are drawn too', () => {
+  const shop = 'a = Box("A", "service")\nb = Box("B", "service")\n', drawn = text => {
+    const { status, err } = draw(page(text));
+    assert.equal(status, 0, err);
+    return readFileSync(join(space.folder, 'page.html'), 'utf8').split('<main>')[1].split('</main>')[0];
+  };
+  assert.equal(drawn(`Sequence([a, b], [Message(a, b, ""), Message(b, b, ""), Message(b, a, "x")])\n${shop}`).split('<svg')[1].match(/class="arrow/g).length, 3, 'messages without words');
+  assert.match(drawn(`Diagram([c], [])\nc = Box("", "api", null, {inside: d})\nd = Diagram([a, b], [])\n${shop}`), /← overview<\/button><h3><\/h3>/, 'a box without a title');
+  const [, first, second] = drawn(`Diagram([a, b], [go, go], {traces: [Trace("t", [go])]})\ngo = Arrow(a, b, "x", "asks")\n${shop}`).split('<svg')[1].split('<g class="arrow').map(text => /data-id="(\w+)"/.exec(text)?.[1]);
+  assert.notEqual(first, second);
+  assert.ok(readFileSync(join(space.folder, 'page.html'), 'utf8').includes(`data-step="${first}"`), 'a path uses the first of two');
+});
 test('a unit that is a word stands apart from its number', () => {
   const shown = unit => { draw(page(`Bars([Bar("b", 3)], {unit: "${unit}"})`)); return /class="bar-value">([^<]*)</.exec(readFileSync(join(space.folder, 'page.html'), 'utf8'))[1]; };
   assert.deepEqual(['lines', 'e\u0301tapes', 'MB', 's', '%', '$'].map(shown), ['3\u00a0lines', '3\u00a0e\u0301tapes', '3\u00a0MB', '3s', '3%', '$3']);

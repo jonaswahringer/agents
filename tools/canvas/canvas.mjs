@@ -23,7 +23,7 @@ try {
 const [command, file, ...others] = positionals;
 if (options.help || command === 'help') console.log(USAGE);
 else if (command === 'guide' && !file) {
-  const { guide } = await import('./src/guide.mjs');
+  const { guide } = await import('./language/guide.mjs');
   process.stdout.write(guide());
 } else if (['check', 'draw'].includes(command) && file && !others.length) await make(command, file);
 else if (command === 'text' && file && !others.length) await printText(file);
@@ -37,7 +37,7 @@ function open(file) {
 }
 
 async function printText(file) {
-  const { extract } = await import('./src/embed.mjs');
+  const { extract } = await import('./page/embed.mjs');
   const text = extract(open(file));
   if (text === null) fail(`${file} has no canvas text that can be read. Pages drawn before canvas kept it have none`);
   process.stdout.write(text);
@@ -45,14 +45,14 @@ async function printText(file) {
 
 async function make(command, file) {
   const text = open(file);
-  const { read, withoutComments } = await import('./src/read.mjs');
-  const { openFolder } = await import('./src/places.mjs');
+  const { read, withoutComments } = await import('./language/read.mjs');
+  const { openFolder } = await import('./language/places.mjs');
   const find = openFolder(options.repo);
   const { root, problems } = read(text, find);
   if (problems.length) fail(problems.map(p => `${file}:${p.line}: ${p.message}`).join('\n'));
   if (command === 'check') return console.log(`${file}: no problems`);
 
-  const { drawPage } = await import('./src/draw.mjs');
+  const { drawPage } = await import('./page/page.mjs');
   // Comments are notes of the author. Nobody expects them in a page that gets shared.
   const page = await drawPage(root, { find, text: withoutComments(text) });
   const out = resolve(options.out ?? join(dirname(file), `${basename(file, extname(file))}.html`));
