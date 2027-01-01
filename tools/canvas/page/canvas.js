@@ -13,7 +13,7 @@
   function explore(diagram, view) {
     let picked = null, trace = null;
     const parts = id => all(`[data-id="${id}"]`, view);
-    const arrows = all('.arrow', view);
+    const arrows = all('.pan .arrow', view);
 
     /** Lights up arrows with both of their ends, and dims everything else. */
     function light(ids, nodes = []) {

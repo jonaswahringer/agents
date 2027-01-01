@@ -70,21 +70,29 @@ button{font:500 13px/20px var(--mono);color:var(--ink);background:none;border:0;
 .tier .frame-title{font-size:11px;letter-spacing:1.1px;fill:var(--muted);paint-order:stroke;stroke:var(--ground);stroke-width:6px;stroke-linejoin:round}
 .frame.on rect{stroke:var(--highlight)}
 .life{stroke:var(--hairline)}
-.arrow path{fill:none;stroke:var(--edge)}
-.arrow polygon{fill:var(--edge)}
-.arrow.dashed path{stroke-dasharray:5 4}
+.arrow path{fill:none;stroke:var(--edge-strong);stroke-width:1.2}
+.arrow polygon{fill:var(--edge-strong)}
+.arrow .back{fill:var(--ground);stroke:var(--edge-strong);stroke-width:1.2;stroke-linejoin:round}
+.sign circle,.sign path{fill:none;stroke:var(--muted);stroke-width:1.7}
+.sign .solid{fill:var(--muted);stroke-width:1;stroke-linejoin:round}
+.arrow.dashed .line{stroke-dasharray:5 4}
 .arrow .label{paint-order:stroke;stroke:var(--ground);stroke-width:5px;stroke-linejoin:round}
 .arrow.more{cursor:pointer;outline:none}
 .arrow .under{stroke:var(--muted)}
 .arrow.on .under,.arrow:hover .under{stroke:var(--highlight)}
 .arrow .hit{stroke:transparent;stroke-width:16px;stroke-dasharray:none!important}
-.arrow.on path:not(.hit),.arrow:hover path:not(.hit),.arrow:focus-visible path:not(.hit){stroke:var(--highlight)}
-.arrow.on polygon,.arrow:hover polygon{fill:var(--highlight)}
+.arrow.on path:not(.hit),.arrow:hover path:not(.hit),.arrow:focus-visible path:not(.hit),.arrow.on .sign circle,.arrow:hover .sign circle{stroke:var(--highlight)}
+.arrow.on polygon,.arrow:hover polygon,.arrow.on .solid,.arrow:hover .solid{fill:var(--highlight)}
+.arrow.on .back,.arrow:hover .back{fill:var(--ground);stroke:var(--highlight)}
 .arrow.on .label,.arrow:hover .label{fill:var(--highlight)}
 .arrow .number rect{fill:var(--highlight)}
 .tier .number text{font-size:11px;font-weight:600;fill:var(--ground)}
 .dim .node:not(.on),.dim .arrow:not(.on){opacity:.25}
 .details:not(:has(.detail:not([hidden]))){display:none}
+.key{display:flex;flex-wrap:wrap;gap:6px 24px;margin-top:16px;padding:0;list-style:none;font-size:12px;line-height:18px;color:var(--muted);pointer-events:none}
+.key li{display:flex;align-items:center;gap:8px}
+.key b{font-weight:500;color:var(--ink)}
+.key svg{flex:none}
 /* Opens next to the part it is about. Without JavaScript all details stand below the picture. */
 .view{position:relative}
 .details.placed{position:absolute;z-index:8;max-height:460px;overflow:auto;padding:14px 16px 16px;border-radius:8px;background:var(--surface);box-shadow:var(--float)}

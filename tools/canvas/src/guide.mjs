@@ -21,12 +21,12 @@ Each line is \`name = Component(arguments)\`. This is OpenUI Lang.
 
 \`\`\`
 root = Canvas("Checkout", [map], {summary: "Orders go through one API."})
-map = Diagram([shopper, shop], [buys, Arrow(api, db, "stores order")], {traces: [Trace("buy something", [buys])]})
+map = Diagram([shopper, shop], [buys, Arrow(api, db, "stores order", "writes")], {traces: [Trace("buy something", [buys])]})
 shopper = Box("shopper", "person")
 shop = Frame("our servers", [api, db])
 api = Box("orders API", "api", "Node.js", {source: "src/api.ts:10-32"})
 db = Box("orders", "database", "Postgres")
-buys = Arrow(shopper, api, "places order")
+buys = Arrow(shopper, api, "places order", "asks")
 \`\`\`
 
 ${Object.entries(GROUPS).map(([name, members]) => `${name} means one of: ${members.join(', ')}.`).join('\n')}

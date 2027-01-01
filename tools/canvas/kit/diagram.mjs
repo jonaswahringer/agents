@@ -28,8 +28,8 @@ const Frame = component('Frame', 'A border around things that belong together, s
   check: ({ title, items }, say) => { if (!items.length) say(`"${title}" is empty`); },
 });
 
-const Arrow = component('Arrow', 'A connection in the direction of the action, with a label of one to three words: "reads", "places order". `dashed` means optional or indirect.', {
-  props: { from: slot('Item'), to: slot('Item'), label: z.string().optional(), more: z.object({ text: z.string().optional(), source, dashed: z.boolean().optional() }).optional() },
+const Arrow = component('Arrow', `A connection, from the one that acts. \`label\` is one to three words, such as "places order". \`action\` sets how the arrow looks, and is needed unless it leads to or from a step or a Choice: ${Object.entries(shape.ACTIONS).map(([name, { means }]) => `${name} = ${means}`).join('; ')}. asks and reads already show that something comes back, so don't draw a second arrow for the answer. Without a label the action is shown.`, {
+  props: { from: slot('Item'), to: slot('Item'), label: z.string().optional(), action: z.enum(Object.keys(shape.ACTIONS)).optional(), more: z.object({ text: z.string().optional(), source }).optional() },
   check: checkSources,
 });
 
@@ -60,6 +60,10 @@ const Diagram = component('Diagram', 'Boxes and arrows. They are placed automati
         else if (!known.has(key)) say(`an arrow uses "${key}", which is not in the items`);
       }
     }
+    for (const { props: { from, to, action } } of arrows) {
+      const inFlow = [from, to].some(end => end.typeName === 'Choice' || end.props.kind === 'step');
+      if (!action && !inFlow) say(`the arrow from "${from.props.title}" to "${to.props.title}" needs an action: ${Object.keys(shape.ACTIONS).join(', ')}`);
+    }
     const drawn = new Set(arrows.map(keyOf));
     for (const { props: { title, steps } } of more?.traces ?? []) {
       if (!steps.length) say(`trace "${title}" has no steps`);
@@ -88,15 +92,16 @@ async function drawView({ items, arrows, more = {} }, page, views, parent) {
   const placed = items.map(entry);
   const all = placed.flatMap(function flat(e) { return [e, ...(e.items ?? []).flatMap(flat)]; });
   const opens = node => Boolean(node.props.more?.text || node.props.more?.source);
+  const labelOf = ({ label, action }) => { const text = label || action; return { text, label: text ? shape.arrowLabelSize(text, action) : null }; };
   const lines = arrows.map(node => ({
     id: page.id(), key: keyOf(node), from: ids.get(keyOf(node.props.from)), to: ids.get(keyOf(node.props.to)),
-    text: node.props.label, label: node.props.label ? shape.arrowLabelSize(node.props.label) : null, opens: opens(node), more: node.props.more ?? {},
+    action: node.props.action, ...labelOf(node.props), opens: opens(node), more: node.props.more ?? {},
   }));
 
   const layouts = await arrange({ items: placed, arrows: lines }, more.direction);
   const pictures = layouts.map(l => html`<svg class="tier ${l.tiers.join(' ')}" viewBox="0 0 ${l.width} ${l.height}" data-width="${l.width}" style="max-width:${l.width}px;min-width:${Math.floor(l.width * SMALLEST_SCALE)}px" role="group" aria-label="${more.title ?? 'Diagram'}">
 ${all.filter(e => e.items).map(e => e.draw(e.node.props, l.places.get(e.id), e.id))}
-${lines.map(a => { const r = l.routes.get(a.id); return shape.drawArrow({ text: a.text, dashed: a.more.dashed, more: a.opens }, r.points, r.label, a); })}
+${lines.map(a => { const r = l.routes.get(a.id); return shape.drawArrow({ text: a.text, action: a.action, more: a.opens }, r.points, r.label, a); })}
 ${all.filter(e => e.items).map(e => shape.drawFrameTitle(e.node.props, l.places.get(e.id)))}
 ${all.filter(e => !e.items).map(e => e.draw(e.node.props, l.places.get(e.id), e.id, l.narrow))}</svg>`);
 
@@ -112,7 +117,7 @@ ${links.length ? html`<ul class="links">${links.map(a => html`<li>${a.from === e
 ${sourcesOf(box).map(page.excerpt)}</article>`);
   }
   for (const a of lines.filter(a => a.more.text || a.more.source)) {
-    details.push(html`<article class="detail" data-for="${a.id}" hidden><h4>${nameOf.get(a.from)} → ${nameOf.get(a.to)}</h4>${a.text ? html`<p class="muted">${a.text}</p>` : ''}${a.more.text ? page.prose(a.more.text) : ''}${sourcesOf(a.more).map(page.excerpt)}</article>`);
+    details.push(html`<article class="detail" data-for="${a.id}" hidden><h4>${nameOf.get(a.from)} → ${nameOf.get(a.to)}</h4>${a.text ? html`<p class="muted">${[...new Set([a.text, a.action])].filter(Boolean).join(' · ')}</p>` : ''}${a.more.text ? page.prose(a.more.text) : ''}${sourcesOf(a.more).map(page.excerpt)}</article>`);
   }
 
   const traces = (more.traces ?? []).map(({ props: { title, steps } }) => ({ title, steps: steps.map(s => lines.find(a => a.key === keyOf(s))) }));
@@ -120,7 +125,7 @@ ${sourcesOf(box).map(page.excerpt)}</article>`);
 <header class="bar">${parent ? html`<button class="button" data-go="${parent.id}">← ${parent.back}</button><h3>${parent.title}</h3>` : more.title ? html`<h3>${more.title}</h3>` : ''}
 ${traces.length ? html`<div class="chips" role="group" aria-label="Follow a path">${traces.map((t, i) => html`<button class="chip" data-trace="${i}" aria-pressed="false">${t.title}</button>`)}</div>` : ''}
 <div class="zoom" role="group" aria-label="Zoom"><button data-zoom="-1" aria-label="Zoom out">−</button><button data-zoom="1" aria-label="Zoom in">+</button></div></header>
-<div class="pan">${pictures}</div>
+<div class="pan">${pictures}</div>${shape.drawKey(lines.map(a => a.action))}
 ${traces.map((t, i) => html`<ol class="steps" data-steps="${i}" hidden>${t.steps.map(a => html`<li data-step="${a.id}" tabindex="0">${nameOf.get(a.from)} → ${nameOf.get(a.to)}${a.text ? html` <span class="muted">${a.text}</span>` : ''}</li>`)}</ol>`)}
 <div class="details" aria-live="polite">${details.length ? html`<button class="close" data-close aria-label="Close">×</button>` : ''}${details}</div></section>`;
   return id;

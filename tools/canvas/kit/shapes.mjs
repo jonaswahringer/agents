@@ -62,14 +62,39 @@ export const drawFrame = (frame, { x, y, width, height }, id) => html`<g class="
 /** Comes after the arrows, so that none runs through it. */
 export const drawFrameTitle = (frame, { x, y }) => html`<text class="frame-title" x="${x + 16}" y="${y + 25}">${frame.title.toUpperCase()}</text>`;
 
-export const arrowLabelSize = label => ({ width: Math.ceil(textWidth(label, NOTE)) + 8, height: 18 });
+/** What an arrow can do. Two tips: something comes back. Dashed: the lighter one of the two. */
+export const ACTIONS = {
+  asks: { back: true, means: 'waits for the answer' },
+  reads: { back: true, dashed: true, means: 'gets data, changes nothing' },
+  writes: { means: 'changes data' },
+  sends: { dashed: true, means: 'hands over, does not wait' },
+  starts: { sign: 'play', means: 'makes it run' },
+  uses: { sign: 'gear', means: 'needs it' },
+};
+const SIGNS = {
+  play: markup('<path class="solid" d="M-3.2,-4.6L4.4,0L-3.2,4.6Z"/>'),
+  gear: markup(`<circle r="3.1"/>${Array.from({ length: 8 }, (_, i) => `<path d="M0,-3.6V-5.6" transform="rotate(${i * 45})"/>`).join('')}`),
+};
+const SIGN = 16;
+const sign = (action, x, y) => (ACTIONS[action]?.sign ? html`<g class="sign" transform="translate(${x + 6} ${y})">${SIGNS[ACTIONS[action].sign]}</g>` : '');
+const indent = action => (ACTIONS[action]?.sign ? SIGN : 0);
+
+export const arrowLabelSize = (label, action) => ({ width: Math.ceil(textWidth(label, NOTE)) + indent(action) + 8, height: 18 });
+
+const tip = (at, from, back) => html`<polygon${back ? markup(' class="back"') : ''} points="0,0 -10,-5 -10,5" transform="translate(${at.x} ${at.y}) rotate(${Math.atan2(at.y - from.y, at.x - from.x) * 180 / Math.PI})"/>`;
 
 /** One arrow. `label` is the top left corner of its text, which is underlined like a link when there is more to read. */
-export function drawArrow({ text, dashed, more }, points, label, { id, from, to }) {
-  const end = points.at(-1), before = points.at(-2);
-  const angle = Math.atan2(end.y - before.y, end.x - before.x) * 180 / Math.PI;
-  const start = startOf(points);
-  return html`<g class="arrow${dashed ? ' dashed' : ''}${more ? ' more' : ''}" data-id="${id}" data-from="${from}" data-to="${to}"${more ? markup(' tabindex="0" role="button"') : ''}>${more ? html`<path class="hit" d="${curve(points)}"/>` : ''}<path d="${curve(points)}"/><polygon points="0,0 -9,-4.5 -9,4.5" transform="translate(${end.x} ${end.y}) rotate(${angle})"/>${label ? html`<text class="label" x="${label.x + 4}" y="${label.y + 12}">${text}</text>${more ? html`<line class="under" x1="${label.x + 4}" x2="${label.x + 4 + textWidth(text, NOTE)}" y1="${label.y + 16}" y2="${label.y + 16}"/>` : ''}` : ''}<g class="number" transform="translate(${start.x} ${start.y})" hidden><rect y="-8" height="16" rx="2"/><text y="4" text-anchor="middle"></text></g></g>`;
+export function drawArrow({ text, action, dashed, more }, points, label, { id, from, to }) {
+  const { back } = ACTIONS[action] ?? {}, start = startOf(points, back ? 21 : 13), x = label && label.x + 4 + indent(action);
+  return html`<g class="arrow${dashed || ACTIONS[action]?.dashed ? ' dashed' : ''}${more ? ' more' : ''}" data-id="${id}" data-from="${from}" data-to="${to}"${more ? markup(' tabindex="0" role="button"') : ''}>${more ? html`<path class="hit" d="${curve(points)}"/>` : ''}<path class="line" d="${curve(points)}"/>${back ? tip(points[0], points[1], true) : ''}${tip(points.at(-1), points.at(-2))}${label ? html`${sign(action, label.x + 4, label.y + 8)}<text class="label" x="${x}" y="${label.y + 12}">${text}</text>${more ? html`<line class="under" x1="${x}" x2="${x + textWidth(text, NOTE)}" y1="${label.y + 16}" y2="${label.y + 16}"/>` : ''}` : ''}<g class="number" transform="translate(${start.x} ${start.y})" hidden><rect y="-8" height="16" rx="2"/><text y="4" text-anchor="middle"></text></g></g>`;
+}
+
+/** Explains the arrows of a diagram, as long as it has different ones. */
+export function drawKey(actions) {
+  const used = Object.keys(ACTIONS).filter(a => actions.includes(a));
+  if (used.length < 2) return '';
+  const ends = [{ x: 1, y: 8 }, { x: 45, y: 8 }];
+  return html`<ul class="key">${used.map(a => html`<li><svg width="${46 + indent(a) + 4}" height="16" aria-hidden="true">${sign(a, 51, 8)}<g class="arrow${ACTIONS[a].dashed ? ' dashed' : ''}"><path class="line" d="${curve(ends)}"/>${ACTIONS[a].back ? tip(ends[0], ends[1], true) : ''}${tip(ends[1], ends[0])}</g></svg><b>${a}</b> ${ACTIONS[a].means}</li>`)}</ul>`;
 }
 
 function curve(points, radius = 8) {
@@ -86,7 +111,7 @@ function curve(points, radius = 8) {
 }
 
 /** Just after the start of an arrow. Labels keep away from there, and so do other arrows. */
-function startOf([a, b]) {
-  const length = Math.hypot(b.x - a.x, b.y - a.y) || 1, away = Math.min(13, length);
+function startOf([a, b], far) {
+  const length = Math.hypot(b.x - a.x, b.y - a.y) || 1, away = Math.min(far, length);
   return { x: a.x + (b.x - a.x) / length * away, y: a.y + (b.y - a.y) / length * away };
 }

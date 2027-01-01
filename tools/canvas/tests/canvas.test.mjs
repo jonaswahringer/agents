@@ -49,6 +49,16 @@ test('a box says exactly what it is, in the colour of its group', () => {
   const html = readFileSync(join(space.folder, 'page.html'), 'utf8');
   for (const [colour, word] of [['model', 'AGENT'], ['data', 'DATABASE'], ['code', 'PAYMENTS']]) assert.match(html, new RegExp(`class="node kind-${colour}"[^]{0,300}>${word}<`));
 });
+test('an arrow shows its action by tips, line and sign, and the key explains it', () => {
+  const look = action => {
+    assert.equal(draw(page(`Diagram([a, b], [Arrow(a, b, "x", "${action}")])\na = Box("A", "service")\nb = Box("B", "service")`)).status, 0);
+    const arrow = /<g class="arrow[^]*?<\/text>/.exec(readFileSync(join(space.folder, 'page.html'), 'utf8').split('<main>')[1])[0];
+    return [arrow.match(/<polygon/g).length, arrow.includes('dashed'), arrow.includes('class="sign"')];
+  };
+  assert.deepEqual(['asks', 'reads', 'writes', 'sends', 'starts', 'uses'].map(look), [[2, false, false], [2, true, false], [1, false, false], [1, true, false], [1, false, true], [1, false, true]]);
+  canvas('draw', local('../examples/arrows.canvas'), '-o', join(space.folder, 'page.html'));
+  assert.equal(readFileSync(join(space.folder, 'page.html'), 'utf8').match(/<ul class="key">[^]*?<\/ul>/)[0].match(/<li>/g).length, 6);
+});
 test('small numbers stay apart, and sums have no rounding errors', () => {
   assert.equal(draw(page('Grid([Table(["n"], [[0.00001], [0.00002], [1234567.89], [1234567890123457]]), Bars([Bar("b", [0.1, 0.2])], {parts: ["p", "q"]})])')).status, 0);
   const html = readFileSync(join(space.folder, 'page.html'), 'utf8');

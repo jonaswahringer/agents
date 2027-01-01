@@ -12,7 +12,7 @@ Needs Node 22 and no network. `agents update` installs `canvas`; from a checkout
 
 ```
 root = Canvas("Checkout", [map], {summary: "Orders go through one API."})
-map = Diagram([shopper, api, db], [Arrow(shopper, api, "orders"), Arrow(api, db, "stores")])
+map = Diagram([shopper, api, db], [Arrow(shopper, api, "orders", "asks"), Arrow(api, db, "stores", "writes")])
 shopper = Box("shopper", "person")
 api = Box("orders API", "api", "Node.js", {source: "src/api.ts:10-32"})
 db = Box("orders", "database", "Postgres")
@@ -21,6 +21,7 @@ db = Box("orders", "database", "Postgres")
 ## What the reader can do
 
 - **Point at a part** to light up what it is connected to. **Pick it** to read its text and source code right beside it. Boxes that say "details" and underlined labels have some.
+- **Tell arrows apart**: asking, reading, writing, sending, starting and using each look different, and a key explains those in the picture.
 - **Open a box** that has a diagram inside, and go back.
 - **Follow a path** through a diagram, with numbered steps.
 - **Zoom and move** a diagram, **sort and search** a table, **read values** off a chart.

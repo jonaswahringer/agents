@@ -6,20 +6,23 @@ const TIERS = [{ name: 'l', width: 1040 }, { name: 'm', width: 700 }, { name: 's
 export const SMALLEST_SCALE = 0.75; // below this, text gets too small, so the picture scrolls instead
 const FRAME_PADDING = '[top=40,left=16,bottom=16,right=16]';
 
-const options = direction => ({
-  'elk.algorithm': 'layered',
-  'elk.direction': direction,
-  'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
-  'elk.edgeRouting': 'ORTHOGONAL',
-  'elk.padding': '[top=1,left=1,bottom=1,right=1]',
+const SPACING = {
   'elk.spacing.nodeNode': '28',
   'elk.spacing.edgeNode': '18',
   'elk.spacing.edgeEdge': '18',
   'elk.spacing.edgeLabel': '10',
   'elk.spacing.componentComponent': '36',
   'elk.layered.spacing.nodeNodeBetweenLayers': '36',
-  'elk.layered.spacing.edgeNodeBetweenLayers': '22',
+  'elk.layered.spacing.edgeNodeBetweenLayers': '30', // room for a tip and a step number before the first bend
   'elk.layered.spacing.edgeEdgeBetweenLayers': '18',
+};
+const options = direction => ({
+  'elk.algorithm': 'layered',
+  'elk.direction': direction,
+  'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
+  'elk.edgeRouting': 'ORTHOGONAL',
+  'elk.padding': '[top=1,left=1,bottom=1,right=1]',
+  ...SPACING,
   'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
   'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX',
   'elk.layered.nodePlacement.favorStraightEdges': 'true',
@@ -66,7 +69,8 @@ async function place(graph, direction, narrow) {
   const node = item => ({
     id: item.id,
     ...(item.items
-      ? { children: item.items.map(node), layoutOptions: { 'elk.padding': FRAME_PADDING, 'elk.nodeSize.constraints': 'MINIMUM_SIZE', 'elk.nodeSize.minimum': `(${item.size(narrow).width},0)` } }
+      ? { children: item.items.map(node), // A frame does not take over the spacing of the picture it is in.
+        layoutOptions: { ...SPACING, 'elk.padding': FRAME_PADDING, 'elk.nodeSize.constraints': 'MINIMUM_SIZE', 'elk.nodeSize.minimum': `(${item.size(narrow).width},0)` } }
       : item.size(narrow)),
   });
   const result = await new ELK().layout({

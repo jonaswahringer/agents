@@ -8,7 +8,7 @@ import { findBrowser, openBrowser } from '../../../tests/browser.mjs';
 import { canvas, local, workspace } from './helpers.mjs';
 
 const SHOTS = process.env.SHOTS; // a folder to leave screenshots in
-const EXAMPLES = ['architecture', 'flow', 'dashboard', 'plan', 'words'];
+const EXAMPLES = ['architecture', 'arrows', 'flow', 'dashboard', 'plan', 'words'];
 setDefaultTimeout(60000);
 
 describe.skipIf(!findBrowser())('in a browser', () => {
@@ -59,6 +59,10 @@ describe.skipIf(!findBrowser())('in a browser', () => {
           for (const t of node.querySelectorAll('text')) { const r = box(t); if (r.left < outer.left + 4 || r.right > outer.right - 4 || r.bottom > outer.bottom) out.push(`box: ${t.textContent}`); }
         }
         for (const svg of [...document.querySelectorAll('.tier')].filter(seen)) {
+          for (const line of svg.querySelectorAll('.line')) {
+            const ends = line.getAttribute('d').match(/-?[\d.]+,-?[\d.]+/g).map(p => p.split(',').map(Number)), run = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+            if (Math.min(run(ends[0], ends[1]), run(ends.at(-1), ends.at(-2))) < 10) out.push(`no room for a tip: ${line.parentNode.textContent}`);
+          }
           const labels = [...svg.querySelectorAll('.label')], others = [...labels, ...svg.querySelectorAll('.node')];
           for (const a of labels) for (const b of others) {
             const p = box(a), q = box(b);
@@ -135,18 +139,18 @@ describe.skipIf(!findBrowser())('in a browser', () => {
     const page = await open('architecture');
     await page.click('.chip', 'ask a question');
     await page.hover('h1');
-    assert.deepEqual((await lit(page)).toSorted(), ['answer, edits', 'prompt', 'question', 'reads', 'request']);
+    assert.deepEqual((await lit(page)).toSorted(), ['prompt', 'question', 'reads', 'request']);
     const numbers = await page.run(() => Object.fromEntries([...document.querySelectorAll('.arrow.on')].filter(a => a.getClientRects().length).map(a => [a.querySelector('.label').textContent, a.querySelector('.number text').textContent])));
-    assert.deepEqual(numbers, { question: '1', reads: '2', prompt: '3', request: '4', 'answer, edits': '5' });
+    assert.deepEqual(numbers, { question: '1', reads: '2', prompt: '3', request: '4' });
     await shot(page, 'path');
     assert.deepEqual(await page.run(() => {
       const box = e => e.getBoundingClientRect(), seen = s => [...document.querySelectorAll(s)].filter(e => e.getClientRects().length), out = [];
-      for (const n of seen('.number:not([hidden]) rect')) for (const l of seen('.label, .name, .kind')) {
+      for (const n of seen('.number:not([hidden]) rect')) for (const l of seen('.label, .name, .kind, .arrow polygon')) {
         const p = box(n), q = box(l);
         if (p.left < q.right && q.left < p.right && p.top < q.bottom - 3 && q.top < p.bottom - 3) out.push(l.textContent);
       }
       return out;
-    }), [], 'a number covers text');
+    }), [], 'a number covers text or a tip');
     await page.hover('.steps:not([hidden]) li:nth-child(4)');
     assert.deepEqual(await lit(page), ['request']);
     await page.click('.chip', 'ask a question');
