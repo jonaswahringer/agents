@@ -8,12 +8,15 @@ const kit = new Map(COMPONENTS.map(c => [c.name, c]));
 
 export const isElement = value => value?.type === 'element' && typeof value.typeName === 'string';
 
-/** Takes out comments, which start with # or // and end with their line. The lines stay, so that problems are found where they are. */
-export const withoutComments = text => text.replace(/("(?:\\[^]|[^"\\])*"?)|[^\S\n]*(?:#|\/\/)[^\r\n]*/g, (all, quoted) => quoted ?? '');
+/**
+ * Takes out comments, which start with # or // and end with their line, and the ``` around a code block.
+ * The lines stay, so that problems are found where they are.
+ */
+export const withoutComments = text => text.replace(/("(?:\\[^]|[^"\\])*"?)|^[^\S\r\n]*```[^\r\n]*|[^\S\r\n]*(?:#|\/\/)[^\r\n]*/gm, (all, quoted) => quoted ?? '');
 
 /** Reads canvas text. Returns the tree to draw and every problem, with its line. */
 export function read(text, find) {
-  const source = withoutComments(text).replace(/\r\n?/g, '\n').replace(/^\s*```.*$/gm, '');
+  const source = withoutComments(text).replace(/\r\n?/g, '\n');
   const problems = new Map();
   const say = (line, message) => problems.set(`${line} ${message}`, { line, message });
   const lines = findStatements(source, say);

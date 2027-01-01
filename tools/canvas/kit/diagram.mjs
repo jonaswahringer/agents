@@ -104,7 +104,7 @@ async function drawView({ items, arrows, more = {} }, page, views, parent) {
   }));
 
   const layouts = await arrange({ items: placed, arrows: lines }, more.direction);
-  const pictures = layouts.map(l => html`<svg class="tier ${l.tiers.join(' ')}" viewBox="0 0 ${l.width} ${l.height}" data-width="${l.width}" style="max-width:${l.width}px;min-width:${Math.floor(l.width * SMALLEST_SCALE)}px" role="group" aria-label="${more.title ?? 'Diagram'}">
+  const drawings = layouts.map(l => html`<svg class="tier ${l.tiers.join(' ')}" viewBox="0 0 ${l.width} ${l.height}" data-width="${l.width}" style="max-width:${l.width}px;min-width:${Math.floor(l.width * SMALLEST_SCALE)}px" role="group" aria-label="${more.title ?? 'Diagram'}">
 ${all.filter(e => e.items).map(e => e.draw(e.node.props, l.places.get(e.id), e.id))}
 ${lines.map(a => { const r = l.routes.get(a.id); return shape.drawArrow({ text: a.text, action: a.action, more: a.opens }, r.points, r.label, a); })}
 ${all.filter(e => e.items).map(e => shape.drawFrameTitle(e.node.props, l.places.get(e.id)))}
@@ -130,7 +130,7 @@ ${drawSources(box, page)}</article>`);
 <header class="bar">${parent ? html`<button class="button" data-go="${parent.id}">← ${parent.back}</button><h3>${parent.title}</h3>` : more.title ? html`<h3>${more.title}</h3>` : ''}
 ${traces.length ? html`<div class="chips" role="group" aria-label="Follow a path">${traces.map((t, i) => html`<button class="chip" data-trace="${i}" aria-pressed="false">${t.title}</button>`)}</div>` : ''}
 <div class="zoom" role="group" aria-label="Zoom"><button data-zoom="-1" aria-label="Zoom out">−</button><button data-zoom="1" aria-label="Zoom in">+</button></div></header>
-<div class="pan">${pictures}</div>${shape.drawKey(lines.map(a => a.action))}
+<div class="pan">${drawings}</div>${shape.drawKey(lines.map(a => a.action))}
 ${traces.map((t, i) => html`<ol class="steps" data-steps="${i}" hidden>${t.steps.map(a => html`<li data-step="${a.id}" tabindex="0">${nameOf.get(a.from)} → ${nameOf.get(a.to)}${a.text ? html` <span class="muted">${a.text}</span>` : ''}</li>`)}</ol>`)}
 <div class="details" aria-live="polite">${details.length ? html`<button class="close" data-close aria-label="Close">×</button>` : ''}${details}</div></section>`;
   return id;

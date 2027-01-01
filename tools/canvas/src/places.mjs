@@ -6,7 +6,7 @@ const PLACE = /^(?<path>[^:]+?)(?::(?<from>\d+)(?:-(?<to>\d+))?)?$/;
 const GITHUB = /^(?:(?:https?|ssh|git):\/\/(?:[^@/]*@)?github\.com(?::\d+)?\/|(?:[^@/]*@)?github\.com:)(?<name>[\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/;
 
 /**
- * Looks up places in code, such as "src/api.ts:10-32", so that a picture never points at something that isn't there.
+ * Looks up places in code, such as "src/api.ts:10-32", so that a diagram never points at something that isn't there.
  * The page gets a link to them, and never the code itself.
  */
 export function openFolder(folder) {

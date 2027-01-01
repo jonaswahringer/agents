@@ -22,12 +22,12 @@ db = Box("orders", "database", "Postgres")
 ## What the reader can do
 
 - **Point at a part** to light up what it is connected to. **Pick it** to read more about it right beside it, with links to the code. Boxes that say "details" and underlined labels have some.
-- **Tell arrows apart**: asking, reading, writing, sending, starting and using each look different, and a key explains those in the picture.
+- **Tell arrows apart**: asking, reading, writing, sending, starting and using each look different, and a key explains those in the diagram.
 - **Open a box** that has a diagram inside, and go back.
 - **Follow a path** through a diagram, with numbered steps.
 - **Zoom and move** a diagram, **sort and search** a table, **read values** off a chart.
 
-Everything works with the keyboard and by touch. Without JavaScript the page still shows its pictures and tables. Moving parts around and sending changes back to the agent is not built yet.
+Everything works with the keyboard and by touch. Without JavaScript the page still shows its diagrams and tables. Moving parts around and sending changes back to the agent is not built yet.
 
 ## Sources
 

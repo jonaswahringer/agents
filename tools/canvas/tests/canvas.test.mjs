@@ -85,6 +85,8 @@ describe('a page carries its text', () => {
     const text = '# secret 1\nroot = Canvas("T", [ # secret "2\n  // secret 3\n  x // secret 4\n])\n\n  # secret 5\nx = Text("https://a.b/#c\n# not a comment")\n# secret 6';
     assert.equal(drawn(text).out, '\nroot = Canvas("T", [\n\n  x\n])\n\n\nx = Text("https://a.b/#c\n# not a comment")\n');
     assert.ok(!readFileSync(join(space.folder, 'page.html'), 'utf8').includes('secret'));
+    assert.equal(drawn('```canvas 12" wide\nroot = Canvas("T", [x]) # secret\nx = Text("a\n```\nb")\n```').out, '\nroot = Canvas("T", [x])\nx = Text("a\n```\nb")\n');
+    assert.equal(drawn('root = Canvas("T", [x])\r# secret\rx = Text("a")').out, 'root = Canvas("T", [x])\r\rx = Text("a")');
   });
   test('so it can be drawn again without the file', () => {
     const [first, second] = ['first', 'second'].map(name => join(space.folder, `${name}.html`));

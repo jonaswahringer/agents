@@ -156,7 +156,7 @@ describe.skipIf(!findBrowser())('in a browser', () => {
     assert.equal(await detail(page), null);
   });
 
-  test('details move with the picture', async () => {
+  test('details move with the diagram', async () => {
     const page = await open('architecture', { width: 360, height: 1400 });
     await page.click('[data-zoom="1"]');
     await page.click('[data-zoom="1"]');
