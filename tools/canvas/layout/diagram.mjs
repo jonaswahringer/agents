@@ -1,9 +1,7 @@
+/* Places boxes and arrows. This is the only file that knows ELK. */
 import { ELK } from '../vendor/deps.mjs';
+import { SMALLEST_SCALE, WIDTHS } from './widths.mjs';
 
-/* Places boxes and arrows. The same diagram is arranged for three widths, because what reads
-   left to right on a desktop has to go top to bottom on a phone. */
-const TIERS = [{ name: 'l', width: 1040 }, { name: 'm', width: 700 }, { name: 's', width: 344 }];
-export const SMALLEST_SCALE = 0.75; // below this, text gets too small, so the diagram scrolls instead
 const FRAME_PADDING = '[top=40,left=16,bottom=16,right=16]';
 
 const SPACING = {
@@ -30,20 +28,16 @@ const options = direction => ({
   'elk.json.edgeCoords': 'ROOT',
 });
 
-/**
- * graph.items   [{ id, size(narrow) → {width, height}, items? }], where items makes it a frame
- * graph.arrows  [{ id, from, to, label: {width, height} | null }]
- * Returns the arrangements to draw: [{ tiers, width, height, places: Map id → rect, routes: Map id → {points, label} }]
- */
+/** Tries a graph in a few ways and keeps the best for each width. `direction` is right, down, or left open. */
 export async function arrange(graph, direction) {
   const directions = direction ? [direction.toUpperCase()] : ['RIGHT', 'DOWN'];
   const tries = await Promise.all(directions.flatMap(d => [false, true].map(narrow => place(graph, d, narrow))));
   const chosen = new Map();
-  for (const tier of TIERS) {
-    const best = tries.reduce((a, b) => (cost(b, tier.width) < cost(a, tier.width) ? b : a));
-    chosen.set(best, [...chosen.get(best) ?? [], tier.name]);
+  for (const { name, width } of WIDTHS) {
+    const best = tries.reduce((a, b) => (cost(b, width) < cost(a, width) ? b : a));
+    chosen.set(best, [...chosen.get(best) ?? [], name]);
   }
-  return [...chosen].map(([layout, tiers]) => ({ ...layout, tiers }));
+  return [...chosen].map(([arrangement, widths]) => ({ ...arrangement, widths }));
 }
 
 /** Small is good: text at full size, nothing to scroll, not taller than needed. */

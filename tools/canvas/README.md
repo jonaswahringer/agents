@@ -50,18 +50,23 @@ Pages from before this was added have no text in them, and the command says so. 
 ## How it works
 
 ```
-plan.canvas ──> src/read.mjs ──> kit/ ──────────> src/draw.mjs ──> plan.html
-                OpenUI Lang      components       one page
-                all problems     src/layout.mjs   + page/ (look, behaviour)
-                with lines       places boxes
+plan.canvas ─> language ─> kit ─> model ─> drawing ─> page ─> plan.html
+               problems    each   parts,   asks       one file
+               with lines  block  links    layout
 ```
 
-| Folder | |
+Every folder has one job and uses only those below it in this table. `tests/design.test.mjs` checks that.
+
+| Folder | Its job |
 | --- | --- |
-| `kit/` | The components: what they accept, how they are explained, how they are drawn |
-| `page/` | Look and behaviour. Colours and sizes are only in `theme.css` |
-| `src/` | Reading, layout, places in code, page, the text inside the page |
-| `vendor/` | Third-party code and fonts, bundled and committed, so there is nothing to install |
+| `page/` | The whole page: look, behaviour, and the text it carries. Colours and sizes are only in `theme.css`. `markers.mjs` explains the attributes by which the script finds its way |
+| `language/` | Text in, checked content or a list of problems out. Also the guide, and looking up places in code |
+| `kit/` | The components: what they accept, how they are explained, what they check. Charts, tables and plans draw themselves here |
+| `drawing/` | Turns a system into markup: shapes, arrows, cards, text |
+| `layout/` | Gets sizes and returns positions. `diagram.mjs` is the only file that knows ELK |
+| `model/` | What a diagram is about: parts, links, paths, and what opens inside a part. No sizes, no markup |
+
+`vendor/` has the third-party code and fonts, bundled and committed, so there is nothing to install.
 
 The text is [OpenUI Lang](https://www.openui.com/). Only its parser is used, when you draw. The page contains no OpenUI code, no React and no network requests. [ELK](https://eclipse.dev/elk/) places the boxes, once for each of three widths, and the page picks the one that fits.
 

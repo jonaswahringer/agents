@@ -6,10 +6,10 @@ import { COMPONENTS } from '../kit/index.mjs';
 import { GROUPS } from '../kit/define.mjs';
 import { dateTicks } from '../kit/plans.mjs';
 import { niceTicks } from '../kit/numbers.mjs';
-import { guide } from '../src/guide.mjs';
-import { read } from '../src/read.mjs';
-import { openFolder } from '../src/places.mjs';
-import { textWidth, wrap } from '../src/text.mjs';
+import { guide } from '../language/guide.mjs';
+import { read } from '../language/read.mjs';
+import { openFolder } from '../language/places.mjs';
+import { textWidth, wrap } from '../drawing/text.mjs';
 import { ROOT } from './helpers.mjs';
 
 /** Places in code have tests of their own, so here every place exists. */

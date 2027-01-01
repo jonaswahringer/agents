@@ -1,5 +1,6 @@
 /* Numbers: stats, charts, tables. Colours follow the order of the series and never mean a status. */
-import { html } from '../src/html.mjs';
+import { html } from '../drawing/html.mjs';
+import { inline } from '../drawing/prose.mjs';
 import { component, slot, z } from './define.mjs';
 
 export const TONES = ['neutral', 'info', 'good', 'warning', 'bad'];
@@ -126,6 +127,6 @@ const Table = component('Table', 'Rows to look things up in. Cells are text, num
   },
 });
 
-export const drawCell = (value, page) => (typeof value === 'number' ? write(value) : typeof value === 'string' ? page.inline(value) : page.draw(value));
+export const drawCell = (value, page) => (typeof value === 'number' ? write(value) : typeof value === 'string' ? inline(value) : page.draw(value));
 export { cell };
 export default [Stats, Stat, Bars, Bar, Lines, Line, Table, Badge];
