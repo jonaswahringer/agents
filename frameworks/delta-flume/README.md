@@ -164,6 +164,17 @@ The settings of the project and your own do not count for an agent, because they
 
 What it can read, it could still send to a package registry, which takes uploads as well. So give a vessel only projects whose code may leave this machine through a mistake of an agent.
 
+**Planned: a virtual machine for each agent.** Today's sandbox is the one built into Claude Code. A VM works the same way for every agent program, on macOS and on Linux, and in a macOS VM an agent can also try out an app in the simulator. This is decided and tried out in [a demo](https://github.com/jonaswahringer/agents/pull/91), but not part of the program yet:
+
+| Part | Choice |
+|---|---|
+| Linux VM, for most projects | [microsandbox](https://microsandbox.dev), on a Mac, or on Linux with KVM |
+| macOS VM, for projects that need Xcode | [Tart](https://github.com/openai/tart), on a Mac |
+| The only way out of a VM | a **door** on the node. It passes on what is allowed, adds the login itself, so the agent never holds it, and writes a log. |
+| What is allowed | **permission sets**, one small file each, such as `npm`. A project names the ones it needs. |
+
+The demo ran with scripted models. Not tried yet: a real model, two VMs at once, CocoaPods, Swift packages and signing.
+
 **How an agent ends its work.** It has these commands, and the node carries them out with your logins:
 
 | Command | What happens |
