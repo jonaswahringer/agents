@@ -18,6 +18,16 @@ const crosses = (a, b) => a.upright !== b.upright && meets(a, b, -0.5);
 const along = (a, b, gap = GAP) => a.upright === b.upright && meets(a, b, gap - 0.5);
 const edges = r => [{ ...r, r: r.l, upright: true }, { ...r, l: r.r, upright: true }, { ...r, b: r.t, upright: false }, { ...r, t: r.b, upright: false }];
 
+/** Takes out steps of less than two pixels, which come from rounding and look like a mistake. */
+export function straighten([first, ...others]) {
+  const points = [first];
+  for (const p of others) {
+    const last = points.at(-1);
+    points.push({ x: Math.abs(p.x - last.x) < 2 ? last.x : p.x, y: Math.abs(p.y - last.y) < 2 ? last.y : p.y });
+  }
+  return points;
+}
+
 export const all = items => items.flatMap(i => [i, ...(i.items ? all(i.items) : [])]);
 
 /** Returns a function that counts by kind what is wrong with a line. `routes` may change in between. */
@@ -68,7 +78,8 @@ export function slide(graph, narrow, places, routes) {
     return { points: tidy(moved), label: beside ? { ...label, [axis]: label[axis] + by } : label };
   }
 
-  for (const [id, r] of routes) routes.set(id, { ...r, points: tidy(r.points) });
+  // Lines put together from two parts can be off by a rounding error, and would be taken for upright.
+  for (const [id, r] of routes) routes.set(id, { ...r, points: tidy(straighten(r.points)) });
   for (let again = true; again;) {
     again = false;
     for (const a of arrows) {

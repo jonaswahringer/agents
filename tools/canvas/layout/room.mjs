@@ -12,10 +12,10 @@ export function touching(place, p) {
   return Object.keys(far).reduce((a, b) => (Math.abs(far[b]) < Math.abs(far[a]) ? b : a));
 }
 
-/** The first line behind `from` that runs through no box, looking along `axis` (`sign` 1) or against it (-1). */
+/** The first line behind `from` that runs through no box, looking along `axis` (`sign` 1) or against it (-1). It touches no box behind it either: only the far edge of that one would move. */
 function gap(places, leaves, axis, from, sign) {
   const spans = leaves.map(id => [places.get(id)[axis], places.get(id)[axis] + places.get(id)[SIZE[axis]]]);
-  return [from, ...spans.map(([a, b]) => (sign > 0 ? b : a)).filter(v => (v - from) * sign > 0).sort((a, b) => (a - b) * sign)].find(v => spans.every(([a, b]) => v <= a + 0.5 || v >= b - 0.5));
+  return [from, ...spans.map(([a, b]) => (sign > 0 ? b : a)).filter(v => (v - from) * sign > 0).sort((a, b) => (a - b) * sign)].find(v => spans.every(([a, b]) => (sign > 0 ? v < a - 0.5 || v >= b - 0.5 : v <= a + 0.5 || v > b + 0.5)));
 }
 
 /**

@@ -1,7 +1,7 @@
 /* Places boxes and arrows. This is the only file that knows ELK.
    Tries a few strategies, makes the lines straighter, and takes the best for each width. */
 import { ELK } from '../vendor/deps.mjs';
-import { all, slide } from './lines.mjs';
+import { all, slide, straighten } from './lines.mjs';
 import { nameBefore, rooms, touching } from './room.mjs';
 import { SMALLEST_SCALE, WIDTHS } from './widths.mjs';
 
@@ -182,14 +182,4 @@ function backward(arrows) {
     else next.set(from, [...next.get(from) ?? [], to]);
   }
   return back;
-}
-
-/** Takes out steps of less than two pixels, which come from rounding and look like a mistake. */
-function straighten([first, ...others]) {
-  const points = [first];
-  for (const p of others) {
-    const last = points.at(-1);
-    points.push({ x: Math.abs(p.x - last.x) < 2 ? last.x : p.x, y: Math.abs(p.y - last.y) < 2 ? last.y : p.y });
-  }
-  return points;
 }
