@@ -54,10 +54,10 @@ When a configured publishing or upload tool is available:
 The configured tool is comms, the report publisher in `tools/comms` of the agents repo, driven with the stock `postplan` CLI:
 
 ```sh
-npx postplan upload <file> --api-url https://minj.tail794979.ts.net:8774
+npx postplan@0.0.6 upload <file> --api-url https://minj.tail794979.ts.net:8774
 ```
 
-Run `npx postplan auth set <api-key> --api-url https://minj.tail794979.ts.net:8774` once per machine. The CLI keeps the key and the draft mappings in `~/.postplan`; never write the key into a file in the repo.
+Run `npx postplan@0.0.6 auth set <api-key> --api-url https://minj.tail794979.ts.net:8774` once per machine. Keep the version in both commands: comms answers uploads from 0.0.26 with a 404. The CLI keeps the key and the draft mappings in `~/.postplan`; never write the key into a file in the repo.
 
 Re-uploading the same path bumps the same URL with a new version. Pass `--new` to start a separate draft. Comms groups reports by the text before ` · ` in the `<title>`, so title a report that belongs to a project `<Project> · <topic>`. Documents over 512 KB are rejected. The URL is reachable over the tailnet only, so say that when you report it.
 
