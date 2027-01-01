@@ -36,7 +36,7 @@ Trigger ─► Queue ─► Agent: write ⇄ verify ─► Land (human) ─► O
 
 - **The agent works alone until Land.** It repeats writing and checking until no check finds anything. If only a human can decide something, it asks and waits.
 - **Checks come before the human.** A PR whose checks fail goes back to the same agent, at most twice.
-- **A human decides at Land:** accept, such as by merging, ask for changes, or turn it down. An output that needs no decision, such as a report, skips Land.
+- **A human decides at Land:** accept, such as by merging, ask for changes, or turn it down. An output that needs no decision, such as a research report, skips Land.
 - **A watcher stops an agent** that goes silent or takes too long. The unit has failed, and a human can retry it.
 - **A unit has a key.** The same message for a key is dropped, and a new one goes to the same agent.
 
@@ -62,8 +62,8 @@ Every step is one of three kinds, and only a human's verdict is a decision:
 
 | Vessel | Purpose | Status |
 |---|---|---|
-| Prototype (UI/UX) | prototype designs to try out UI and UX ideas | planned |
-| Implement (SWE) | turn an agreed change into working, verified code | planned |
+| [Prototype](vessels/prototype@1.md) | try an idea out, such as a design or a technique, before it is built | defined |
+| [Implement (SWE)](vessels/implement@1.md) | turn an agreed change into working, verified code | defined |
 | Testing (SWE) | keep a project's tests up to date and compact, for example snapshot tests, and sharpen the suite over time | planned |
 | [Maintenance (SWE)](vessels/maintenance@1.md) | keep software secure, up to date and working | defined |
 | [Research](vessels/research@1.md) | answer a question with evidence, in a report | defined |
