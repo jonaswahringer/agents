@@ -1,0 +1,76 @@
+root = Canvas("Canvas: how it works and where it stands", [numbers, works, moves, wrongs, libraries, relations, size, progress, limits, decisions], {summary: "You ask an agent for a diagram, a dashboard or a plan. It writes a short description, and Canvas turns that into a page you can explore. **The tool is finished** (#96), and so is a small follow-up (#98). Nothing gets merged before you say GOOD.", note: "Read and measured on 1 January 2027 on the Mac mini, on the branch of #98 (commit 9401a4c). Lines include blank lines and comments. Draw times are single runs with made-up boxes."})
+
+numbers = Stats([Stat("1,640", "lines without tests"), Stat("2,294", "lines with tests"), Stat("31", "components"), Stat("2,425", "lines of the old C4 skill removed")])
+
+works = Section("What it consists of", [system], "Click a box for details, or follow a path. OpenUI and ELK are the two libraries, the rest is ours.")
+
+system = Diagram([agent, command, page], [runs, checks, returns, defines, hands, draws, places, builds], {traces: [draw, wrong]})
+draw = Trace("from text to page", [runs, checks, hands, draws, places, builds])
+wrong = Trace("a mistake in the text", [runs, checks, returns, runs])
+
+agent = Box("agent", "agent", "with the canvas skill", {text: "The skill says when to draw and which component fits. `canvas guide` prints how to write all 31. OpenUI makes that list from the kit, so it can't be out of date.", source: ["skills/jonasw/canvas/SKILL.md:10-25", "tools/canvas/src/guide.mjs:6-36"]})
+command = Frame("canvas", [reader, openui, kit, builder, elk])
+reader = Box("reader", "module", "finds mistakes", {text: "Adds what OpenUI's parser lets through: unused names, components in the wrong place, options that don't exist, and places in your code that don't exist.", source: ["tools/canvas/src/read.mjs:15-69", "tools/canvas/src/places.mjs:12-36"]})
+openui = Box("OpenUI", "library", "language + parser", {text: "A free project for interfaces that an AI writes. We use its language, its parser, and its way to define components. We don't use its React part or its ready-made components.\n\n[Repository](https://github.com/thesysdev/openui) · [Website](https://www.openui.com/)", source: "tools/canvas/vendor/entry.mjs:1-4"})
+kit = Box("our kit", "module", "31 components", {text: "Each component is defined once: what it takes, what it checks, and how it looks.", source: ["tools/canvas/kit/define.mjs:28-36", "tools/canvas/kit/index.mjs:7-17"]})
+builder = Box("page builder", "module", "one HTML file", {text: "Puts the drawn parts, the look, the fonts and the script into one file. It also puts in the text the page was drawn from, so it can be changed later (#98).", source: "tools/canvas/src/draw.mjs:10-34"})
+elk = Box("ELK", "library", "places boxes", {text: "The Eclipse Layout Kernel, a free library from Kiel University. It gets the boxes, their sizes and the arrows, and works out where everything goes. It draws nothing itself. Canvas asks for up to four arrangements and keeps the best for a phone, a thread and a wide window.\n\n[Repository](https://github.com/kieler/elkjs) · [Website](https://eclipse.dev/elk/)\n\nWhy we use it is below, under **The two libraries**.", source: "tools/canvas/src/layout.mjs:38-47"})
+page = Box("page", "web", "HTML, in the thread", {text: "Works without a network.", source: "tools/canvas/page/canvas.js:13-24", inside: explore})
+
+runs = Arrow(agent, reader, "OpenUI Lang", "starts", {text: "The agent writes one line for each part, for example `api = Box(\"orders API\", \"api\")`, and runs `canvas draw`. The text says what to show, and has no colours, sizes or positions.", source: "tools/canvas/canvas.mjs:46-61"})
+checks = Arrow(reader, openui, "parser", "uses", {text: "OpenUI turns the text into a tree of components and checks each one against what our kit allows. A component that does not exist or a missing value is found here. The reader then looks for what OpenUI lets through, such as names that are never used.", source: "tools/canvas/src/read.mjs:23-33"})
+returns = Arrow(reader, agent, "mistakes", "sends", {text: "A list of every mistake, each with its line, such as `how-canvas-works.canvas:29: Box: tools/canvas/src/places.mjs is not a file in …`. No page is written. The agent corrects those lines and runs `canvas draw` again, at most three times. Canvas itself never retries.\n\nReal examples are below, under **When the agent makes a mistake**.", source: ["tools/canvas/canvas.mjs:46-54", "skills/jonasw/canvas/SKILL.md:21"]})
+defines = Arrow(kit, openui, "definitions", "uses", {text: "Each component tells OpenUI its name, its description and what it takes. The parser and the guide for agents both come from that.", source: "tools/canvas/kit/define.mjs:34-36"})
+hands = Arrow(reader, builder, "checked tree", "sends")
+draws = Arrow(builder, kit, "draw each part", "asks")
+places = Arrow(kit, elk, "positions", "asks")
+builds = Arrow(builder, page, null, "writes")
+
+explore = Diagram([drawing, card, deeper, steps, github], [Arrow(drawing, card, "click a part", "starts"), Arrow(drawing, steps, "pick a path", "starts"), Arrow(card, deeper, "open", "starts"), Arrow(card, github, "link to the lines", "uses")])
+drawing = Box("diagram", "module", "boxes and arrows", {text: "Drawn up to three times, and the page shows the one that fits the width. Pointing at a part lights up what it is connected to. Zoom and drag to move around."})
+card = Box("detail card", "module", "next to the click", {text: "Opens next to what you click. It shows the text, the connections and the places in the code.", source: "tools/canvas/page/canvas.js:44-64"})
+deeper = Box("inside view", "module", "a diagram in a box", {text: "Like the one you get with \"open\" on the page box. The button at the top leads back.", source: "tools/canvas/page/canvas.js:82-89"})
+steps = Box("path", "module", "numbered steps", {text: "Lights up the arrows of one path, with a list of its steps.", source: "tools/canvas/page/canvas.js:65-81"})
+github = Box("GitHub", "web", "shows the code", {outside: true})
+
+moves = Section("From your question to the page", [talk], "Here the agent makes one mistake on the way. The next section shows what happens then.")
+talk = Sequence([you, agent, cli, t3], [m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12])
+you = Box("you", "person")
+cli = Box("canvas", "command")
+t3 = Box("T3 Code", "app")
+m1 = Message(you, agent, "explain how Canvas works")
+m2 = Message(agent, cli, "canvas guide")
+m3 = Message(cli, agent, "all components", {reply: true})
+m4 = Message(agent, cli, "canvas draw")
+m5 = Message(cli, agent, "mistakes, with lines", {reply: true})
+m6 = Message(agent, cli, "canvas draw, fixed")
+m7 = Message(cli, agent, "page.html", {reply: true})
+m8 = Message(agent, t3, "preview")
+m9 = Message(t3, agent, "screenshot", {reply: true})
+m10 = Message(agent, t3, "show it")
+m11 = Message(t3, you, "page in the thread")
+m12 = Message(you, t3, "click, follow, zoom")
+
+wrongs = Section("When the agent makes a mistake", [retry, errors, prevent], "Canvas draws nothing until the text is right. It doesn't retry by itself: the agent reads the messages and tries again.")
+retry = Diagram([write, draw3, ok, count, fix, show, stop], [Arrow(write, draw3), Arrow(draw3, ok), Arrow(ok, show, "no"), Arrow(ok, count, "yes"), Arrow(count, fix, "no"), Arrow(fix, draw3, "again"), Arrow(count, stop, "yes")], {title: "How the agent retries"})
+write = Box("write the description", "step")
+draw3 = Box("canvas draw", "command", "lists every mistake")
+ok = Choice("Any mistakes?")
+count = Choice("Third try?")
+fix = Box("correct those lines", "step")
+show = Box("check the page, show it", "step")
+stop = Box("stop and tell you", "step", "no old page instead")
+errors = Table(["Mistake", "What Canvas answers", "How it's prevented"], [["Wrong line numbers", "`define.mjs has 36 lines, so 30-45 does not exist`", "Look at the file right before writing the numbers"], ["Wrong folder", "`src/places.mjs is not a file in … Pick the folder with --repo`", "Write paths from the top folder of the repository"], ["Invented kind of box", "`\"/kind\" expects one of \"person\", \"app\", \"web\" … but got \"website\"`", "`canvas guide` lists every kind"], ["Invented component", "`Unknown component \"Bux\"`, then all that exist", "`canvas guide` lists every component"], ["Arrow without a meaning", "`the arrow from \"shop\" to \"orders\" needs an action: asks, reads …`", "The guide explains the six actions"], ["Box that nobody uses", "`\"b\" is defined but never used`", "Nothing. Canvas catches it"], ["Quotes inside a text", "`\"new\" is used but never defined`, and three more", "Write a backslash before the quote"]], "Typical mistakes, with the real messages")
+prevent = Text("The first two happened to me today, while I drew pages for you. I provoked the other five for this table.\n\n**What prevents most of them:** the guide is made from the same definitions that check the text, so it can't promise something that doesn't work. **What nothing prevents:** a description that is correct but wrong in content. That's why the agent has to look at the page before it shows it to you.")
+
+libraries = Section("The two libraries", [Compare(["OpenUI", "ELK"], [Row("What it is", ["A language in which an AI describes an interface, and the parser for it", "The Eclipse Layout Kernel. It works out where boxes and arrows go"]), Row("What it does here", ["Turns the agent's text into a tree of components", "Gets boxes, sizes and arrows. Returns positions, and draws nothing"]), Row("Made by", ["Thesys, MIT license", "Kiel University and the Eclipse project, EPL 2.0 license"]), Row("Why this one", ["You asked for it", "It handles boxes inside frames, labels on arrows, and arrows with right angles, all in one step"]), Row("What speaks against it", ["Lets some mistakes through, so we check more ourselves", "Big: 1.6 MB of our 2 MB of third-party code. Slow above 50 boxes"]), Row("Alternative", ["None tried", "dagre: smaller and better known, but has no right-angled arrows. I chose from the documentation and didn't test both side by side"]), Row("Links", ["[Repository](https://github.com/thesysdev/openui) · [Website](https://www.openui.com/)", "[Repository](https://github.com/kieler/elkjs) · [Website](https://eclipse.dev/elk/)"])])], "Both only run while drawing. Nothing of them ends up in the page.")
+
+relations = Section("How it relates to what you already have", [Table(["System", "Relation", ""], [["c4-explorer", "Canvas takes its place. `agents update` moves saved selections over", Badge("replaced", "warning")], ["agents CLI", "Installs the `canvas` command, as it does for redline and furnace", Badge("installs it", "info")], ["T3 Code", "Shows the page in the thread, in its own colours, and keeps a copy", Badge("shows it", "info")], ["GitHub", "Links in the details open the exact lines. The code itself is not in the page", Badge("linked", "info")], ["redline", "Shares the browser driver for tests, nothing else", Badge("shared tests", "neutral")], ["html-communication", "Stays for documents that are mostly text", Badge("separate", "neutral")], ["viz-changeset", "Stays for what a branch or PR changed", Badge("separate", "neutral")], ["comms", "Could share pages by link. Not tried. Its rules block built-in fonts, so the text would look different", Badge("not tried", "warning")]])])
+
+size = Section("How big it is", [Bars([Bar("Tests", 654), Bar("Components", 646), Bar("Look and behaviour", 514), Bar("Reading, layout, links", 406), Bar("Command", 74)], {title: "Lines of code", unit: "lines"}), Text("Not counted: 105 lines of examples, 166 lines of README and skill, and the third-party code. That is one file of 2 MB in the repository. It is only used while drawing and never ends up in a page.")])
+
+progress = Section("Progress", [Table(["What", "Where", "State"], [["The tool, the skill, all 31 components", "#96", Badge("done", "good")], ["Short detail cards, links to GitHub", "#96", Badge("done", "good")], ["Pages can be changed weeks later, agents stop after three tries", "#98", Badge("done", "good")], ["Install on the Mac mini and the MacBook", "after merging", Badge("to do", "neutral")], ["Try it on a real iPhone", "", Badge("not tested", "warning")]]), Callout("info", "Waiting for your GOOD", "Both pull requests can go in on the same day. After that, `agents update` installs Canvas on both Macs.")])
+
+limits = Section("Known bottlenecks", [Bars([Bar("6 boxes", 0.33), Bar("12 boxes", 0.49), Bar("25 boxes", 1.3), Bar("50 boxes", 3.97), Bar("100 boxes", 22.85)], {title: "Time to draw one diagram", unit: "s"}), Text("- **Big diagrams** get slow, and too wide to read well before that. The skill tells agents to stay under 12 boxes and put the rest inside a box.\n- **Layout is automatic.** An agent can't move a single box, so some arrows take a long way round.\n- **Links prove that lines exist**, not that they are the right ones. That is still up to the agent.\n- **One mistake can cause several messages**, because others depend on it.")])
+
+decisions = Section("Open decisions", [Table(["Question", "What I'd do"], [["Move, rename or comment on parts in the page, and send that back to the agent?", "Use it for a week first, then decide"], ["Warn the agent above 25 boxes?", "Yes, it is a small change"], ["Share pages by link through comms?", "Try one page, then decide"], ["Let Canvas take over viz-changeset?", "Later. It works, and it has its own PNG export"], ["Keep the ending .canvas, which Obsidian also uses?", "Keep it, unless you store these files in Obsidian"]])])

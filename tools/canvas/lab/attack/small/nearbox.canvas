@@ -1,0 +1,8 @@
+root = Canvas("t", [d])
+d = Diagram([b0, b1, b2, b3, b4, f0], [Arrow(b0, b1, null, "starts"), Arrow(b0, b2, null, "uses"), Arrow(b0, b3, "reads", "writes"), Arrow(b0, b4, "every 5 min", "writes"), Arrow(b2, f0, "new orders", "asks"), Arrow(b2, f0, null, "reads"), Arrow(f0, f0, "写入订单记录", "writes"), Arrow(b2, b3, "查询库存", "asks")])
+b0 = Box("支付网关与对账中心", "service")
+b1 = Box("b1", "service")
+b2 = Box("customer portal", "service", "每天凌晨运行")
+b3 = Box("b3", "service")
+b4 = Box("b4", "service")
+f0 = Box("f0", "service")

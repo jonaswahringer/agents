@@ -1,0 +1,8 @@
+root = Canvas("t", [d])
+d = Diagram([b0, f0], [Arrow(b0, b2, null, "uses"), Arrow(b1, b2, null, "uses"), Arrow(px2, px3, null, "uses")])
+b0 = Box("b0", "service")
+b1 = Frame("b1", [px2, px3])
+b2 = Box("b2", "service")
+f0 = Frame("f0", [b1, b2])
+px2 = Box("px2", "service")
+px3 = Box("px3", "service")

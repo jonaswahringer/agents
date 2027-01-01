@@ -1,0 +1,5 @@
+root = Canvas("t", [d])
+d = Diagram([b1, b2, b3], [Arrow(b1, b3, null, "uses"), Arrow(b2, b3, null, "uses")])
+b1 = Box("b1", "service")
+b2 = Box("b2", "service")
+b3 = Choice("b3")

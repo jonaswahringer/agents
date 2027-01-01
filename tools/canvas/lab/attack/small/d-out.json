@@ -1,0 +1,1 @@
+{"defs":{"b2":{"title":"b2","kind":"service","note":null}},"arrows":[{"from":"b2","to":"b2","label":"retries up to five times and then gives up","action":"uses"}],"top":["b2"],"dir":null,"opens":[]}

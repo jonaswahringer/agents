@@ -1,0 +1,1 @@
+{"defs":{"f0":{"title":"f0","kind":"service","note":null}},"arrows":[{"from":"f0","to":"f0","label":null,"action":"uses"},{"from":"f0","to":"f0","label":null,"action":"uses"}],"top":["f0"],"dir":null,"opens":[]}

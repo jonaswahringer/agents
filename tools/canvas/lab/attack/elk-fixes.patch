@@ -1,0 +1,36 @@
+--- out/room.before	2027-01-01 23:31:58
++++ engines/elk/room.mjs	2027-01-01 23:31:58
+@@ -9,10 +9,10 @@
+   return Object.keys(far).reduce((a, b) => (Math.abs(far[b]) < Math.abs(far[a]) ? b : a));
+ }
+ 
+-/** The first line behind `from` that runs through no box, looking along `axis` (`sign` 1) or against it (-1). */
++/** The first line behind `from` that runs through no box and touches none it would push, because such a box would be stretched instead, looking along `axis` (`sign` 1) or against it (-1). */
+ function gap(places, leaves, axis, from, sign) {
+   const spans = leaves.map(id => [places.get(id)[axis], places.get(id)[axis] + places.get(id)[SIZE[axis]]]);
+-  return [from, ...spans.map(([a, b]) => (sign > 0 ? b : a)).filter(v => (v - from) * sign > 0).sort((a, b) => (a - b) * sign)].find(v => spans.every(([a, b]) => v <= a + 0.5 || v >= b - 0.5));
++  return [from, ...spans.map(([a, b]) => (sign > 0 ? b : a)).filter(v => (v - from) * sign > 0).sort((a, b) => (a - b) * sign)].find(v => spans.every(([a, b]) => (sign > 0 ? v < a - 0.5 || v >= b - 0.5 : v <= a + 0.5 || v > b + 0.5)));
+ }
+ 
+ /**
+--- out/slide.before	2027-01-01 23:31:58
++++ engines/elk/slide.mjs	2027-01-01 23:34:23
+@@ -1,6 +1,8 @@
+ /* What is wrong with the lines of an arrangement, and how to make them straighter.
+    ELK spreads the ends of arrows evenly over a side, which leaves small steps in lines that could be straight.
+    Here a piece of a line slides sideways until it is level with the piece after the step, if nothing is in the way. */
++import { straighten } from '../../common.mjs';
++
+ const GAP = 12; // between lines, so that two tips fit side by side
+ const NEAR = 8; // from a line to a box, and between two labels
+ const CLEAR = 4; // from a line to a label
+@@ -68,7 +70,8 @@
+     return { points: tidy(moved), label: beside ? { ...label, [axis]: label[axis] + by } : label };
+   }
+ 
+-  for (const [id, r] of routes) routes.set(id, { ...r, points: tidy(r.points) });
++  // Lines put together from two parts can differ by a rounding error where they should be level, and would be taken for upright.
++  for (const [id, r] of routes) routes.set(id, { ...r, points: tidy(straighten(r.points)) });
+   for (let again = true; again;) {
+     again = false;
+     for (const a of arrows) {

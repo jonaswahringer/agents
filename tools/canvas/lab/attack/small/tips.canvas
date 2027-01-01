@@ -1,0 +1,6 @@
+root = Canvas("t", [d])
+d = Diagram([b0, f0], [Arrow(b0, b2, null, "uses"), Arrow(b3, b2, "retries up to five times and then gives up", "uses"), Arrow(b3, b0, "sends every changed record with its full history", "uses")])
+b0 = Box("b0", "service")
+b2 = Box("b2", "service")
+b3 = Box("b3", "service")
+f0 = Frame("f0", [b2, b3])

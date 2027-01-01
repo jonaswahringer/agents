@@ -1,0 +1,3 @@
+root = Canvas("t", [d])
+d = Diagram([b2], [Arrow(b2, b2, "retries up to five times and then gives up", "uses")])
+b2 = Box("b2", "service")

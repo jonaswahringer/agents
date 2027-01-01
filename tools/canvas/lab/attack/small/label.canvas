@@ -1,0 +1,3 @@
+root = Canvas("t", [d])
+d = Diagram([f2], [Arrow(f2, f2, null, "uses"), Arrow(f2, f2, null, "uses")])
+f2 = Box("f2", "service")

@@ -1,0 +1,19 @@
+{
+  "name": "canvas-lab",
+  "private": true,
+  "type": "module",
+  "description": "Compares layout engines for canvas. Nothing here is part of canvas. Install with: bun install --ignore-scripts",
+  "dependencies": {
+    "@dagrejs/dagre": "3.1.5",
+    "@msagl/core": "1.1.28",
+    "@openedges/elk-layout": "0.12.7",
+    "@statelyai/layout": "0.30.0",
+    "@viz-js/viz": "3.32.0",
+    "elkjs": "0.12.2",
+    "libavoid-js": "0.5.0",
+    "stratum-layout": "0.3.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.10"
+  }
+}

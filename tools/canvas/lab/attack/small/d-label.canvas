@@ -1,0 +1,7 @@
+root = Canvas("t", [d])
+d = Diagram([b3, b4, b7], [Arrow(b4, b7, null, "uses"), Arrow(b3, b3, null, "uses"), Arrow(py4, py5, null, "uses")])
+b3 = Frame("b3", [py4, py5])
+b4 = Box("b4", "service")
+b7 = Box("b7", "service")
+py4 = Box("py4", "service")
+py5 = Box("py5", "service")
