@@ -53,11 +53,40 @@ describe.skipIf(!findBrowser())('in a browser', () => {
   test('everything is centred, however wide the window is', async () => {
     for (const width of [390, 728, 930, 1400]) for (const name of ['architecture', 'flow', 'dashboard', 'plan']) {
       const page = await open(name, { width });
-      const off = await page.run(() => ['main', '.view:not([hidden]) .tier', '.view:not([hidden]) h3', '.view:not([hidden]) .zoom:only-child', '.key'].flatMap(s => [...document.querySelectorAll(s)]).filter(e => e.getClientRects().length && !(e.closest('.pan')?.clientWidth < e.getBoundingClientRect().width)).map(e => {
+      const off = await page.run(() => ['main', '.view:not([hidden]) .tier', '.view:not([hidden]) h3', '.key'].flatMap(s => [...document.querySelectorAll(s)]).filter(e => e.getClientRects().length && !(e.closest('.pan')?.clientWidth < e.getBoundingClientRect().width)).map(e => {
         const { left, right } = e.getBoundingClientRect();
         return [e.getAttribute('class') ?? e.tagName, Math.round((left + right - document.documentElement.clientWidth) / 2)];
       }).filter(([, by]) => Math.abs(by) > 1));
       assert.deepEqual(off, [], `${name} at ${width}`);
+    }
+    // The column leaves room on both sides, and a wide diagram uses it.
+    const page = await open('flow', { width: 1400 });
+    const [column, diagram] = await page.run(() => ['main', '.diagram'].map(s => document.querySelector(s).getBoundingClientRect().width));
+    assert.ok(column < 800 && diagram > column + 200, `the column is ${column} wide, the diagram ${diagram}`);
+  });
+  test('the buttons above a diagram are centred row by row, and long ones wrap', async () => {
+    const traces = ['Inspect intake', 'Compare previous runs', 'Review delivery status changes'];
+    space.file('paths.canvas', `root = Canvas("Paths", [wide, outer])
+a = Box("shop", "web")
+b = Box("orders", "api")
+go = Arrow(a, b, null, "asks")
+wide = Diagram([a, b], [go], {traces: [${traces.map(t => `Trace("${t}", [go])`)}]})
+outer = Grid([Panel("one", [Grid([small, Text("next to it")])]), Text("next to it")])
+small = Diagram([a, b], [go], {traces: [Trace("${traces[2]}", [go])]})`);
+    assert.equal(canvas('draw', join(space.folder, 'paths.canvas')).status, 0);
+    for (const width of [390, 728, 1400]) {
+      const page = await open('paths', { width });
+      await shot(page, `paths-${width}`);
+      const off = await page.run(() => [...document.querySelectorAll('.diagram')].flatMap(diagram => {
+        const frame = diagram.getBoundingClientRect(), rows = new Map();
+        for (const e of diagram.querySelectorAll('.chip, .zoom')) {
+          const { left, right, top, bottom } = e.getBoundingClientRect(), row = Math.round((top + bottom) / 2);
+          const [l, r] = rows.get(row) ?? [Infinity, -Infinity];
+          rows.set(row, [Math.min(l, left), Math.max(r, right)]);
+        }
+        return [...rows.values()].filter(([l, r]) => l < frame.left - 1 || r > frame.right + 1 || Math.abs(l + r - frame.left - frame.right) > 2).map(([l, r]) => [l - frame.left, frame.right - r]);
+      }));
+      assert.deepEqual(off, [], `at ${width}`);
     }
   });
   test('no text runs out of its box or over another label', async () => {
