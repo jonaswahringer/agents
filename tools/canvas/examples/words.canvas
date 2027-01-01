@@ -1,5 +1,5 @@
-# Text, code and sections. Also shows that whatever you write stays text.
+# Text and sections. Also shows that whatever you write stays text.
 root = Canvas("Words & code <in> a page", [first, second], {note: "See [the README](https://github.com/jonaswahringer/agents)."})
 
-first = Section("What you write", [Text("Use **bold**, `code` and\n\n- lists\n- with `</script>` in them"), Code("canvas draw plan.canvas\ncanvas guide", "In a terminal")], "A section has a heading and, if needed, a line below it.")
-second = Section("What exists", [Source("tools/canvas/canvas:1-4"), Callout("info", "Copied from the file", "Canvas notes the commit, so the excerpt can be checked.")])
+first = Section("What you write", [Text("Use **bold**, `code` and\n\n- lists\n- with `</script>` in them")], "A section has a heading and, if needed, a line below it.")
+second = Section("What stands out", [Callout("info", "One thing not to miss", "Use `Callout` once on a page, or nothing stands out.")])

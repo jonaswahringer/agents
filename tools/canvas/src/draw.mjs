@@ -1,27 +1,21 @@
 import { readFileSync } from 'node:fs';
 import { COMPONENTS } from '../kit/index.mjs';
-import { openRepository } from './evidence.mjs';
-import { html, markup } from './html.mjs';
+import { html } from './html.mjs';
 
 const file = path => readFileSync(new URL(path, import.meta.url));
 const font = (family, path) => `@font-face{font-family:"${family}";font-weight:100 900;font-display:block;src:url(data:font/woff2;base64,${file(path).toString('base64')}) format("woff2")}`;
 const kit = new Map(COMPONENTS.map(c => [c.name, c]));
 
 /** Turns a tree without problems into one HTML file that needs nothing else. */
-export async function drawPage(root, { repo }) {
-  let ids = 0, excerpts;
+export async function drawPage(root, find) {
+  let ids = 0;
   const page = {
     id: () => `c${++ids}`,
     async draw(node) {
       if (Array.isArray(node)) return Promise.all(node.map(page.draw));
       return kit.get(node.typeName).draw(node.props, page, node);
     },
-    inline, prose, code,
-    excerpt(source) {
-      excerpts ??= openRepository(repo);
-      const { path, first, code: text, from } = excerpts(source);
-      return code(text, { title: path, first, from });
-    },
+    inline, prose, find,
   };
   const body = (await page.draw(root)).text;
   const fonts = font('Canvas Mono', '../vendor/mono.woff2') + (body.includes('class="stat"') ? font('Canvas Sans', '../vendor/sans.woff2') : '');
@@ -55,9 +49,4 @@ function prose(text) {
     if (lines.every(l => /^\s*- /.test(l))) return html`<ul>${lines.map(l => html`<li>${inline(l.replace(/^\s*- /, ''))}</li>`)}</ul>`;
     return html`<p>${inline(part)}</p>`;
   })}`;
-}
-
-function code(text, { title, first, from }) {
-  const lines = text.split('\n'), digits = String((first ?? 1) + lines.length - 1).length;
-  return html`<figure class="code">${title ? html`<figcaption>${title}${first ? html`<span class="muted">:${first}-${first + lines.length - 1} · ${from}</span>` : ''}</figcaption>` : ''}<pre tabindex="0">${lines.map((l, i) => html`${first ? html`<i>${String(first + i).padStart(digits)}</i>` : ''}${l}${i < lines.length - 1 ? markup('\n') : ''}`)}</pre></figure>`;
 }

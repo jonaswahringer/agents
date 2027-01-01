@@ -160,7 +160,7 @@ describe.skipIf(!findBrowser())('in a browser', () => {
     await page.click('.view:not([hidden]) .bar [data-go]');
     assert.ok(await NODE(page, 'claude'));
     await page.click(await NODE(page, 'redline chat'));
-    assert.match(await page.run(() => document.querySelector('.detail:not([hidden]) pre').textContent), /^10/);
+    assert.equal(await page.run(() => document.querySelector('.detail:not([hidden]) .places').textContent), 'tools/redline/src/server.mjs:10-40');
     await page.click('.detail:not([hidden]) [data-go]');
     await key(page, 'Escape');
     assert.ok(await NODE(page, 'claude'));

@@ -24,7 +24,7 @@ These are the first three levels of C4. In C4, a container is an app or a data s
 - A `Frame` is a real border: a system, a machine, a network. What the team doesn't own stays outside of it, with `outside: true`.
 - A folder is not automatically a part, and a library is not a service.
 - An arrow points from the one that acts. Pick its `action` from the code: does the caller wait for an answer, change data, or hand something over and go on? The label says what it is about: "orders", "sign-in".
-- Give `source` to boxes and to arrows, as `path:10-30`. The reader can open it, and `canvas` copies the lines from the file.
+- Give `source` to boxes and to arrows, as `path:10-30`. The reader gets a link to those lines on GitHub, and `canvas` refuses places that don't exist. It doesn't show code, so say in `text` what it does.
 - Name a `Trace` after the behaviour you followed, such as "a user signs in".
 
 ## Stay honest
@@ -32,4 +32,3 @@ These are the first three levels of C4. In C4, a container is an app or a data s
 - Say "read from the code, not run" in `note` if you didn't run it.
 - Configured is not deployed. Say which one you know.
 - A missing link stays missing: leave the arrow out, mark the box with `mark: "problem"` and say in `text` what you couldn't find.
-- Sources copy code into the page. Check them for secrets and private data before the page goes to someone else.

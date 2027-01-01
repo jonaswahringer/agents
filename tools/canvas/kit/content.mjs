@@ -1,5 +1,4 @@
 import { html, markup } from '../src/html.mjs';
-import { SOURCE } from '../src/evidence.mjs';
 import { component, slot, z } from './define.mjs';
 
 const blocks = () => z.array(slot('Block'));
@@ -47,15 +46,5 @@ const Callout = component('Callout', 'One thing the reader must not miss.', {
   draw: ({ tone, title, text }, page) => html`<aside class="callout tone-${tone}"><b>${title}</b>${text ? page.prose(text) : ''}</aside>`,
 });
 
-const Code = component('Code', 'Code you wrote yourself, such as a command or an example. For code that exists, use Source.', {
-  props: { code: z.string(), title: z.string().optional() }, draw: ({ code, title }, page) => page.code(code, { title }),
-});
-
-const Source = component('Source', 'An excerpt of a file in the repository, as "path:10-30" with at most 60 lines. Canvas copies it from the file, so never retype it.', {
-  props: { source: z.string() },
-  check: ({ source }, say) => { if (!SOURCE.test(source)) say(`"${source}" is not a source. Write path:10-30`); },
-  draw: ({ source }, page) => page.excerpt(source),
-});
-
 export const page = [Canvas, Section, Panel, Grid, Tabs, Tab];
-export const text = [Text, Callout, Code, Source];
+export const text = [Text, Callout];

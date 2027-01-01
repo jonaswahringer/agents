@@ -14,7 +14,7 @@ Each line is \`name = Component(arguments)\`. This is OpenUI Lang.
 - \`more\` is an object and takes only the options listed: \`{outside: true}\`
 - Text goes in double quotes, with \\n for a new line and \\" for a quote. Comments are lines that start with #.
 - **bold**, \`code\` and [links](https://…) work in every \`text\`, in the \`summary\` and \`note\` of the Canvas, and in table cells. Titles and labels are plain.
-- \`source\` is a place in a file, as "path:10-30" with at most 60 lines. Canvas copies the lines into the page.
+- \`source\` is a place in a file, as "path:10-30". Canvas checks that it exists and links to it on GitHub. It never shows the code itself: say in \`text\` what it does.
 - Write numbers as numbers: 2291 is shown as 2,291.
 - Define each Box, Frame, Choice and traced Arrow in a line of its own, and use its name everywhere.
 - Every name has to be used.

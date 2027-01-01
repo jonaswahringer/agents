@@ -9,7 +9,7 @@ const kit = new Map(COMPONENTS.map(c => [c.name, c]));
 export const isElement = value => value?.type === 'element' && typeof value.typeName === 'string';
 
 /** Reads canvas text. Returns the tree to draw and every problem, with its line. */
-export function read(text) {
+export function read(text, find) {
   const source = text.replace(/\r\n?/g, '\n').replace(/^\s*```.*$/gm, '');
   const problems = new Map();
   const say = (line, message) => problems.set(`${line} ${message}`, { line, message });
@@ -35,7 +35,7 @@ export function read(text) {
     const part = kit.get(node.typeName);
     if (!part) return;
     for (const [name, schema] of Object.entries(part.props)) checkValue(node.props[name], schema, node.typeName, line, seen);
-    try { part.check?.(node.props, message => say(line, `${node.typeName}: ${message}`)); }
+    try { part.check?.(node.props, message => say(line, `${node.typeName}: ${message}`), find); }
     // A check can stumble over something that is missing. That is reported already, here or where it is defined.
     catch (error) { if (!problems.size) throw error; }
   }

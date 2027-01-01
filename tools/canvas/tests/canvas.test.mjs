@@ -1,7 +1,7 @@
-/* The command: what it writes, what it refuses, and which files it reads. */
+/* The command: what it writes, what it refuses, and how it links to code. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, setDefaultTimeout, test } from 'bun:test';
 import { canvas, local, workspace } from './helpers.mjs';
@@ -86,52 +86,52 @@ describe('refuses', () => {
 
 describe('sources', () => {
   let repo;
-  const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { stdio: 'ignore' });
-  const source = (path, folder = repo) => { const result = canvas('draw', space.file('s.canvas', page(`Source("${path}")`)), '--repo', folder); return { ...result, html: () => readFileSync(join(space.folder, 's.html'), 'utf8') }; };
+  const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  const boxes = places => page(`Diagram([${places.map((_, i) => `b${i}`)}], [])\n${places.map((p, i) => `b${i} = Box("B", "service", null, {source: "${p}"})`).join('\n')}`);
+  const source = (place, folder = repo) => { const result = canvas('draw', space.file('s.canvas', boxes([place])), '--repo', folder); return { ...result, shown: () => /<ul class="places"[^]*?<\/ul>/.exec(readFileSync(join(space.folder, 's.html'), 'utf8'))[0] }; };
+  const pushed = () => git('update-ref', 'refs/remotes/origin/main', 'HEAD');
   beforeAll(() => {
     repo = join(space.folder, 'repo');
     mkdirSync(join(repo, 'src'), { recursive: true });
-    writeFileSync(join(repo, 'src/a.ts'), Array.from({ length: 80 }, (_, i) => `line <${i + 1}>`).join('\n') + '\n');
-    writeFileSync(join(repo, '.env'), 'SECRET=1\n');
+    for (const name of ['a.ts', 'my notes.md']) writeFileSync(join(repo, 'src', name), 'SECRET\n'.repeat(80));
     writeFileSync(join(repo, '.gitignore'), '.env\n');
-    writeFileSync(join(space.folder, 'outside.txt'), 'private\n');
-    symlinkSync(join(space.folder, 'outside.txt'), join(repo, 'link.txt'));
-    symlinkSync('src/a.ts', join(repo, 'inside.txt'));
+    writeFileSync(join(repo, '.env'), 'SECRET=1\n');
     git('init'); git('add', '.'); git('commit', '-m', 'x');
+    git('remote', 'add', 'origin', 'https://user:token@github.com/some-one/a.repo.git');
+    pushed();
   });
-  test('copies the lines and the commit', () => {
-    const { status, err, html } = source('src/a.ts:2-3');
+  test('become links to the lines on GitHub, without the code or the login', () => {
+    const { status, err, shown } = source('src/a.ts:2-3'), commit = git('rev-parse', 'HEAD');
     assert.equal(status, 0, err);
-    assert.match(html(), /<i>2<\/i>line &lt;2&gt;\n<i>3<\/i>line &lt;3&gt;<\/pre>/);
-    assert.match(html(), /a\.ts<span class="muted">:2-3 · [0-9a-f]{7,}<\/span>/);
+    assert.ok(shown().includes(`<a href="https://github.com/some-one/a.repo/blob/${commit}/src/a.ts?plain=1#L2-L3" target="_blank" rel="noopener">src/a.ts:2-3</a>`), shown());
+    assert.ok(!/SECRET|token/.test(readFileSync(join(space.folder, 's.html'), 'utf8')));
+    assert.match(source('src/my notes.md').shown(), /\/src\/my%20notes\.md"/);
+    assert.match(source('a.ts:7', join(repo, 'src')).shown(), /\/src\/a\.ts\?plain=1#L7-L7"/);
   });
-  test('says when the file is not as committed', () => {
+  test('stay plain text when GitHub has no such version', () => {
+    const plain = place => assert.match(source(place).shown(), new RegExp(`<li>${place}</li>`));
+    plain('.env');
     writeFileSync(join(repo, 'src/b.ts'), 'new\n');
-    assert.match(source('src/b.ts').html(), /with uncommitted changes/);
+    plain('src/b.ts:1');
+    git('add', 'src/b.ts'); git('commit', '-m', 'y');
+    plain('src/b.ts:1');
+    assert.match(source('src/a.ts:1').shown(), /<a /, 'a.ts has not changed since the push');
+    pushed();
+    assert.match(source('src/b.ts:1').shown(), /<a /);
+    writeFileSync(join(repo, 'src/b.ts'), 'changed\n');
+    plain('src/b.ts:1');
+    git('remote', 'set-url', 'origin', 'https://example.com/some-one/a.repo.git');
+    plain('src/a.ts:1');
+    writeFileSync(join(space.folder, 'loose.ts'), 'x\n');
+    assert.match(source('loose.ts:1', space.folder).shown(), /<li>loose\.ts:1<\/li>/, 'without a repository');
   });
-  test('stays inside the repository and away from ignored files', () => {
-    for (const [path, reason] of [['.env', /ignored by Git/], ['../outside.txt', /is outside/], ['link.txt', /is outside/], ['.git/config', /is outside/], ['inside.txt', /is a link. Use src\/a\.ts/], ['none.ts', /is not in/], ['src/a.ts:70-90', /has 80 lines/], ['src/a.ts:1-80', /at most 60/], ['src/a.ts:9-3', /does not exist/]]) {
-      const { status, err } = source(path);
-      assert.equal(status, 1, path);
-      assert.match(err, reason, path);
+  test('that are wrong are all named at once, with their lines', () => {
+    for (const command of ['check', 'draw']) {
+      const { status, err } = canvas(command, space.file('s.canvas', boxes(['none.ts', 'src/a.ts:70-90', 'src', 'src/a.ts:9-3', 'src/a.ts:0', 'src/a.ts:x'])), '--repo', repo);
+      assert.equal(status, 1);
+      const lines = err.trim().split('\n');
+      assert.equal(lines.length, 6, err);
+      [/:3: Box: none\.ts is not a file in/, /:4: .*has 80 lines, so 70-90/, /:5: .*src is not a file/, /:6: .*9-3 does not exist/, /:7: .*0-0 does not exist/, /:8: .*not a place in code/].forEach((reason, i) => assert.match(lines[i], reason));
     }
-  });
-  test('a folder inside a repository opens only that folder', () => {
-    assert.equal(source('a.ts:1-2', join(repo, 'src')).status, 0);
-    assert.match(source('../.gitignore', join(repo, 'src')).err, /is outside/);
-    writeFileSync(join(repo, 'src/.env'), 'SECRET=2\n');
-    assert.match(source('.env', join(repo, 'src')).err, /ignored by Git/);
-  });
-  test('a checkout inside the repository has to be named itself', () => {
-    const inner = join(repo, 'inner');
-    mkdirSync(inner);
-    execFileSync('git', ['-C', inner, 'init'], { stdio: 'ignore' });
-    writeFileSync(join(inner, '.git/info/exclude'), 'key.txt\n');
-    writeFileSync(join(inner, 'key.txt'), 'SECRET=3\n');
-    assert.match(source('inner/key.txt').err, /is in another Git checkout/);
-    assert.match(source('key.txt', inner).err, /ignored by Git/);
-  });
-  test('need a repository', () => {
-    assert.match(canvas('check', space.file('s.canvas', page('Source("a.ts")')), '--repo', space.folder).err, /not in a Git repository/);
   });
 });

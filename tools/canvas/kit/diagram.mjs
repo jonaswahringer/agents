@@ -1,12 +1,17 @@
 import { html, markup } from '../src/html.mjs';
 import { arrange, SMALLEST_SCALE } from '../src/layout.mjs';
-import { SOURCE } from '../src/evidence.mjs';
 import { component, slot, z } from './define.mjs';
 import * as shape from './shapes.mjs';
 
 const source = z.union([z.string(), z.array(z.string())]).optional();
 const sourcesOf = more => [more?.source ?? []].flat();
-const checkSources = ({ more }, say) => { for (const s of sourcesOf(more)) if (!SOURCE.test(s)) say(`"${s}" is not a source. Write path:10-30`); };
+const checkSources = ({ more }, say, find) => {
+  for (const s of sourcesOf(more)) { try { find(s); } catch (error) { say(error.message); } }
+};
+const drawSources = (more, page) => {
+  const places = sourcesOf(more).map(page.find);
+  return places.length ? html`<ul class="places" aria-label="In the code">${places.map(({ place, url }) => html`<li>${url ? html`<a href="${url}" target="_blank" rel="noopener">${place}</a>` : place}</li>`)}</ul>` : '';
+};
 /** Components are told apart by their name in the text, so the same box can be used in many places. */
 const keyOf = node => node.statementId;
 
@@ -114,10 +119,10 @@ ${all.filter(e => !e.items).map(e => e.draw(e.node.props, l.places.get(e.id), e.
 <h4>${title}</h4><p class="muted">${[box.type ?? kind, note, box.outside && 'outside', box.mark].filter(Boolean).join(' · ')}</p>
 ${box.text ? page.prose(box.text) : ''}${child ? html`<button class="button" data-go="${child}">open ${title} →</button>` : ''}
 ${links.length ? html`<ul class="links">${links.map(a => html`<li>${a.from === e.id ? html`→ ${nameOf.get(a.to)}` : html`← ${nameOf.get(a.from)}`}${a.text ? html` <span class="muted">${a.text}</span>` : ''}</li>`)}</ul>` : ''}
-${sourcesOf(box).map(page.excerpt)}</article>`);
+${drawSources(box, page)}</article>`);
   }
   for (const a of lines.filter(a => a.more.text || a.more.source)) {
-    details.push(html`<article class="detail" data-for="${a.id}" hidden><h4>${nameOf.get(a.from)} → ${nameOf.get(a.to)}</h4>${a.text ? html`<p class="muted">${[...new Set([a.text, a.action])].filter(Boolean).join(' · ')}</p>` : ''}${a.more.text ? page.prose(a.more.text) : ''}${sourcesOf(a.more).map(page.excerpt)}</article>`);
+    details.push(html`<article class="detail" data-for="${a.id}" hidden><h4>${nameOf.get(a.from)} → ${nameOf.get(a.to)}</h4>${a.text ? html`<p class="muted">${[...new Set([a.text, a.action])].filter(Boolean).join(' · ')}</p>` : ''}${a.more.text ? page.prose(a.more.text) : ''}${drawSources(a.more, page)}</article>`);
   }
 
   const traces = (more.traces ?? []).map(({ props: { title, steps } }) => ({ title, steps: steps.map(s => lines.find(a => a.key === keyOf(s))) }));

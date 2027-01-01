@@ -15,7 +15,7 @@ h4{font-size:14px;line-height:20px;font-weight:500}
 .summary p,.text p,.text li{max-width:68ch}
 .summary{color:var(--muted);font-size:15px;line-height:24px}
 p+p,ul+p,p+ul{margin-top:10px}
-.text ul,.callout ul,.summary ul,.detail ul:not(.links){padding-left:18px}
+.text ul,.callout ul,.summary ul,.detail ul:not(.links,.places){padding-left:18px}
 strong,b{font-weight:600}
 code{background:var(--raised);border-radius:2px;padding:1px 4px;font:inherit;font-size:.93em}
 a{color:var(--code);text-underline-offset:3px}
@@ -95,7 +95,7 @@ button{font:500 13px/20px var(--mono);color:var(--ink);background:none;border:0;
 .key svg{flex:none}
 /* Opens next to the part it is about. Without JavaScript all details stand below the picture. */
 .view{position:relative}
-.details.placed{position:absolute;z-index:8;max-height:460px;overflow:auto;padding:14px 16px 16px;border-radius:8px;background:var(--surface);box-shadow:var(--float)}
+.details.placed{position:absolute;z-index:8;padding:16px 18px 18px;border-radius:8px;background:var(--surface);box-shadow:var(--float)}
 .placed .detail{margin:0;padding:0;border:0}
 .placed h4{padding-right:32px}
 .details:not(.placed) .close{display:none}
@@ -104,8 +104,9 @@ button{font:500 13px/20px var(--mono);color:var(--ink);background:none;border:0;
 .detail{margin-top:14px;padding:14px 0 0;border-top:1px solid var(--hairline);display:flex;flex-direction:column;gap:10px;align-items:flex-start}
 .detail h4{color:var(--k,var(--ink))}
 .detail .muted{font-size:13px;line-height:20px}
+.detail>p+p{margin-top:0}
 .detail h4+.muted{margin-top:-8px}
-.detail .code{width:100%}
+.places{list-style:none;padding:0;font-size:13px;line-height:20px;color:var(--muted);overflow-wrap:anywhere}
 .links{list-style:none;padding:0;display:grid;gap:2px 24px;font-size:13px;line-height:22px}
 .links .muted{margin-left:6px}
 .steps{margin-top:14px;padding:12px 0 0 0;border-top:1px solid var(--hairline);list-style:none;counter-reset:step;display:grid;gap:2px}
@@ -202,10 +203,6 @@ input[type=search]{margin-left:auto;height:32px;width:200px;max-width:100%;paddi
 /* Text */
 .callout{border:1px solid var(--k-edge);background:var(--k-tint);border-radius:8px;padding:14px 18px}
 .callout>b{display:block;font-weight:500;color:var(--k);margin-bottom:2px}
-.code{border:1px solid var(--hairline);border-radius:4px;background:var(--surface);min-width:0;overflow:hidden}
-.code figcaption{padding:7px 12px;font-size:12px;line-height:18px;border-bottom:1px solid var(--hairline);overflow-wrap:anywhere}
-.code pre{margin:0;padding:10px 12px;overflow-x:auto;font:400 13px/20px var(--mono);tab-size:2}
-.code pre i{font-style:normal;color:var(--muted);margin-right:16px;user-select:none}
 .tabs{min-width:0}
 [role=tablist]{display:flex;gap:4px;border-bottom:1px solid var(--hairline);margin-bottom:20px;overflow-x:auto}
 [role=tab]{height:40px;padding:0 14px;color:var(--muted);border-bottom:2px solid transparent;white-space:nowrap}

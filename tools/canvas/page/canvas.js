@@ -53,7 +53,7 @@
       const point = spot?.svg === svg && new DOMRect(picture.left + spot.x * picture.width, picture.top + spot.y * picture.height);
       const at = point || (part.querySelector('.label') ?? part).getBoundingClientRect();
       const right = picture.right - frame.left + 20, room = frame.width - right;
-      const beside = room >= 280, width = Math.min(beside ? room : frame.width, 520);
+      const beside = room >= 320, width = Math.min(beside ? room : frame.width, 440);
       const left = beside ? right : Math.max(0, Math.min(at.left - frame.left, frame.width - width));
       const top = (beside ? at.top : at.bottom + 8) - frame.top;
       // Moving the picture can take the part out of sight, and the card goes with it.

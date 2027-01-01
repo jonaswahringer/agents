@@ -8,15 +8,19 @@ import { dateTicks } from '../kit/plans.mjs';
 import { niceTicks } from '../kit/numbers.mjs';
 import { guide } from '../src/guide.mjs';
 import { read } from '../src/read.mjs';
+import { openFolder } from '../src/places.mjs';
 import { textWidth, wrap } from '../src/text.mjs';
+import { ROOT } from './helpers.mjs';
 
-const problems = text => read(text).problems.map(p => `${p.line}: ${p.message}`);
+/** Places in code have tests of their own, so here every place exists. */
+const problems = (text, find = place => ({ place, url: null })) => read(text, find).problems.map(p => `${p.line}: ${p.message}`);
 const page = block => `root = Canvas("T", [x])\nx = ${block}`;
 
 describe('examples', () => {
+  const find = openFolder(ROOT);
   const folder = new URL('../examples/', import.meta.url);
   const files = readdirSync(folder).filter(f => f.endsWith('.canvas'));
-  for (const file of files) test(file, () => assert.deepEqual(problems(readFileSync(new URL(file, folder), 'utf8')), []));
+  for (const file of files) test(file, () => assert.deepEqual(problems(readFileSync(new URL(file, folder), 'utf8'), find), []));
   test('together they show every component', () => {
     const all = files.map(f => readFileSync(new URL(f, folder), 'utf8')).join('\n');
     assert.deepEqual(COMPONENTS.map(c => c.name).filter(name => !all.includes(`${name}(`)), []);
@@ -56,7 +60,6 @@ describe('problems', () => {
     'a box that is there twice': [page('Diagram([a, f], [])\na = Box("A", "service")\nf = Frame("F", [a])'), /^2: .*"a" is in it twice/],
     'a diagram inside itself': [page('Diagram([a], [])\na = Box("A", "service", null, {inside: x})'), /"x" contains itself/],
     'a trace with an arrow of its own': [page('Diagram([a, b], [Arrow(a, b, "x", "asks")], {traces: [Trace("t", [Arrow(a, b, "x", "asks")])]})\na = Box("A", "service")\nb = Box("B", "service")'), /by name/],
-    'a source that is none': [page('Source("a.ts:x")'), /^2: .*is not a source/],
     'missing values': [page('Lines(["a", "b"], [Line("l", [1])])'), /^2: .*"l" has 1 values for 2 labels/],
     'a row that is too short': [page('Table(["a", "b"], [["1"]])'), /^2: .*row 1 has 1 cells for 2 columns/],
     'a bar below zero': [page('Bars([Bar("a", -1)])'), /below zero/],
