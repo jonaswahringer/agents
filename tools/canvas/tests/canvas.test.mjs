@@ -1,7 +1,7 @@
 /* The command: what it writes, what it refuses, and how it links to code. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, setDefaultTimeout, test } from 'bun:test';
 import { canvas, local, workspace } from './helpers.mjs';
@@ -121,8 +121,8 @@ describe('sources', () => {
     git('update-index', '--assume-unchanged', 'src/b.ts');
     writeFileSync(join(repo, 'src/b.ts'), 'changed\n');
     plain('src/b.ts:1');
-    for (const host of ['example.com', 'notgithub.com', 'example.com/github.com']) {
-      git('remote', 'set-url', 'origin', `https://${host}/some-one/a.repo.git`);
+    for (const host of ['https://example.com', 'https://notgithub.com', 'https://example.com/github.com', 'github.com']) {
+      git('remote', 'set-url', 'origin', `${host}/some-one/a.repo.git`);
       plain('src/a.ts:1');
     }
     git('remote', 'set-url', 'origin', 'git@github.com:some-one/a.repo.git');
@@ -136,13 +136,27 @@ describe('sources', () => {
     git('add', '.'); git('commit', '-m', 'names'); pushed();
     for (const name of names) assert.ok(source(name).shown().includes(`/blob/${git('rev-parse', 'HEAD')}/${encodeURIComponent(name)}"`), name);
   });
+  test('stay plain text when Git changes the file on the way in', () => {
+    git('config', 'filter.cut.clean', 'sed 1d');
+    writeFileSync(join(repo, '.gitattributes'), 'cut.ts filter=cut\n');
+    writeFileSync(join(repo, 'cut.ts'), 'local\none\ntwo\n');
+    git('add', '.'); git('commit', '-m', 'cut'); pushed();
+    assert.match(source('cut.ts:3').shown(), /<li>cut\.ts:3<\/li>/);
+  });
+  test('stay inside the folder', () => {
+    writeFileSync(join(space.folder, 'outside.ts'), 'x\n');
+    symlinkSync(join(space.folder, 'outside.ts'), join(repo, 'link.ts'));
+    mkdirSync(join(space.folder, 'repo-two'));
+    writeFileSync(join(space.folder, 'repo-two/c.ts'), 'x\n');
+    for (const path of ['../outside.ts', 'link.ts', '../repo-two/c.ts']) assert.match(source(path).err, /is outside/, path);
+  });
   test('have to be files with lines, and a list of them has no gaps', () => {
     execFileSync('mkfifo', [join(repo, 'pipe')]);
     writeFileSync(join(repo, 'empty.ts'), '');
     assert.match(source('pipe').err, /pipe is not a file/);
     assert.match(source('empty.ts:1').err, /has 0 lines/);
     const { err } = canvas('check', space.file('s.canvas', page('Diagram([b], [])\nb = Box("B", "service", null, {source: [null]})')), '--repo', repo);
-    assert.equal(err.trim().split('\n').length, 1, err);
+    assert.match(err, /^[^\n]*null can't be in a list\n$/);
   });
   test('that are wrong are all named at once, with their lines', () => {
     for (const command of ['check', 'draw']) {

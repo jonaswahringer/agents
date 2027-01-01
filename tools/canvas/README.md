@@ -30,7 +30,7 @@ Everything works with the keyboard and by touch. Without JavaScript the page sti
 
 ## Sources
 
-`source: "src/api.ts:10-32"` names the place in the code that a box or arrow is about. Canvas looks it up in `--repo` (the current folder if you leave it out) and refuses to draw if the file or the lines don't exist.
+`source: "src/api.ts:10-32"` names the place in the code that a box or arrow is about. Canvas looks it up in `--repo` (the current folder if you leave it out) and refuses to draw if the file or the lines don't exist, or if the file is outside that folder.
 
 On the page it is a link to those lines on GitHub, in the version that was drawn. If that version isn't pushed, or the repository isn't on GitHub, the place stays plain text. The page never contains the code itself.
 
