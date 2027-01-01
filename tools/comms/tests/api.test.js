@@ -144,6 +144,7 @@ test("a served draft carries the CSP this host runs on", async () => {
       "script-src 'unsafe-inline'",
       "style-src 'unsafe-inline'",
       "img-src https: data:",
+      "font-src data:",
       "media-src 'self'",
       "connect-src 'none'",
       "base-uri 'none'",
@@ -162,6 +163,8 @@ test("what the CSP cannot block is blocked at upload instead", async () => {
 
   const cases = {
     "external script": body('<script src="https://evil.test/x.js"></script>'),
+    "external data block": body('<script type="application/json" src="https://evil.test/x.json"></script>'),
+    module: body('<script type="module">import "https://evil.test/x.js"</script>'),
     form: body('<form action="https://evil.test"><input name=a></form>'),
     iframe: body('<iframe src="https://evil.test"></iframe>'),
     object: body('<object data="https://evil.test"></object>'),
@@ -197,6 +200,7 @@ test("what the CSP cannot block is blocked at upload instead", async () => {
 test("ordinary documents are not caught by the tightened policy", async () => {
   const allowed = {
     "inline script": "<script>document.title = document.title;</script>",
+    "data block": '<script type="application/json" id="data">{"a": 1}</script>',
     "template of plain markup": '<template><div class="row"><span>ok</span></div></template>',
     "svg sprite with an internal reference": '<svg><use href="#icon"></use></svg>',
     "https image": '<img src="https://example.com/chart.png">',

@@ -80,7 +80,10 @@ small = Diagram([a, b], [go], {title: "DeliveryGatewayCustomerAccountActivityHis
       const off = await page.run(() => [...document.querySelectorAll('.diagram')].flatMap(diagram => {
         const frame = diagram.getBoundingClientRect(), rows = new Map();
         for (const e of diagram.querySelectorAll('h3, .chip, .zoom')) {
-          const { left, right, top, bottom } = e.getBoundingClientRect(), row = Math.round((top + bottom) / 2);
+          // A heading is as wide as its row, so only its text shows whether it fits.
+          const text = document.createRange();
+          text.selectNodeContents(e);
+          const { left, right, top, bottom } = (e.matches('h3') ? text : e).getBoundingClientRect(), row = Math.round((top + bottom) / 2);
           const [l, r] = rows.get(row) ?? [Infinity, -Infinity];
           rows.set(row, [Math.min(l, left), Math.max(r, right)]);
         }

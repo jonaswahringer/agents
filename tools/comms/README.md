@@ -30,6 +30,10 @@ the HTML upload tool. It was called `postplan-local` before it moved into this r
 - **Inline scripts run.** The served Content-Security-Policy is
   `script-src 'unsafe-inline'` instead of `'none'`, so a report's own behaviour
   works: glossary links, collapsible sections, reader-hidden blocks.
+- **Built-in fonts and data blocks work.** `font-src data:` lets a page use fonts
+  it carries itself, and `<script type="application/json">` is accepted because
+  browsers never run it. Pages from [canvas](../canvas/README.md) need both, and
+  `tests/canvas.test.js` publishes real ones to prove that they still open.
 - **Local recordings play.** `media-src 'self'` lets a document play recordings
   served by this host. It does not allow video from other hosts or ports.
 - **Recording pages buffer before playback.** The page requests automatic
@@ -57,15 +61,16 @@ the HTML upload tool. It was called `postplan-local` before it moved into this r
   to an hour on a device that had it.
 
 So a document is checked twice. `src/html-policy.js` rejects, at upload time:
-external scripts (`<script src>` and the SVG spelling `<script href>`), forms,
-iframes, frames, `<frameset>`, `<portal>`, `<object>`, `<embed>`, `<applet>`,
-`<base>`, `<link>`, inline event handlers, `javascript:` URLs and meta refresh —
-including inside a `<template>`, whose children the parser keeps in a separate
+external scripts (`<script src>` and the SVG spelling `<script href>`), script
+types other than JavaScript and JSON data, forms, iframes, frames, `<frameset>`,
+`<portal>`, `<object>`, `<embed>`, `<applet>`, `<base>`, `<link>`, inline event
+handlers, `javascript:` URLs and meta refresh — including inside a `<template>`,
+whose children the parser keeps in a separate
 fragment. The served CSP is then:
 
 ```
 default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';
-img-src https: data:; media-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'
+img-src https: data:; font-src data:; media-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'
 ```
 
 ### What that does not stop
@@ -197,21 +202,23 @@ Or without the CLI:
 
 ```sh
 # first publish: returns the draft id
-curl -X POST https://minj.tail794979.ts.net:8774/api/uploads \
+jq -n --rawfile html ./report.html '{html: $html, filename: "report.html"}' |
+  curl -X POST https://minj.tail794979.ts.net:8774/api/uploads \
   -H "authorization: Bearer $POSTPLAN_API_KEY" \
   -H "content-type: application/json" \
-  -d "$(jq -n --rawfile html ./report.html '{html: $html, filename: "report.html"}')"
+  --data-binary @-
 
 # every later publish of the same report: pass the draft id back
-curl -X POST https://minj.tail794979.ts.net:8774/api/uploads \
+jq -n --rawfile html ./report.html --arg id "$DRAFT_ID" \
+    '{html: $html, filename: "report.html", draftId: $id}' |
+  curl -X POST https://minj.tail794979.ts.net:8774/api/uploads \
   -H "authorization: Bearer $POSTPLAN_API_KEY" \
   -H "content-type: application/json" \
-  -d "$(jq -n --rawfile html ./report.html --arg id "$DRAFT_ID" \
-        '{html: $html, filename: "report.html", draftId: $id}')"
+  --data-binary @-
 ```
 
 Versioning in place is the CLI's doing, not the server's: `postplan` remembers
-the path-to-draft mapping in `~/.postplan/drafts.json` and sends `draftId` for
+the path-to-draft mapping in `~/.postplan/drafts/` and sends `draftId` for
 you. Over raw `curl` there is no memory, so a call without `draftId` always
 creates a new draft at a new URL — keep the id the first call returned.
 
