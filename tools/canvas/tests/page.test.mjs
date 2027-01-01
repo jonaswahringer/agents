@@ -49,6 +49,17 @@ describe.skipIf(!findBrowser())('in a browser', () => {
     }
   });
 
+  // A diagram wider than the window is moved by hand, and starts at its left edge.
+  test('everything is centred, however wide the window is', async () => {
+    for (const width of [390, 728, 930, 1400]) for (const name of ['architecture', 'flow', 'dashboard', 'plan']) {
+      const page = await open(name, { width });
+      const off = await page.run(() => ['main', '.view:not([hidden]) .tier', '.view:not([hidden]) h3', '.view:not([hidden]) .zoom:only-child', '.key'].flatMap(s => [...document.querySelectorAll(s)]).filter(e => e.getClientRects().length && !(e.closest('.pan')?.clientWidth < e.getBoundingClientRect().width)).map(e => {
+        const { left, right } = e.getBoundingClientRect();
+        return [e.getAttribute('class') ?? e.tagName, Math.round((left + right - document.documentElement.clientWidth) / 2)];
+      }).filter(([, by]) => Math.abs(by) > 1));
+      assert.deepEqual(off, [], `${name} at ${width}`);
+    }
+  });
   test('no text runs out of its box or over another label', async () => {
     for (const name of ['architecture', 'flow']) for (const width of [360, 728, 1200]) {
       const page = await open(name, { width, height: 900 });

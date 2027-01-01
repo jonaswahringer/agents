@@ -54,7 +54,7 @@
       const at = point || (part.querySelector('.label') ?? part).getBoundingClientRect();
       const right = drawing.right - frame.left + 20, room = frame.width - right;
       const beside = room >= 320, width = Math.min(beside ? room : frame.width, 440);
-      const left = beside ? right : Math.max(0, Math.min(at.left - frame.left, frame.width - width));
+      const left = beside ? right : Math.max(0, Math.min((at.left + at.right - width) / 2 - frame.left, frame.width - width));
       const top = (beside ? at.top : at.bottom + 8) - frame.top;
       // Moving the diagram can take the part out of sight, and the card goes with it.
       const seen = at.right > visible.left && at.left < visible.right && at.bottom > visible.top && at.top < visible.bottom;

@@ -1,9 +1,12 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html{background:var(--ground)}
-body{margin:0;color:var(--ink);font:400 14px/22px var(--mono);font-feature-settings:"calt" 0;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
-main{max-width:1088px;margin:0 auto;padding:40px 24px 64px;display:flex;flex-direction:column;gap:32px}
-.embedded main{padding:0;max-width:none;gap:28px}
+body{container:page/inline-size;margin:0;color:var(--ink);font:400 14px/22px var(--mono);font-feature-settings:"calt" 0;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
+/* One column in the middle, where the reader looks first. Blocks that stand side by side need more room. */
+main{--column:768px;--gutter:48px;max-width:var(--column);margin:0 auto;padding:40px 24px 64px;display:flex;flex-direction:column;gap:32px}
+main:has(.grid,.board,.timeline){--column:1088px}
+.embedded main{--column:720px;--gutter:0px;padding:0;gap:28px}
+.embedded main:has(.grid,.board,.timeline){--column:1144px}
 h1,h2,h3,h4,p,figure,ul,ol{margin:0}
 h1{font-size:26px;line-height:32px;font-weight:500;letter-spacing:-.01em}
 h2{font-size:20px;line-height:28px;font-weight:500}
@@ -12,7 +15,7 @@ h4{font-size:14px;line-height:20px;font-weight:500}
 .embedded h1{font-size:20px;line-height:28px}
 .muted{color:var(--muted)}
 .top{display:flex;flex-direction:column;gap:8px}
-.summary p,.text p,.text li{max-width:68ch}
+.summary p,.text p,.text li{max-width:84ch}
 .summary{color:var(--muted);font-size:15px;line-height:24px}
 p+p,ul+p,p+ul{margin-top:10px}
 .text ul,.callout ul,.summary ul,.detail ul:not(.links,.places){padding-left:18px}
@@ -37,13 +40,18 @@ button{font:500 13px/20px var(--mono);color:var(--ink);background:none;border:0;
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 
 /* Diagrams */
-.diagram{container-type:inline-size;min-width:0}
-.zoom{margin-left:auto;display:flex;gap:4px}
+/* A diagram may be wider than the column, and stays centred on it. */
+.diagram{container-type:inline-size;min-width:0;margin-inline:min(0px,(100% - min(100cqi - var(--gutter),1144px))/2)}
+:is(.grid,.panel) .diagram{margin-inline:0}
+.diagram .bar{justify-content:center}
+.diagram .bar h3{flex-basis:100%;text-align:center}
+.steps{width:fit-content;max-width:100%;margin-inline:auto}
+.zoom{display:flex;gap:4px}
 .zoom button{width:32px;height:32px;border-radius:4px;color:var(--muted);font-size:16px}
 .zoom button:disabled{opacity:.35;cursor:default;background:none}
 .pan{overflow:auto;overscroll-behavior-x:contain}
 .pan.grab{cursor:grab}.pan.grabbing{cursor:grabbing;user-select:none}
-.tier{display:none;width:100%;height:auto}
+.tier{display:none;width:100%;height:auto;margin-inline:auto}
 @container (max-width:559px){.tier.s{display:block}}
 @container (min-width:560px) and (max-width:959px){.tier.m{display:block}}
 @container (min-width:960px){.tier.l{display:block}}
@@ -89,7 +97,7 @@ button{font:500 13px/20px var(--mono);color:var(--ink);background:none;border:0;
 .tier .number text{font-size:11px;font-weight:600;fill:var(--ground)}
 .dim .node:not(.on),.dim .arrow:not(.on){opacity:.25}
 .details:not(:has(.detail:not([hidden]))){display:none}
-.key{display:flex;flex-wrap:wrap;gap:6px 24px;margin-top:16px;padding:0;list-style:none;font-size:12px;line-height:18px;color:var(--muted);pointer-events:none}
+.key{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 24px;max-width:720px;margin:16px auto 0;padding:0;list-style:none;font-size:12px;line-height:18px;color:var(--muted);pointer-events:none}
 .key li{display:flex;align-items:center;gap:8px}
 .key b{font-weight:500;color:var(--ink)}
 .key svg{flex:none}
