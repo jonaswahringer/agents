@@ -25,7 +25,9 @@ func (n *Node) held() (branches []string) {
 		n.Log.Warn("cannot list the units' folders", "error", err)
 	}
 	for _, one := range entries {
-		branches = append(branches, branchOf(one.Name()))
+		if one.IsDir() { // and not a link to one
+			branches = append(branches, branchOf(one.Name()))
+		}
 	}
 	return branches
 }
@@ -33,34 +35,41 @@ func (n *Node) held() (branches []string) {
 // sweep cleans up in the background. Everything of a finished unit goes. The
 // others keep their work, and those that no agent works on lose what can be
 // made again while the disk is nearly full.
-func (n *Node) sweep(ctx context.Context, held, finished []string, running map[string]bool) {
+func (n *Node) sweep(ctx context.Context, held []string) {
 	if time.Since(n.swept) < sweepEvery || !n.sweeps.CompareAndSwap(false, true) {
 		return
 	}
 	n.swept = time.Now()
 	n.sweeping.Go(func() {
 		defer n.sweeps.Store(false)
-		var waiting []place
+		var others []place
 		for _, branch := range held {
-			p := n.place(branch)
-			switch {
-			case ctx.Err() != nil:
+			if ctx.Err() != nil {
 				return
-			case running[branch]:
-			case slices.Contains(finished, branch):
+			}
+			p, over := n.place(branch), false
+			n.alone(p, func(finished bool) {
+				if over = finished; !over {
+					return
+				}
 				if err := p.discard(ctx); err != nil {
 					n.Log.Warn("cannot remove the folder of a finished unit", "branch", branch, "error", err)
 				}
-			default:
-				waiting = append(waiting, p)
-				if err := remove(p.trash()); err != nil { // the node ended halfway
-					n.Log.Warn("cannot empty the trash of a unit", "branch", branch, "error", err)
-				}
+			})
+			if over {
+				continue
+			}
+			others = append(others, p)
+			if err := remove(p.trash()); err != nil { // the node ended halfway
+				n.Log.Warn("cannot empty the trash of a unit", "branch", branch, "error", err)
 			}
 		}
-		cleared, err := makeRoom(ctx, waiting, func() (bool, error) {
+		cleared, err := makeRoom(ctx, others, func() (bool, error) {
 			free, err := freeSpace(n.runs())
 			return free < n.MinFree, err
+		}, func(p place) (moved bool, err error) {
+			n.alone(p, func(bool) { moved, err = p.moveOut(ctx) })
+			return moved, err
 		})
 		if err != nil {
 			n.Log.Warn("cannot make room on the disk", "error", err)
@@ -71,19 +80,38 @@ func (n *Node) sweep(ctx context.Context, held, finished []string, running map[s
 	})
 }
 
+// alone calls clean while no agent can start in a unit's folder, and not at all
+// when the unit has one. A sweep can take long, so for each folder it goes by
+// what the server has said last.
+func (n *Node) alone(p place, clean func(finished bool)) {
+	n.mu.Lock()
+	busy, finished := n.busy[p], n.finished[p]
+	if !busy {
+		n.cleaning = p
+	}
+	n.mu.Unlock()
+	if busy {
+		return
+	}
+	clean(finished)
+	n.mu.Lock()
+	n.cleaning = place{}
+	n.mu.Unlock()
+}
+
 // makeRoom removes what waiting units can make again while the disk is nearly
 // full, and says of how many. The one that was used longest ago goes first. It
 // looks at the disk after each, because files can share their space with others,
 // and then free less than their size.
-func makeRoom(ctx context.Context, waiting []place, full func() (bool, error)) (cleared int, err error) {
-	slices.SortFunc(waiting, func(a, b place) int { return a.used().Compare(b.used()) })
+func makeRoom(ctx context.Context, units []place, full func() (bool, error), moveOut func(place) (bool, error)) (cleared int, err error) {
+	slices.SortFunc(units, func(a, b place) int { return a.used().Compare(b.used()) })
 	var failed []error
-	for _, p := range waiting {
+	for _, p := range units {
 		if is, err := full(); err != nil || !is || ctx.Err() != nil {
 			failed = append(failed, err)
 			break
 		}
-		moved, err := p.moveOut(ctx)
+		moved, err := moveOut(p)
 		if moved {
 			cleared++
 		}
@@ -128,19 +156,19 @@ func (p place) moveOut(ctx context.Context) (moved bool, err error) {
 		return false, err
 	}
 	defer held.Close()
-	var out []string
-	if files, _ := os.ReadDir(p.cache()); len(files) > 0 {
-		out = append(out, p.cache())
-	}
 	ignored, err := repo.Ignored(ctx, p.repo())
 	if errors.Is(err, os.ErrNotExist) {
 		err = nil // no run has got as far as a checkout
 	}
+	var out, gone []string
 	for _, folder := range ignored {
-		out = append(out, filepath.Join(p.repo(), folder))
+		out, gone = append(out, filepath.Join(p.repo(), folder)), append(gone, folder)
+	}
+	if files, _ := os.ReadDir(p.cache()); len(files) > 0 {
+		out, gone = append(out, p.cache()), append(gone, "what package managers keep outside your checkout")
 	}
 	// The agent hears of it even when the node ends halfway.
-	if err := errors.Join(p.note(ignored), os.MkdirAll(p.trash(), 0o700)); err != nil {
+	if err := errors.Join(p.note(gone), os.MkdirAll(p.trash(), 0o700)); err != nil {
 		return false, err
 	}
 	for i, folder := range out {
@@ -154,12 +182,11 @@ func (p place) moveOut(ctx context.Context) (moved bool, err error) {
 
 func (p place) trash() string { return filepath.Join(p.folder, "trash") }
 
-// notes is a file with the folders that were removed since the agent was last
-// here.
+// notes is a file with what was removed since the agent was last here.
 func (p place) notes() string { return filepath.Join(p.folder, "removed") }
 
-func (p place) note(folders []string) error {
-	if len(folders) == 0 {
+func (p place) note(gone []string) error {
+	if len(gone) == 0 {
 		return nil
 	}
 	before, err := os.ReadFile(p.notes())
@@ -167,8 +194,8 @@ func (p place) note(folders []string) error {
 		return err
 	}
 	all := strings.Split(string(before), "\n")
-	for _, folder := range folders {
-		if line := "- " + folder; !slices.Contains(all, line) {
+	for _, one := range gone {
+		if line := "- " + one; !slices.Contains(all, line) {
 			all = append(all, line)
 		}
 	}
@@ -177,11 +204,11 @@ func (p place) note(folders []string) error {
 
 // missing tells an agent that goes on what is no longer there.
 func (p place) missing() string {
-	folders, err := os.ReadFile(p.notes())
+	gone, err := os.ReadFile(p.notes())
 	if err != nil {
 		return ""
 	}
-	return "\n\nThis machine needed room while you were away, so these folders in your checkout are gone. Install or build again what you need of them:\n\n" + string(folders)
+	return "\n\nThis machine needed room while you were away, so these are gone. Download, install or build again what you need of them:\n\n" + string(gone)
 }
 
 // used is when the last run was in the folder. One that never got to its agent

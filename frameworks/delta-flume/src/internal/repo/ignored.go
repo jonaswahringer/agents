@@ -19,6 +19,12 @@ import (
 // of the files that the checkout's own git has.
 func Ignored(ctx context.Context, checkout string) (folders []string, err error) {
 	index := filepath.Join(checkout, ".git", "index")
+	// Through a link, this could be the list of another checkout.
+	for _, folder := range []string{checkout, filepath.Dir(index)} {
+		if info, err := os.Lstat(folder); err != nil || !info.IsDir() {
+			return nil, fmt.Errorf("%s is not a folder: %w", folder, errors.Join(err, os.ErrInvalid))
+		}
+	}
 	if info, err := os.Lstat(index); err != nil || !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s is not a file: %w", index, errors.Join(err, os.ErrInvalid))
 	}
@@ -46,10 +52,10 @@ func Ignored(ctx context.Context, checkout string) (folders []string, err error)
 	var asked strings.Builder
 	for path := range strings.SplitSeq(all, "\x00") {
 		if strings.HasSuffix(path, "/") {
-			asked.WriteString(path + "\x00")
+			asked.WriteString(strings.TrimSuffix(path, "/") + "\x00" + path + "\x00")
 		}
 	}
-	named, err := git(ctx, empty, Quick, asked.String(), append(in, "check-ignore", "-z", "--stdin")...)
+	named, err := git(ctx, empty, Quick, asked.String(), append(in, "check-ignore", "-z", "--verbose", "--stdin")...)
 	if exit := (*exec.ExitError)(nil); errors.As(err, &exit) && exit.ExitCode() == 1 {
 		return nil, nil // none of them
 	}
@@ -57,10 +63,17 @@ func Ignored(ctx context.Context, checkout string) (folders []string, err error)
 		return nil, err
 	}
 	last := "/"
-	for path := range strings.SplitSeq(strings.TrimSuffix(named, "\x00"), "\x00") {
-		// They are sorted, so what is in a folder comes after it.
-		if !strings.HasPrefix(path, last) {
-			folders, last = append(folders, strings.TrimSuffix(path, "/")), path
+	// Git says four things about each: the file and the line of the rule that
+	// counts, the rule, and the path.
+	for said := strings.Split(named, "\x00"); len(said) > 4; said = said[4:] {
+		file, rule, path := said[0], said[2], said[3]
+		folder, inside := strings.CutSuffix(path, "/")
+		switch {
+		case strings.HasPrefix(rule, "!"): // it is not ignored
+		case inside && file != path+".gitignore": // only what is in it, by a rule from elsewhere
+		case strings.HasPrefix(folder+"/", last): // they are sorted, so what is in a folder comes after it
+		default:
+			folders, last = append(folders, folder), folder+"/"
 		}
 	}
 	return folders, nil

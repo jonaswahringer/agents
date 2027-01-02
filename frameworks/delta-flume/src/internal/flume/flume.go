@@ -114,7 +114,7 @@ func (f *Flume) Sync(ctx context.Context, name string, report api.Report) (plan 
 			mine = append(mine, u)
 		}
 	}
-	if plan.Finished, err = f.finished(ctx, report.Holds, plan.Unfinished); err != nil {
+	if plan.Finished, err = f.finished(ctx, report.Holds); err != nil {
 		return plan, err
 	}
 	unit.SortQueue(queue, f.Now(), f.RaiseEvery)
@@ -143,24 +143,22 @@ func (f *Flume) Sync(ctx context.Context, name string, report api.Report) (plan 
 	return plan, err
 }
 
-// finished are the branches whose units have landed, are closed, or went on with
-// new work on another branch since. A branch that no unit here ever had is not
-// one of them: this server may have lost it, and the node has the only copy.
-func (f *Flume) finished(ctx context.Context, held, unfinished []string) ([]string, error) {
-	over := []string{}
-	held = slices.DeleteFunc(slices.Clone(held), func(branch string) bool { return slices.Contains(unfinished, branch) })
+// finished are the branches of the units that have landed or are closed. This
+// server names only what it knows to be over, because the node can have the only
+// copy of the rest. That includes a branch that its unit has since left for
+// another one.
+func (f *Flume) finished(ctx context.Context, held []string) ([]string, error) {
+	branches := []string{}
 	if len(held) == 0 {
-		return over, nil
+		return branches, nil
 	}
-	all, err := f.Store.Units(ctx)
-	for _, u := range all {
-		for run := 1; run <= u.Run; run++ {
-			if branch := u.Key.Branch(run); slices.Contains(held, branch) {
-				over = append(over, branch)
-			}
+	over, err := f.Store.Units(ctx, unit.Landed, unit.Closed)
+	for _, u := range over {
+		if slices.Contains(held, u.Branch) {
+			branches = append(branches, u.Branch)
 		}
 	}
-	return over, err
+	return branches, err
 }
 
 // ended records that a run stopped early. A unit that has moved on since is

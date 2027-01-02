@@ -77,6 +77,11 @@ type Node struct {
 
 	mu     sync.Mutex
 	agents []*agent
+	// busy are the folders of the units that the server has given to this node,
+	// and finished those that nobody needs any more, both by its last answer.
+	busy, finished map[place]bool
+	// cleaning is the folder that a sweep is in. No agent starts there.
+	cleaning place
 
 	// sweeps is true while a sweep goes on in the background.
 	sweeps   atomic.Bool
@@ -250,8 +255,11 @@ func (n *Node) sync(ctx context.Context) error {
 
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	n.busy, n.finished = map[place]bool{}, map[place]bool{}
+	for _, branch := range plan.Finished {
+		n.finished[n.place(branch)] = true
+	}
 	var kept []*agent
-	busy := map[string]bool{} // the folders in use
 	for _, a := range n.agents {
 		if reported[a] {
 			continue
@@ -260,18 +268,19 @@ func (n *Node) sync(ctx context.Context) error {
 			a.stop()
 		}
 		kept = append(kept, a)
-		busy[a.Branch] = true
+		n.busy[n.place(a.Branch)] = true
 		delete(listed, a.Run)
 	}
 	n.agents = kept
 	for _, w := range plan.Work {
-		// A new run waits until the one before it has left the folder.
-		if listed[w.Run] && !busy[w.Branch] && w.Task != "" {
+		// A new run waits until the one before it, or a sweep, has left the folder.
+		p := n.place(w.Branch)
+		if listed[w.Run] && !n.busy[p] && n.cleaning != p && w.Task != "" {
 			n.agents = append(n.agents, n.start(ctx, w))
-			busy[w.Branch] = true
 		}
+		n.busy[p] = true
 	}
-	n.sweep(ctx, held, plan.Finished, busy)
+	n.sweep(ctx, held)
 	return stuck
 }
 

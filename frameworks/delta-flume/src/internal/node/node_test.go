@@ -595,6 +595,74 @@ func TestFinishedUnits(t *testing.T) {
 	}
 }
 
+// TestASweepAndAnAgent: they are never in the same folder, whatever the server
+// says while a sweep goes on.
+func TestASweepAndAnAgent(t *testing.T) {
+	t.Parallel()
+	s := new(server)
+	n := &Node{Config: Config{Server: s, Runner: shell{}, Folder: t.TempDir(), Capacity: 2, MinFree: 1 << 62, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}, wake: make(chan struct{}, 1)}
+	n.clones = newClones(n.Folder)
+	defer n.stopAll()
+	sync := func(finished []string, work ...api.Work) {
+		t.Helper()
+		s.finished, s.work, n.swept = finished, work, time.Now()
+		if err := n.sync(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	work := api.Work{Run: api.Run{Run: 1}, Branch: "vessel/v/i/a-1", Repo: filepath.Join(n.Folder, "none")}
+	p := n.place(work.Branch)
+	// finds says what a sweep finds that comes to the folder now.
+	finds := func() (found string) {
+		n.alone(p, func(finished bool) { found = fmt.Sprint("finished: ", finished) })
+		return found
+	}
+	sync([]string{work.Branch})
+	if got := finds(); got != "finished: true" {
+		t.Errorf("a finished unit: %q", got)
+	}
+	sync(nil)
+	if got := finds(); got != "finished: false" {
+		t.Errorf("the server has taken it back: %q", got)
+	}
+
+	// The server can have a unit as running and be unable to say what to do.
+	sync([]string{work.Branch}, work)
+	if got := finds(); got != "" {
+		t.Errorf("a unit that waits for its task: %q", got)
+	}
+	other := t.TempDir()
+	if err := errors.Join(os.MkdirAll(filepath.Join(p.cache(), "x"), 0o700), os.Mkdir(filepath.Join(other, "trash"), 0o700), os.Symlink(other, filepath.Join(n.runs(), "v_i_link-1"))); err != nil {
+		t.Fatal(err)
+	}
+	n.swept = time.Time{}
+	n.sweep(t.Context(), n.held())
+	n.sweeping.Wait()
+	if !there(filepath.Join(p.cache(), "x")) {
+		t.Error("it lost its downloads")
+	}
+	if !there(filepath.Join(other, "trash")) {
+		t.Error("a sweep went through a link")
+	}
+
+	sync(nil)
+	work.Task = "true"
+	n.alone(p, func(bool) {
+		sync(nil, work)
+		if len(n.all()) != 0 {
+			t.Error("an agent started in a folder that a sweep is in")
+		}
+	})
+	sync(nil, work)
+	if len(n.all()) != 1 {
+		t.Error("it does not start after the sweep")
+	}
+	sync([]string{work.Branch}) // it still has a moment to go
+	if got := finds(); got != "" {
+		t.Errorf("an agent is there: %q", got)
+	}
+}
+
 // TestAnOlderServer: a node gets its work from one, whichever is updated first.
 func TestAnOlderServer(t *testing.T) {
 	t.Parallel()
@@ -629,7 +697,7 @@ func TestAFullDisk(t *testing.T) {
 	w.minFree = 1 << 62
 	w.start()
 	go_, seen := filepath.Join(t.TempDir(), "go"), filepath.Join(t.TempDir(), "seen")
-	install := `echo node_modules > .gitignore && mkdir -p "web app/node_modules/.bin" && echo x > "web app/node_modules/.bin/x"`
+	install := `mkdir -p "$GOPATH/mod" && echo node_modules > .gitignore && mkdir -p "web app/node_modules/.bin" && echo x > "web app/node_modules/.bin/x"`
 	work := w.one("a", 1, install+` && echo mine > work && touch ready && until [ -f '`+go_+`' ]; do sleep 0.01; done; flume ask why`, "cat > '"+seen+"' <<'END'")
 	installed := filepath.Join(w.at(work).repo(), "web app", "node_modules")
 	w.list(work)
@@ -650,7 +718,7 @@ func TestAFullDisk(t *testing.T) {
 	work.Run.Run = 2
 	w.list(work)
 	w.hears("ended: the agent stopped without saying that it was finished")
-	if got := w.file(seen); !strings.Contains(got, "\n- web app/node_modules") || w.file(filepath.Join(w.at(work).repo(), "work")) != "mine" {
+	if got := w.file(seen); !strings.Contains(got, "\n- web app/node_modules\n- what package managers keep") || w.file(filepath.Join(w.at(work).repo(), "work")) != "mine" {
 		t.Errorf("the agent heard %q", got)
 	}
 	os.Remove(seen)
@@ -693,7 +761,8 @@ func TestMakeRoom(t *testing.T) {
 			}
 			defer held.Close()
 			looks := 0
-			cleared, err := makeRoom(t.Context(), waiting, func() (bool, error) { looks++; return looks <= tc.full, nil })
+			moveOut := func(p place) (bool, error) { return p.moveOut(t.Context()) }
+			cleared, err := makeRoom(t.Context(), waiting, func() (bool, error) { looks++; return looks <= tc.full, nil }, moveOut)
 			if err != nil || cleared != 4-len(tc.left) {
 				t.Errorf("cleared %d units: %v", cleared, err)
 			}
@@ -716,7 +785,7 @@ func TestMakeRoom(t *testing.T) {
 			}
 			waiting = append(waiting, bare)
 			looks = 0
-			if again, err := makeRoom(t.Context(), waiting, func() (bool, error) { looks++; return looks <= tc.full && tc.full == 100, nil }); err != nil || again != 0 {
+			if again, err := makeRoom(t.Context(), waiting, func() (bool, error) { looks++; return looks <= tc.full && tc.full == 100, nil }, moveOut); err != nil || again != 0 {
 				t.Errorf("cleared %d units that had nothing left: %v", again, err)
 			}
 		})

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -167,7 +168,13 @@ func git(ctx context.Context, folder string, limit time.Duration, input string, 
 	if input != "" {
 		cmd.Stdin = strings.NewReader(input)
 	}
-	cmd.Env = append(os.Environ(),
+	// The folder alone says which repository it is. In a git hook, for example,
+	// these name another one.
+	env := slices.DeleteFunc(os.Environ(), func(one string) bool {
+		name, _, _ := strings.Cut(one, "=")
+		return slices.Contains([]string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX"}, name)
+	})
+	cmd.Env = append(env,
 		"GIT_TERMINAL_PROMPT=0",
 		// No other protocols: some of them run a command.
 		"GIT_ALLOW_PROTOCOL=file:git:http:https:ssh",
