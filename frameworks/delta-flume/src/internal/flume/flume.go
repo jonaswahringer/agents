@@ -114,6 +114,9 @@ func (f *Flume) Sync(ctx context.Context, name string, report api.Report) (plan 
 			mine = append(mine, u)
 		}
 	}
+	if plan.Finished, err = f.finished(ctx, report.Holds); err != nil {
+		return plan, err
+	}
 	unit.SortQueue(queue, f.Now(), f.RaiseEvery)
 	for _, u := range queue {
 		if len(mine) >= report.Capacity {
@@ -138,6 +141,24 @@ func (f *Flume) Sync(ctx context.Context, name string, report api.Report) (plan 
 	}
 	plan.Work, err = f.work(ctx, mine)
 	return plan, err
+}
+
+// finished are the branches of the units that have landed or are closed. This
+// server names only what it knows to be over, because the node can have the only
+// copy of the rest. That includes a branch that its unit has since left for
+// another one.
+func (f *Flume) finished(ctx context.Context, held []string) ([]string, error) {
+	branches := []string{}
+	if len(held) == 0 {
+		return branches, nil
+	}
+	over, err := f.Store.Units(ctx, unit.Landed, unit.Closed)
+	for _, u := range over {
+		if slices.Contains(held, u.Branch) {
+			branches = append(branches, u.Branch)
+		}
+	}
+	return branches, err
 }
 
 // ended records that a run stopped early. A unit that has moved on since is

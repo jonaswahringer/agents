@@ -8,9 +8,11 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/api"
@@ -53,7 +55,9 @@ type Config struct {
 	// instances can need of this machine.
 	Capacity int
 	Has      []string
-	Log      *slog.Logger
+	// MinFree is how many bytes of the disk should stay free.
+	MinFree int64
+	Log     *slog.Logger
 	// Every is how often the node reports to the server.
 	Every time.Duration
 	// Silence is after how long an agent that prints nothing is stopped.
@@ -74,9 +78,18 @@ type Node struct {
 
 	mu     sync.Mutex
 	agents []*agent
+	// busy are the folders of the units that the server has given to this node,
+	// and finished those that nobody needs any more, both by its last answer.
+	busy, finished map[place]bool
+	// cleaning is the folder that a sweep is in. No agent starts there.
+	cleaning place
 
+	// sweeps is true while a sweep goes on in the background.
+	sweeps   atomic.Bool
 	sweeping sync.WaitGroup
 	swept    time.Time
+	// mayAsk is true while the server can say which units are finished.
+	mayAsk bool
 }
 
 // agent is one run on this machine, from the preparation of its folder on.
@@ -212,6 +225,10 @@ func Run(ctx context.Context, c Config) error {
 // answer.
 func (n *Node) sync(ctx context.Context) error {
 	report := api.Report{Capacity: n.Capacity, Has: n.Has, Ended: []api.Ended{}}
+	held := n.held()
+	if n.mayAsk {
+		report.Holds = held
+	}
 	reported := map[*agent]bool{}
 	var stuck error
 	for _, a := range n.all() {
@@ -228,10 +245,10 @@ func (n *Node) sync(ctx context.Context) error {
 		}
 	}
 	plan, err := n.Server.Sync(ctx, report)
+	n.mayAsk = err == nil && plan.Finished != nil
 	if err != nil {
 		return err
 	}
-	n.sweep(ctx, plan.Unfinished)
 	listed := map[api.Run]bool{}
 	for _, w := range plan.Work {
 		listed[w.Run] = true
@@ -239,8 +256,13 @@ func (n *Node) sync(ctx context.Context) error {
 
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	n.busy, n.finished = map[place]bool{}, map[place]bool{}
+	for _, branch := range plan.Finished {
+		if slices.Contains(report.Holds, branch) { // other names can lead to the same folder
+			n.finished[n.place(branch)] = true
+		}
+	}
 	var kept []*agent
-	busy := map[string]bool{} // the folders in use
 	for _, a := range n.agents {
 		if reported[a] {
 			continue
@@ -249,16 +271,19 @@ func (n *Node) sync(ctx context.Context) error {
 			a.stop()
 		}
 		kept = append(kept, a)
-		busy[a.Branch] = true
+		n.busy[n.place(a.Branch)] = true
 		delete(listed, a.Run)
 	}
 	n.agents = kept
 	for _, w := range plan.Work {
-		// A new run waits until the one before it has left the folder.
-		if listed[w.Run] && !busy[w.Branch] && w.Task != "" {
+		// A new run waits until the one before it, or a sweep, has left the folder.
+		p := n.place(w.Branch)
+		if listed[w.Run] && !n.busy[p] && n.cleaning != p && w.Task != "" {
 			n.agents = append(n.agents, n.start(ctx, w))
 		}
+		n.busy[p] = true
 	}
+	n.sweep(ctx, held)
 	return stuck
 }
 

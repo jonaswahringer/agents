@@ -86,7 +86,7 @@ func (n *Node) work(ctx context.Context, a *agent, place place, held *os.File) (
 	}
 	read, write := n.folders(a, place)
 	cmd, err := n.Runner.Command(Job{
-		Folder: place.folder, Repo: place.repo(), Task: a.Task, Update: a.Update,
+		Folder: place.folder, Repo: place.repo(), Task: a.Task, Update: a.Update + place.missing(),
 		Env: n.env(a, place), Temp: place.tmp(), MayRead: read, MayWrite: write, Private: n.Private,
 		Reach: []string{n.address, n.packages}, ReadsWeb: a.ReadsWeb,
 	})
@@ -99,6 +99,7 @@ func (n *Node) work(ctx context.Context, a *agent, place place, held *os.File) (
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
+	os.Remove(place.notes()) // the agent knows now
 	ended := make(chan error, 1)
 	go func() { ended <- cmd.Wait() }()
 	select {
@@ -132,6 +133,10 @@ func (n *Node) place(branch string) place {
 	name := strings.ReplaceAll(strings.TrimPrefix(branch, "vessel/"), "/", "_")
 	return place{filepath.Join(n.runs(), name)}
 }
+
+// branchOf is the branch of the unit whose folder has this name. The parts of a
+// branch have no _ of their own, see unit.Key.Branch.
+func branchOf(name string) string { return "vessel/" + strings.ReplaceAll(name, "_", "/") }
 
 func (p place) lock() string  { return filepath.Join(p.folder, "lock") }
 func (p place) log() string   { return filepath.Join(p.folder, "log") }

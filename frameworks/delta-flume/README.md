@@ -148,7 +148,7 @@ delta-flume token create --name mac-mini --kind node | delta-flume connect --wit
 delta-flume node --capacity 2
 ```
 
-Each unit gets its own checkout and branch there, and its agent goes on in the same session when the unit comes back. Once a unit is finished, its folder is removed after 30 days. If an agent prints nothing for 20 minutes, or works for 1.5 times the `allowance_minutes` of its instance, the node stops it. The unit has failed then, its work stays, and `flume retry` lets the agent go on.
+Each unit gets its own checkout and branch there, and its agent goes on in the same session when the unit comes back. Once a unit has landed or is closed, everything of it is removed from the node, also work that was never handed in. When the disk has less than 15 GB free (`--min-free`), units that wait lose their downloads and the folders that the project's `.gitignore` names, such as `node_modules`, longest unused first. Agents know this rule, and are told what is gone when they go on. An agent at work loses nothing. If an agent prints nothing for 20 minutes, or works for 1.5 times the `allowance_minutes` of its instance, the node stops it. The unit has failed then, its work stays, and `flume retry` lets the agent go on.
 
 **What an agent can reach.** It runs in a sandbox of the operating system, and does not start without one:
 

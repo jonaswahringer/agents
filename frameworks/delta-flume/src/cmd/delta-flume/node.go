@@ -22,6 +22,10 @@ with it, and go on where they were after the next start.
   --capacity  how many agents run at the same time (default 2)
   --has       what this machine has besides its system, such as docker; vessel
               instances ask for it under needs. Separate several with commas.
+  --min-free  how many GB of the disk should stay free (default 15). With less,
+              units that wait lose their downloads and the folders that the
+              project's .gitignore names, such as node_modules. The one that was
+              used longest ago goes first.
   --report-command
               the command that publishes a report. It gets the path of an HTML
               file as its last argument, and prints the report's address.
@@ -35,6 +39,7 @@ func runNode(ctx context.Context, c call) error {
 	flags := c.flags(nodeUsage)
 	capacity := flags.Int("capacity", 2, "")
 	has := flags.String("has", "", "")
+	minFree := flags.Int64("min-free", 15, "")
 	store := flags.String("report-command", "", "")
 	model := flags.String("model", "", "")
 	if done, err := c.parse(flags); done {
@@ -42,6 +47,9 @@ func runNode(ctx context.Context, c call) error {
 	}
 	if *capacity < 0 {
 		return errors.New("--capacity cannot be less than 0")
+	}
+	if *minFree < 0 {
+		return errors.New("--min-free cannot be less than 0")
 	}
 	home, err := findHome()
 	if err != nil {
@@ -73,7 +81,7 @@ func runNode(ctx context.Context, c call) error {
 	defer held.Close()
 	config := node.Config{
 		Server: server, Runner: runner, Folder: home.nodeFolder(), Private: []string{string(home)}, Capacity: *capacity, Has: machineHas(*has),
-		Log: slog.New(slog.NewTextHandler(c.stderr, nil)), Every: 5 * time.Second, Silence: node.Silence,
+		MinFree: *minFree * 1e9, Log: slog.New(slog.NewTextHandler(c.stderr, nil)), Every: 5 * time.Second, Silence: node.Silence,
 	}
 	if gh, err := github.Find(); err == nil {
 		config.PullRequests = gh
