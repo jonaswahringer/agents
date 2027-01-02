@@ -222,13 +222,13 @@
       <div class="row"><b>Accept</b><span>Drops a unit that has the same key and message as before. A new message for a known key goes to the same agent.</span></div>
       <div class="row"><b>Start</b><span>Starts the next unit when a machine is free and the vessel isn't paused: highest priority first, then longest waiting.</span></div>
       <div class="row"><b>Write</b><span>Agents and tools make a change. If there is nothing to change, the unit is closed.</span></div>
-      <div class="row"><b>Verify</b><span>Checks the change, cheapest first:
+      <div class="row"><b>Verify</b><span>Always follows Write, because the program decides it and not the agent. Checks the change, cheapest first:
         <ul class="ladder">
           <li><span class="k d">d</span> static analysis, tests</li>
           <li><span class="k d">d</span> runtime verification</li>
           <li><span class="k s">s</span> review agent, against prose rules and skills</li>
         </ul></span></div>
-      <div class="row"><b>Findings</b><span>Each finding goes back to Write with its reason. None left: the agent hands in its output.</span></div>
+      <div class="row"><b>Findings</b><span>Each finding goes back to Write with its reason. None left: the output is handed in. When a round changes nothing, or after the fifth, a human gets a question instead.</span></div>
       <div class="row"><b>Question</b><span>When only a human can decide, the agent asks and stops until it has the answer. The human can also drop the unit.</span></div>
       <div class="row"><b>Watcher</b><span>Stops an agent that is silent for 20 minutes, or works for 1.5 times its allowed time. The unit has failed, and a human can retry it, with a hint if they have one, or drop it.</span></div>
       <div class="row"><b>Land</b><span>Two steps, for every output that needs a decision:

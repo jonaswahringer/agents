@@ -12,6 +12,7 @@ status: active or paused. While paused, units wait in the queue.
 allowance_minutes: how long one unit should take. The agent is told, and is stopped at 1.5 times this.
 schedule: add it when the agent should look for work itself, such as "schedule: every sunday at 05:00". Every day and every month work, too. The time is the server's local one. Leave it out when a scan or something else brings the work.
 needs: add it only when a unit needs a certain machine, such as "needs: macos".
+check: the command that checks a change before anyone else sees it, such as "check: npm test". It runs without any network and cannot use a local server; leave those tests to CI. Without it, only a second agent reviews the change, and the PR says so.
 may_change_ci: add "may_change_ci: true" only when its work is the CI itself. A changed workflow runs with the project's secrets as soon as it is pushed, before you have seen it. -->
 
 ## Here

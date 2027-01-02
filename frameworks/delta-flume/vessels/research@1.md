@@ -43,7 +43,7 @@ What does it cost if this waits? The trigger decides by this table:
 Cheapest first:
 
 1. Every link opens, and its page says what the report claims (s).
-2. A review agent looks for claims without a source, and for the best argument against the answer (s).
+2. A review agent, which delta-flume starts, looks for claims without a source, and for the best argument against the answer (s).
 
 ### Output
 

@@ -33,6 +33,13 @@ jobs:
         with:
           persist-credentials: false
 
+      # The tests run a project's check in a sandbox, which is bubblewrap here.
+      # Ubuntu only lets it make its own user namespace when told to.
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       # Go comes with the runner, and gets the version that go.mod asks for.
       - run: go test ./...
 

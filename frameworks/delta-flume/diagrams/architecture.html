@@ -199,7 +199,7 @@ td:first-child{width:205px}</style></head>
 <div class="key"><span><i class="k in"></i>part of delta-flume</span><span><i class="k out"></i>outside flume</span></div>
 <dl class="rows">
 <dt>Queue</dt><dd>Highest priority first, then longest waiting, on a machine that fits. The same unit is never queued twice. A unit goes back to the machine it was on, unless that one is away. If a machine disappears for good, a retry gives its units to another one.</dd>
-<dt>Node</dt><dd>Makes a checkout and a sandbox for each unit, and starts the agent. The vessel type says what that agent may reach and hand in: research may read any public page, but hands in only reports. The node stops whatever the server no longer lists.</dd>
+<dt>Node</dt><dd>Makes a checkout and a sandbox for each unit, and leads it through the same steps every time: an agent writes, the project's check runs, a second agent reviews. What is found goes back to the first. A crash repeats only the step that was cut off. The vessel type says what that agent may reach and hand in: research may read any public page, but hands in only reports. The node stops whatever the server no longer lists.</dd>
 <dt>Watcher</dt><dd>Stops an agent after 20 minutes of silence, or 1.5 times the allowed time. Then you decide; a retry can carry a note to the agent.</dd>
 <dt>Outputs</dt><dd>The agent hands in a PR, a report or a question. It goes out only if the unit still belongs to that agent. You hear about a PR once its checks are green. A red check or a merge conflict goes back to the agent, at most twice; after that, you decide. A PR you accept gets merged.</dd></dl>
 </section>
@@ -285,12 +285,12 @@ td:first-child{width:205px}</style></head>
 <tr><td><code>flume retry</code></td><td>puts a failed unit back in the line, with a note if you like</td></tr></tbody></table></div>
 <h3>flume, for agents only</h3>
 <div class="tw"><table><tbody>
-<tr><td><code>flume pr</code></td><td>checks the branch, then opens or updates the PR</td></tr>
+<tr><td><code>flume pr</code></td><td>hands in the commits; the PR opens once they are checked and reviewed</td></tr>
 <tr><td><code>flume report</code></td><td>hands in a report</td></tr>
 <tr><td><code>flume vessels</code></td><td>shows a triage agent where work can go</td></tr>
 <tr><td><code>flume propose</code></td><td>proposes where an idea should go</td></tr>
 <tr><td><code>flume ask</code></td><td>asks you, and stops until you answer</td></tr>
-<tr><td><code>flume done</code></td><td>says that the unit is finished</td></tr></tbody></table></div>
+<tr><td><code>flume done</code></td><td>says that the agent is finished; check and review follow</td></tr></tbody></table></div>
 <h3>delta-flume: the whole system</h3>
 <div class="tw"><table><tbody>
 <tr><td><code>delta-flume serve</code></td><td>runs the server</td></tr>

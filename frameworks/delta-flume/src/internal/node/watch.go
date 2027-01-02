@@ -20,13 +20,19 @@ var (
 	minute = time.Minute
 )
 
+// gaveUp is why the watcher has stopped something.
+type gaveUp struct{ why string }
+
+func (g *gaveUp) Error() string { return "the agent was stopped: " + g.why }
+
 // watch gives up on an agent that is silent, or that takes much longer than
-// its unit should. log is the file it prints to.
+// its unit should. log is the file it prints to, and worked how long others
+// have worked on the same run before.
 // It ends with ctx.
 //
 // The times are this node's own: they leave out when the machine was asleep,
 // and start again with the node.
-func watch(ctx context.Context, giveUp func(error), log string, silence, allowance time.Duration) {
+func watch(ctx context.Context, giveUp func(error), log string, silence, allowance, worked time.Duration) {
 	limit := allowance + allowance/2
 	began, heard, size := time.Now(), time.Now(), int64(-1)
 	for {
@@ -40,10 +46,10 @@ func watch(ctx context.Context, giveUp func(error), log string, silence, allowan
 		}
 		switch {
 		case time.Since(heard) >= silence:
-			giveUp(fmt.Errorf("the agent was stopped: it was silent for %s", spell(silence)))
+			giveUp(&gaveUp{"it was silent for " + spell(silence)})
 			return
-		case limit > 0 && time.Since(began) >= limit:
-			giveUp(fmt.Errorf("the agent was stopped: it worked for %s, and %s are planned for a unit like this", spell(limit), spell(allowance)))
+		case limit > 0 && worked+time.Since(began) >= limit:
+			giveUp(&gaveUp{fmt.Sprintf("it worked for %s, and %s are planned for a unit like this", spell(limit), spell(allowance))})
 			return
 		}
 	}

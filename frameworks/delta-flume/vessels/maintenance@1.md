@@ -38,7 +38,7 @@ Cheapest first:
 
 1. The project's compiler, linter, tests and CI (d).
 2. The runtime check the project names, such as a smoke test in its AGENTS.md (d). If it names none, the PR says so.
-3. A review agent (s).
+3. A review agent, which delta-flume starts (s).
 
 ### Output
 

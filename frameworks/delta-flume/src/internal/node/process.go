@@ -59,7 +59,7 @@ func (p *process) wait(ctx context.Context) (output []byte, err error) {
 		case <-ended:
 		case <-time.After(grace):
 		}
-		err = errStopped
+		err = context.Cause(ctx)
 	}
 	syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
 	output, readErr := io.ReadAll(io.NewSectionReader(p.log, p.from, maxOutput))

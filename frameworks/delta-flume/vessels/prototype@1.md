@@ -43,7 +43,7 @@ Cheapest first:
 
 1. Everything in the report works when it is opened on its own, on a phone and on a computer, in light and dark (d).
 2. Every number was measured, can be measured again from what the report says, and names the machine it comes from (d).
-3. A review agent looks for a fair chance for each approach, an obvious one that is missing, and claims that nothing shows (s).
+3. A review agent, which delta-flume starts, looks for a fair chance for each approach, an obvious one that is missing, and claims that nothing shows (s).
 
 ### Output
 

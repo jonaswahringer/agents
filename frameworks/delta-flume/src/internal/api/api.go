@@ -179,6 +179,8 @@ type Work struct {
 	Outputs []string `json:"outputs"`
 	// ReadsWeb: it may search the web and read public pages.
 	ReadsWeb bool `json:"reads_web"`
+	// Check is the project's own command that checks a change, or "".
+	Check string `json:"check"`
 	// MayChangeCI: it may hand in changes to what runs in the project's CI.
 	MayChangeCI bool `json:"may_change_ci"`
 	// Update is only what is new, for the agent that had the unit before.

@@ -44,7 +44,7 @@ Cheapest first:
 
 1. The project's compiler, linter, tests and CI (d). New behaviour comes with a test that fails without it.
 2. The runtime check the project names, such as a smoke test in its AGENTS.md (d). If it names none, the PR says so.
-3. A review agent compares the PR with the message: is everything there, is anything there that nobody agreed to, and does it fit the project (s)?
+3. A review agent, which delta-flume starts, compares the PR with the message: is everything there, is anything there that nobody agreed to, and does it fit the project (s)?
 
 ### Output
 

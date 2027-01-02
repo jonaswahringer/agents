@@ -1,8 +1,6 @@
 package node
 
 import (
-	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -12,10 +10,11 @@ import (
 	"github.com/jonaswahringer/delta-flume/src/internal/api"
 	"github.com/jonaswahringer/delta-flume/src/internal/relay"
 	"github.com/jonaswahringer/delta-flume/src/internal/repo"
+	"github.com/jonaswahringer/delta-flume/src/internal/steps"
 )
 
 // answer serves the agents' flume commands on loopback. Every request must
-// carry the pass of a run that is going on, and can only be about that run.
+// carry the pass of an agent whose turn it is, and can only be about its run.
 // It also passes package downloads on, which need no pass.
 func (n *Node) answer(listener net.Listener) (stop func()) {
 	mux := http.NewServeMux()
@@ -24,16 +23,14 @@ func (n *Node) answer(listener net.Listener) (stop func()) {
 		mux.Handle("GET "+path, packages)
 	}
 	mux.Handle("POST "+api.AgentDone, n.from(func(r *http.Request, a *agent) (any, error) {
-		return struct{}{}, n.says(r, a, func(ctx context.Context) error { return n.Server.Done(ctx, a.Run) }, true)
+		return struct{}{}, a.says((*steps.Progress).Wrote, true)
 	}))
 	mux.Handle("POST "+api.AgentAsk, n.from(func(r *http.Request, a *agent) (any, error) {
 		var in api.Question
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			return nil, err
 		}
-		return struct{}{}, n.says(r, a, func(ctx context.Context) error {
-			return n.Server.Ask(ctx, api.Asked{Run: a.Run, Question: in.Question})
-		}, true)
+		return struct{}{}, a.says(func(p *steps.Progress) { p.Asks(in.Question) }, true)
 	}))
 	mux.Handle("POST "+api.AgentPR, n.from(n.pullRequest))
 	mux.Handle("POST "+api.AgentReport, n.from(n.report))
@@ -68,21 +65,9 @@ func (n *Node) from(do func(*http.Request, *agent) (any, error)) http.Handler {
 
 func (n *Node) agentWith(pass string) *agent {
 	for _, a := range n.all() {
-		if !a.isOver() && subtle.ConstantTimeCompare([]byte(a.pass), []byte(pass)) == 1 {
+		if a.has(pass) {
 			return a
 		}
 	}
 	return nil
-}
-
-// says takes in what an agent says about its run, and whether that is the last
-// of it. The agent must not wait for the server longer than its own request can
-// take.
-func (n *Node) says(r *http.Request, a *agent, tell statement, last bool) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 20*time.Second)
-	defer cancel()
-	if last {
-		defer n.wakeUp()
-	}
-	return a.says(ctx, tell, last)
 }

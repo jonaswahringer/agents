@@ -8,7 +8,7 @@ const (
 	AgentDone = "/done"
 	// AgentAsk: POST a Question.
 	AgentAsk = "/ask"
-	// AgentPR: POST a Change, get a Link.
+	// AgentPR: POST a Change.
 	AgentPR = "/pr"
 	// AgentReport: POST a Document, get a Link.
 	AgentReport = "/report"

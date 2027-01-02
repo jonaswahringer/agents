@@ -54,8 +54,8 @@ func Find(ctx context.Context) (Runner, error) {
 	return Runner{Program: program}, nil
 }
 
-// Command is node.Runner's.
-func (r Runner) Command(job node.Job) (*exec.Cmd, error) {
+// Write is node.Runner's.
+func (r Runner) Write(job node.Job) (*exec.Cmd, error) {
 	session, known, err := sessionOf(job)
 	if err != nil {
 		return nil, err
@@ -72,6 +72,56 @@ func (r Runner) Command(job node.Job) (*exec.Cmd, error) {
 		cmd.Stdin = strings.NewReader(job.Task)
 	}
 	return cmd, nil
+}
+
+// Review is node.Runner's.
+func (r Runner) Review(job node.Job) (*exec.Cmd, error) {
+	tools := []string{"Read", "Glob", "Grep"}
+	if job.ReadsWeb {
+		tools = append(tools, web...)
+	}
+	cmd, err := r.open(job, tools)
+	if err != nil {
+		return nil, err
+	}
+	cmd.Args = append(cmd.Args, "--no-session-persistence", "--json-schema", verdict)
+	cmd.Stdin = strings.NewReader(job.Task)
+	return cmd, nil
+}
+
+// verdict is the form of a node.Verdict.
+const verdict = `{"type":"object","properties":{` +
+	`"problems":{"type":"array","items":{"type":"string"},"description":"what has to change before anyone else sees the work, one entry each, with the place and the reason"},` +
+	`"remarks":{"type":"array","items":{"type":"string"},"description":"what is only worth knowing, one short sentence each"}},` +
+	`"required":["problems","remarks"],"additionalProperties":false}`
+
+// Verdict is node.Runner's.
+func (Runner) Verdict(output []byte) (v node.Verdict, err error) {
+	said, plain := result(output)
+	switch {
+	case said == nil && plain != "":
+		return v, errors.New(plain)
+	case said == nil:
+		return v, errors.New("it ended without a verdict")
+	case said.IsError:
+		return v, errors.New(said.problem())
+	}
+	var form struct{ Problems, Remarks *[]string }
+	if err := json.Unmarshal(said.Structured, &form); err != nil || form.Problems == nil || form.Remarks == nil {
+		return v, errors.New("its verdict does not have the form it was asked for")
+	}
+	return node.Verdict{Problems: *form.Problems, Remarks: *form.Remarks}, nil
+}
+
+// Check is node.Runner's.
+func (Runner) Check(job node.Job, command string) (*exec.Cmd, error) {
+	return wallFor(job, job.Repo).Command(job.Repo, command, job.Env)
+}
+
+// wallFor is the wall around the commands of a job. Claude Code opens the
+// checkout for writing by itself, and others need it among the writable folders.
+func wallFor(job node.Job, writable ...string) wall.Wall {
+	return wall.Around(append([]string{job.Repo}, job.MayRead...), append(writable, job.MayWrite...), job.Private)
 }
 
 // open is Claude Code inside its wall, with only these tools. It still needs a
@@ -122,10 +172,12 @@ func (r Runner) open(job node.Job, tools []string) (*exec.Cmd, error) {
 func toolsFor(job node.Job) []string {
 	tools := []string{"Bash", "Read", "Edit", "Write", "Glob", "Grep", "Task", "TodoWrite"}
 	if job.ReadsWeb {
-		tools = append(tools, "WebSearch", "WebFetch")
+		tools = append(tools, web...)
 	}
 	return tools
 }
+
+var web = []string{"WebSearch", "WebFetch"}
 
 // registries are where packages come from. They are the only places outside
 // this machine that a command of the agent can reach. Go's is missing, because
@@ -143,7 +195,7 @@ var registries = []string{
 func settingsFor(job node.Job, tools []string, webCheck string) any {
 	type object = map[string]any
 	type list = []any
-	files := wall.Around(append([]string{job.Repo}, job.MayRead...), job.MayWrite, job.Private)
+	files := wallFor(job)
 	return object{
 		"includeCoAuthoredBy": false, // the commits are the user's
 		"permissions": object{
@@ -222,35 +274,51 @@ func sessionOf(job node.Job) (id string, known bool, err error) {
 	return string(text), len(found) > 0, err
 }
 
-// Problem is node.Runner's. Claude Code ends its output with a line that says
-// how it went. Without one, it has printed what went wrong as plain text.
+// Problem is node.Runner's.
 func (Runner) Problem(output []byte) string {
+	said, plain := result(output)
+	switch {
+	case said == nil:
+		return plain
+	case said.IsError:
+		return said.problem()
+	}
+	return ""
+}
+
+// line is one that Claude Code prints. The last says how it went.
+type line struct {
+	Type       string          `json:"type"`
+	Subtype    string          `json:"subtype"`
+	IsError    bool            `json:"is_error"`
+	Result     string          `json:"result"`
+	Structured json.RawMessage `json:"structured_output"`
+}
+
+func (l line) problem() string {
+	if l.Result == "" {
+		return l.Subtype
+	}
+	return l.Result
+}
+
+// result finds the line that says how it went. Without one, Claude Code has
+// printed what went wrong as plain text.
+func result(output []byte) (said *line, plain string) {
 	lines := bufio.NewScanner(bytes.NewReader(output))
 	lines.Buffer(nil, len(output)+1)
-	var plain string
 	for lines.Scan() {
-		var line struct {
-			Type    string `json:"type"`
-			Subtype string `json:"subtype"`
-			IsError bool   `json:"is_error"`
-			Result  string `json:"result"`
-		}
-		if json.Unmarshal(lines.Bytes(), &line) != nil {
+		var one line
+		if json.Unmarshal(lines.Bytes(), &one) != nil {
 			// A line of JSON that was cut off tells a person nothing.
 			if text := strings.TrimSpace(lines.Text()); text != "" && text[0] != '{' {
 				plain = text
 			}
 			continue
 		}
-		if line.Type == "result" {
-			if !line.IsError {
-				return ""
-			}
-			if line.Result == "" {
-				return line.Subtype
-			}
-			return line.Result
+		if one.Type == "result" {
+			return &one, ""
 		}
 	}
-	return plain
+	return nil, plain
 }
