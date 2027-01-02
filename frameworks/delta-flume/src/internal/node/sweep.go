@@ -47,16 +47,12 @@ func (n *Node) sweep(ctx context.Context, held []string) {
 			if ctx.Err() != nil {
 				return
 			}
-			p, over := n.place(branch), false
-			n.alone(p, func(finished bool) {
-				if over = finished; !over {
-					return
-				}
-				if err := p.discard(ctx); err != nil {
+			p := n.place(branch)
+			if n.alone(p, n.over(p), func(still func() bool) {
+				if err := p.discard(ctx, still); err != nil {
 					n.Log.Warn("cannot remove the folder of a finished unit", "branch", branch, "error", err)
 				}
-			})
-			if over {
+			}) {
 				continue
 			}
 			others = append(others, p)
@@ -68,7 +64,7 @@ func (n *Node) sweep(ctx context.Context, held []string) {
 			free, err := freeSpace(n.runs())
 			return free < n.MinFree, err
 		}, func(p place) (moved bool, err error) {
-			n.alone(p, func(bool) { moved, err = p.moveOut(ctx) })
+			n.alone(p, n.waits(p), func(still func() bool) { moved, err = p.moveOut(ctx, still) })
 			return moved, err
 		})
 		if err != nil {
@@ -80,23 +76,38 @@ func (n *Node) sweep(ctx context.Context, held []string) {
 	})
 }
 
-// alone calls clean while no agent can start in a unit's folder, and not at all
-// when the unit has one. A sweep can take long, so for each folder it goes by
-// what the server has said last.
-func (n *Node) alone(p place, clean func(finished bool)) {
+// over and waits are what a sweep asks before it removes everything of a unit,
+// or what can be made again. Both go by the server's last answer, and need mu.
+func (n *Node) over(p place) func() bool {
+	return func() bool { return n.finished[p] && !n.busy[p] }
+}
+
+func (n *Node) waits(p place) func() bool {
+	return func() bool { return !n.busy[p] }
+}
+
+// alone calls clean when it may, and lets no agent start in the unit's folder
+// meanwhile. The server can need the unit again before clean has removed
+// anything, so clean asks once more whether it still may.
+func (n *Node) alone(p place, may func() bool, clean func(still func() bool)) bool {
 	n.mu.Lock()
-	busy, finished := n.busy[p], n.finished[p]
-	if !busy {
+	ok := may()
+	if ok {
 		n.cleaning = p
 	}
 	n.mu.Unlock()
-	if busy {
-		return
+	if !ok {
+		return false
 	}
-	clean(finished)
+	clean(func() bool {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		return may()
+	})
 	n.mu.Lock()
 	n.cleaning = place{}
 	n.mu.Unlock()
+	return true
 }
 
 // makeRoom removes what waiting units can make again while the disk is nearly
@@ -128,12 +139,15 @@ func freeSpace(folder string) (int64, error) {
 
 // discard removes everything of a finished unit, and first ends what a node
 // that crashed has left running there.
-func (p place) discard(ctx context.Context) error {
+func (p place) discard(ctx context.Context, still func() bool) error {
 	held, err := p.claim(ctx)
 	if err != nil {
 		return err
 	}
 	defer held.Close()
+	if !still() {
+		return nil
+	}
 	if p.ownTmp() != nil {
 		// Without the other folder, nobody would find this one again.
 		if err := remove(p.tmp()); err != nil {
@@ -147,7 +161,7 @@ func (p place) discard(ctx context.Context) error {
 // have downloaded, and the folders that the project's .gitignore names. The task
 // tells the agent to keep nothing else there. Removing it can take long, and the
 // unit's next run need not wait for that.
-func (p place) moveOut(ctx context.Context) (moved bool, err error) {
+func (p place) moveOut(ctx context.Context, still func() bool) (moved bool, err error) {
 	held, err := lock.Take(p.lock())
 	if errors.Is(err, lock.ErrHeld) {
 		return false, nil
@@ -166,6 +180,9 @@ func (p place) moveOut(ctx context.Context) (moved bool, err error) {
 	}
 	if files, _ := os.ReadDir(p.cache()); len(files) > 0 {
 		out, gone = append(out, p.cache()), append(gone, "what package managers keep outside your checkout")
+	}
+	if !still() {
+		return false, err
 	}
 	// The agent hears of it even when the node ends halfway.
 	if err := errors.Join(p.note(gone), os.MkdirAll(p.trash(), 0o700)); err != nil {

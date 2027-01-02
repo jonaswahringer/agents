@@ -19,6 +19,7 @@ import (
 
 	"github.com/jonaswahringer/delta-flume/src/internal/api"
 	"github.com/jonaswahringer/delta-flume/src/internal/client"
+	"github.com/jonaswahringer/delta-flume/src/internal/lock"
 	"github.com/jonaswahringer/delta-flume/src/internal/output"
 	"github.com/jonaswahringer/delta-flume/src/internal/repo"
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
@@ -600,7 +601,7 @@ func TestFinishedUnits(t *testing.T) {
 func TestASweepAndAnAgent(t *testing.T) {
 	t.Parallel()
 	s := new(server)
-	n := &Node{Config: Config{Server: s, Runner: shell{}, Folder: t.TempDir(), Capacity: 2, MinFree: 1 << 62, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}, wake: make(chan struct{}, 1)}
+	n := &Node{Config: Config{Server: s, Runner: shell{}, Folder: t.TempDir(), Capacity: 2, MinFree: 1 << 62, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}, wake: make(chan struct{}, 1), mayAsk: true}
 	n.clones = newClones(n.Folder)
 	defer n.stopAll()
 	sync := func(finished []string, work ...api.Work) {
@@ -612,29 +613,28 @@ func TestASweepAndAnAgent(t *testing.T) {
 	}
 	work := api.Work{Run: api.Run{Run: 1}, Branch: "vessel/v/i/a-1", Repo: filepath.Join(n.Folder, "none")}
 	p := n.place(work.Branch)
-	// finds says what a sweep finds that comes to the folder now.
-	finds := func() (found string) {
-		n.alone(p, func(finished bool) { found = fmt.Sprint("finished: ", finished) })
-		return found
-	}
-	sync([]string{work.Branch})
-	if got := finds(); got != "finished: true" {
-		t.Errorf("a finished unit: %q", got)
-	}
-	sync(nil)
-	if got := finds(); got != "finished: false" {
-		t.Errorf("the server has taken it back: %q", got)
-	}
-
-	// The server can have a unit as running and be unable to say what to do.
-	sync([]string{work.Branch}, work)
-	if got := finds(); got != "" {
-		t.Errorf("a unit that waits for its task: %q", got)
-	}
 	other := t.TempDir()
 	if err := errors.Join(os.MkdirAll(filepath.Join(p.cache(), "x"), 0o700), os.Mkdir(filepath.Join(other, "trash"), 0o700), os.Symlink(other, filepath.Join(n.runs(), "v_i_link-1"))); err != nil {
 		t.Fatal(err)
 	}
+	// expect says what a sweep may remove that comes to the folder now.
+	expect := func(when string, all, downloads bool) {
+		t.Helper()
+		nothing := func(func() bool) {}
+		if a, d := n.alone(p, n.over(p), nothing), n.alone(p, n.waits(p), nothing); a != all || d != downloads {
+			t.Errorf("%s: a sweep may remove everything: %v, the downloads: %v", when, a, d)
+		}
+	}
+	sync([]string{work.Branch})
+	expect("a finished unit", true, true)
+	sync([]string{"vessel/v_i/a-1"})
+	expect("another name for the same folder", false, true)
+	sync(nil)
+	expect("the server has taken it back", false, true)
+
+	// The server can have a unit as running and be unable to say what to do.
+	sync([]string{work.Branch}, work)
+	expect("a unit that waits for its task", false, false)
 	n.swept = time.Time{}
 	n.sweep(t.Context(), n.held())
 	n.sweeping.Wait()
@@ -645,9 +645,35 @@ func TestASweepAndAnAgent(t *testing.T) {
 		t.Error("a sweep went through a link")
 	}
 
+	// The server needs the unit again after a sweep has come to its folder.
+	again := func(still func() bool) func() bool {
+		return func() bool {
+			if _, err := lock.Take(p.lock()); !errors.Is(err, lock.ErrHeld) {
+				t.Errorf("it asks before it has the folder: %v", err)
+			}
+			sync(nil, work)
+			return still()
+		}
+	}
+	sync([]string{work.Branch})
+	n.alone(p, n.over(p), func(still func() bool) {
+		if err := p.discard(t.Context(), again(still)); err != nil {
+			t.Error(err)
+		}
+	})
+	sync(nil)
+	n.alone(p, n.waits(p), func(still func() bool) {
+		if moved, err := p.moveOut(t.Context(), again(still)); moved || err != nil || p.missing() != "" {
+			t.Errorf("moved: %v, %v; the agent hears %q", moved, err, p.missing())
+		}
+	})
+	if !there(filepath.Join(p.cache(), "x")) {
+		t.Error("a unit that is needed again has lost something")
+	}
+
 	sync(nil)
 	work.Task = "true"
-	n.alone(p, func(bool) {
+	n.alone(p, n.waits(p), func(func() bool) {
 		sync(nil, work)
 		if len(n.all()) != 0 {
 			t.Error("an agent started in a folder that a sweep is in")
@@ -658,9 +684,7 @@ func TestASweepAndAnAgent(t *testing.T) {
 		t.Error("it does not start after the sweep")
 	}
 	sync([]string{work.Branch}) // it still has a moment to go
-	if got := finds(); got != "" {
-		t.Errorf("an agent is there: %q", got)
-	}
+	expect("an agent is there", false, false)
 }
 
 // TestAnOlderServer: a node gets its work from one, whichever is updated first.
@@ -761,7 +785,7 @@ func TestMakeRoom(t *testing.T) {
 			}
 			defer held.Close()
 			looks := 0
-			moveOut := func(p place) (bool, error) { return p.moveOut(t.Context()) }
+			moveOut := func(p place) (bool, error) { return p.moveOut(t.Context(), func() bool { return true }) }
 			cleared, err := makeRoom(t.Context(), waiting, func() (bool, error) { looks++; return looks <= tc.full, nil }, moveOut)
 			if err != nil || cleared != 4-len(tc.left) {
 				t.Errorf("cleared %d units: %v", cleared, err)

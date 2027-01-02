@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -257,7 +258,9 @@ func (n *Node) sync(ctx context.Context) error {
 	defer n.mu.Unlock()
 	n.busy, n.finished = map[place]bool{}, map[place]bool{}
 	for _, branch := range plan.Finished {
-		n.finished[n.place(branch)] = true
+		if slices.Contains(report.Holds, branch) { // other names can lead to the same folder
+			n.finished[n.place(branch)] = true
+		}
 	}
 	var kept []*agent
 	for _, a := range n.agents {
