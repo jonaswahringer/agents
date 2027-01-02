@@ -1,0 +1,48 @@
+#!/bin/sh
+# Stands in for Claude Code. What it does follows from what it is told, so it
+# does the same again when it is started again.
+here="$(dirname "$0")"
+if [ "$1" = --version ]; then echo "2.1.999 (Claude Code)"; exit; fi
+trace() { echo "$*" >>"$here/trace"; }
+told="$(cat)"
+says() { case "$told" in *"$1"*) return 0 ;; esac; return 1; }
+role=writer session= how=begins
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --json-schema) role=reviewer ;;
+    --session-id) session="$2" ;;
+    --resume) session="$2" how="goes on with" ;;
+  esac
+  shift
+done
+echo '{"type":"system","subtype":"init"}'
+
+if [ "$role" = reviewer ]; then
+  trace "reviewer begins"
+  sleep 0.3
+  problems='"greeting: there is no test for it"'
+  if says "+a test"; then problems=; fi
+  echo '{"type":"result","is_error":false,"structured_output":{"problems":['"$problems"'],"remarks":["it is short"]}}'
+  exit
+fi
+
+mkdir -p "$HOME/.claude/projects/x" && : >"$HOME/.claude/projects/x/$session.jsonl"
+if says "ask me first"; then flume ask --question "What should it say?"; exit; fi
+round=1
+if says "found this:"; then round=2; fi
+if says "there is no test"; then round=3; fi
+# A session remembers what it was told first.
+if says "never get it right"; then : >"$here/never-$session"; fi
+if [ -e "$here/never-$session" ]; then round=1; fi
+trace "writer $round $how $session"
+sleep 0.2
+case $round in
+  1) echo helo >greeting ;;
+  2) echo hello >greeting ;;
+  3) printf 'hello\na test\n' >greeting ;;
+esac
+git add greeting && git commit -q --allow-empty -m "round $round"
+trace "writer $round commits"
+sleep 0.2
+echo "It greets now." | flume pr --title "Say hello" --body-file - && flume done
+echo '{"type":"result","is_error":false,"result":""}'

@@ -56,6 +56,7 @@ Compare AGENTS.md, `.gitignore` and `.delta-flume/vessels/README.md` with what t
 | Need | Check | Goes in |
 |---|---|---|
 | Build and test commands | They run without prompts, from a clean clone. | AGENTS.md |
+| Check | One command checks a change. Once everything is installed, it passes without any network or local server, in less than 10 minutes. | `check` in the instance file |
 | Runtime check | One named check proves the app works, beyond the tests. | AGENTS.md |
 | Off-limits | Generated, vendored, or externally owned files are named. | AGENTS.md |
 | Env vars and secrets | Each is named, with where it comes from. | AGENTS.md if every agent needs it, otherwise `.delta-flume/vessels/README.md` |

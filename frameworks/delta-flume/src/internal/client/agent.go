@@ -49,14 +49,17 @@ func (a *Agent) Ask(ctx context.Context, question string) error {
 	return a.client.call(ctx, quick, http.MethodPost, api.AgentAsk, api.Question{Question: question}, nil)
 }
 
-// PR opens the unit's pull request or updates it, and returns its address.
-func (a *Agent) PR(ctx context.Context, c api.Change) (string, error) {
-	return a.handIn(ctx, api.AgentPR, c)
+// PR gives the node a change. Its pull request is opened or updated once the
+// change has been checked and reviewed.
+func (a *Agent) PR(ctx context.Context, c api.Change) error {
+	return a.client.call(ctx, slow, http.MethodPost, api.AgentPR, c, nil)
 }
 
 // Report publishes a report and returns its address.
 func (a *Agent) Report(ctx context.Context, d api.Document) (string, error) {
-	return a.handIn(ctx, api.AgentReport, d)
+	var link api.Link
+	err := a.client.call(ctx, slow, http.MethodPost, api.AgentReport, d, &link)
+	return link.URL, err
 }
 
 // Vessels are the vessels that work can go to.
@@ -67,10 +70,4 @@ func (a *Agent) Vessels(ctx context.Context) (all []api.Vessel, err error) {
 // Propose proposes to hand in work for another vessel.
 func (a *Agent) Propose(ctx context.Context, to unit.Route) error {
 	return a.client.call(ctx, quick, http.MethodPost, api.AgentPropose, to, nil)
-}
-
-func (a *Agent) handIn(ctx context.Context, path string, in any) (string, error) {
-	var link api.Link
-	err := a.client.call(ctx, slow, http.MethodPost, path, in, &link)
-	return link.URL, err
 }

@@ -1,0 +1,13 @@
+#!/bin/sh
+# Stands in for GitHub's gh, and knows one pull request.
+here="$(dirname "$0")"
+case "$1 $2" in
+  "pr list") cat "$here/url" 2>/dev/null || true ;;
+  "pr create" | "pr edit")
+    cat >"$here/body"
+    echo https://github.com/test/tiro/pull/1 >"$here/url"
+    echo "$*" >>"$here/gh.log"
+    sleep 0.3 # it has happened, and the node does not know yet
+    cat "$here/url" ;;
+  *) exit 1 ;;
+esac

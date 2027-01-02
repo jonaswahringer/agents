@@ -89,13 +89,11 @@ func (n *Node) prepare(ctx context.Context, a *agent, place place) error {
 
 // env is everything in the agent's environment. The node's own environment
 // stays out of it, because it can hold secrets.
-func (n *Node) env(a *agent, place place) []string {
+func (n *Node) env(place place) []string {
 	env := []string{
 		"PATH=" + n.bin + string(os.PathListSeparator) + os.Getenv("PATH"),
 		"TERM=dumb",
 		"TMPDIR=" + place.tmp(),
-		"DELTA_FLUME_AGENT=http://" + n.address,
-		"DELTA_FLUME_PASS=" + a.pass,
 		// The agent cannot read git's settings on this machine.
 		"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
 		// These two cannot download anything by themselves. See relay.

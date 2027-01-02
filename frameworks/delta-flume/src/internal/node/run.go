@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -10,14 +11,13 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/lock"
 )
 
-// run works on one run until its agent is gone, and says why it ended. The
-// server ignores that when the agent has said itself that it was finished.
+// run works on one run until nothing of it is left, and says why it ended. The
+// server ignores that when it has heard already how the run ended.
 func (n *Node) run(ctx context.Context, a *agent) (reason string) {
 	place := n.place(a.Branch)
 	held, err := place.claim(ctx)
@@ -44,24 +44,20 @@ func (n *Node) run(ctx context.Context, a *agent) (reason string) {
 		case <-time.After(time.Duration(try) * pause):
 		}
 	}
-	watched, giveUp := context.WithCancelCause(ctx)
-	defer giveUp(nil)
-	go watch(watched, giveUp, place.log(), n.Silence, time.Duration(a.Allowance)*minute)
-	output, err := n.work(watched, a, place, held)
-	switch problem := n.Runner.Problem(output); {
-	case a.hasSaid():
-		return "the agent said how it ended"
+	if err := a.begin(place.steps(), sum(a.Update)); err != nil {
+		return err.Error()
+	}
+	switch err := n.lead(ctx, a, place, held); {
 	case ctx.Err() != nil:
 		return errStopped.Error()
-	case watched.Err() != nil:
-		return context.Cause(watched).Error()
-	case problem != "":
-		return "the agent stopped: " + problem
 	case err != nil:
-		return "the agent stopped: " + err.Error()
+		return err.Error()
 	}
-	return "the agent stopped without saying that it was finished"
+	return "the server has heard how it ended"
 }
+
+// sum tells two texts apart.
+func sum(text string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(text))) }
 
 const (
 	// tries is how often a run is prepared, because origin can be away for a
@@ -69,55 +65,6 @@ const (
 	tries = 3
 	pause = 15 * time.Second
 )
-
-// grace is how long an agent gets to end by itself when it is stopped.
-var grace = 10 * time.Second
-
-// work starts the agent, waits for its end and returns what it printed.
-func (n *Node) work(ctx context.Context, a *agent, place place, held *os.File) (output []byte, err error) {
-	log, err := os.OpenFile(place.log(), os.O_CREATE|os.O_APPEND|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	defer log.Close()
-	from, err := log.Seek(0, io.SeekEnd)
-	if err != nil {
-		return nil, err
-	}
-	read, write := n.folders(a, place)
-	cmd, err := n.Runner.Command(Job{
-		Folder: place.folder, Repo: place.repo(), Task: a.Task, Update: a.Update + place.missing(),
-		Env: n.env(a, place), Temp: place.tmp(), MayRead: read, MayWrite: write, Private: n.Private,
-		Reach: []string{n.address, n.packages}, ReadsWeb: a.ReadsWeb,
-	})
-	if err != nil {
-		return nil, err
-	}
-	cmd.Stdout, cmd.Stderr = log, log
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // it has no terminal, even when the node has one
-	cmd.ExtraFiles = []*os.File{held}                    // so the lock lasts as long as the agent
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-	os.Remove(place.notes()) // the agent knows now
-	ended := make(chan error, 1)
-	go func() { ended <- cmd.Wait() }()
-	select {
-	case err = <-ended:
-	case <-ctx.Done():
-		syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
-		select {
-		case <-ended:
-		case <-time.After(grace):
-		}
-		err = errStopped
-	}
-	syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-	output, readErr := io.ReadAll(io.NewSectionReader(log, from, maxOutput))
-	return output, errors.Join(err, readErr)
-}
-
-const maxOutput = 256 << 20
 
 // place is a unit's folder on this machine. It stays from one run to the next,
 // so an agent finds its work again.
@@ -142,6 +89,11 @@ func (p place) lock() string  { return filepath.Join(p.folder, "lock") }
 func (p place) log() string   { return filepath.Join(p.folder, "log") }
 func (p place) repo() string  { return filepath.Join(p.folder, "repo") }
 func (p place) cache() string { return filepath.Join(p.folder, "cache") }
+
+// steps says how far the unit is, and report is a report that was handed in. No
+// agent can read or change them, because both are outside its folders.
+func (p place) steps() string             { return filepath.Join(p.folder, "steps.json") }
+func (p place) report(name string) string { return filepath.Join(p.folder, "reports", name) }
 
 // claim takes the folder, and ends what is still running there: an agent that
 // a crashed node has left, or something that such an agent has started.

@@ -62,7 +62,7 @@ func newWorld(t *testing.T) *world {
 	t.Cleanup(func() { db.Close() })
 	v1 := vessel.Ref{Type: "maintenance", Version: 1}
 	w := &world{T: t, db: db, now: time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC), instances: map[string]vessel.Instance{
-		"dependencies": {Vessel: v1, Allowance: time.Hour, Text: "keep packages new"},
+		"dependencies": {Vessel: v1, Allowance: time.Hour, Check: "npm test", Text: "keep packages new"},
 		"app":          {Vessel: v1, Allowance: time.Hour, Needs: []string{"macos"}},
 	}}
 	w.restart()
@@ -154,10 +154,10 @@ func TestNodesTakeTheirTurns(t *testing.T) {
 	w.sync("tower", api.Report{Capacity: 5, Has: linux}, "b")
 
 	one := work[0]
-	if one.Run.Run != 1 || one.Repo != "origin" || one.Branch != key("dependencies", "b").Branch(1) || one.Allowance != 60 {
+	if one.Run.Run != 1 || one.Repo != "origin" || one.Branch != key("dependencies", "b").Branch(1) || one.Allowance != 60 || one.Check != "npm test" {
 		t.Errorf("got %+v", one)
 	}
-	for _, part := range []string{"the rules", "keep packages new", "update it", "about 60 minutes", one.Branch, one.Key.String()} {
+	for _, part := range []string{"the rules", "keep packages new", "update it", "about 60 minutes", `which is "npm test"`, "start no review of your own", one.Branch, one.Key.String()} {
 		if !strings.Contains(one.Task, part) {
 			t.Errorf("the task does not have %q:\n%s", part, one.Task)
 		}

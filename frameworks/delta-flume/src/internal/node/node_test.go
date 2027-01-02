@@ -1,6 +1,7 @@
 package node
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -22,6 +23,7 @@ import (
 	"github.com/jonaswahringer/delta-flume/src/internal/lock"
 	"github.com/jonaswahringer/delta-flume/src/internal/output"
 	"github.com/jonaswahringer/delta-flume/src/internal/repo"
+	"github.com/jonaswahringer/delta-flume/src/internal/steps"
 	"github.com/jonaswahringer/delta-flume/src/internal/unit"
 )
 
@@ -53,7 +55,7 @@ func TestMain(m *testing.M) {
 	case "pr":
 		var pack []byte
 		if pack, err = repo.Pack(ctx, "."); err == nil {
-			url, err = a.PR(ctx, api.Change{Title: os.Args[2], Body: os.Args[3], Pack: pack})
+			err = a.PR(ctx, api.Change{Title: os.Args[2], Body: os.Args[3], Pack: pack})
 		}
 	case "vessels":
 		var all []api.Vessel
@@ -164,16 +166,51 @@ func (s *server) list(w ...api.Work) {
 
 // shell is a runner whose agents are shell scripts. The task is the script,
 // and an agent that goes on gets the update as a script.
-type shell struct{}
+type shell struct {
+	// next is the script of every agent that goes on, if there is one. It can
+	// read the update then.
+	next string
+	// review is the script of the agent that reviews. Each line that it prints
+	// is a problem, or a remark when it starts with a dash.
+	review string
+}
 
-func (shell) Command(job Job) (*exec.Cmd, error) {
+func (s shell) Review(job Job) (*exec.Cmd, error) {
+	cmd := exec.Command("sh", "-c", s.review)
+	cmd.Dir, cmd.Env, cmd.Stdin = job.Repo, job.Env, strings.NewReader(job.Task)
+	return cmd, nil
+}
+
+func (shell) Verdict(output []byte) (v Verdict, err error) {
+	for line := range strings.Lines(string(output)) {
+		line = strings.TrimSpace(line)
+		if line == "no verdict" {
+			return v, errors.New(line)
+		}
+		if remark, ok := strings.CutPrefix(line, "-"); ok {
+			v.Remarks = append(v.Remarks, remark)
+		} else {
+			v.Problems = append(v.Problems, line)
+		}
+	}
+	return v, nil
+}
+
+// Check has no wall. See the tests of wall.
+func (shell) Check(job Job, command string) (*exec.Cmd, error) {
+	cmd := exec.Command("sh", "-c", command)
+	cmd.Dir, cmd.Env = job.Repo, job.Env
+	return cmd, nil
+}
+
+func (s shell) Write(job Job) (*exec.Cmd, error) {
 	script := job.Task
 	session := filepath.Join(job.Folder, "session")
 	if _, err := os.Stat(session); err == nil {
-		script = job.Update
+		script = cmp.Or(s.next, job.Update)
 	}
 	cmd := exec.Command("sh", "-c", script)
-	cmd.Dir, cmd.Env = job.Repo, job.Env
+	cmd.Dir, cmd.Env, cmd.Stdin = job.Repo, job.Env, strings.NewReader(job.Update)
 	return cmd, os.WriteFile(session, nil, 0o600)
 }
 
@@ -183,13 +220,20 @@ func (shell) Problem(output []byte) string {
 }
 
 // services are a place for pull requests and one for reports.
-type services struct{}
-
-func (services) Propose(_ context.Context, p output.Proposal) (string, error) {
-	return "https://pr/" + p.Base + "/" + p.Title + "/" + p.Body, nil
+type services struct {
+	mu   sync.Mutex
+	body string // of the last pull request
 }
 
-func (services) Publish(_ context.Context, path string) (string, error) {
+func (s *services) Propose(_ context.Context, p output.Proposal) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.body = p.Body
+	body, _, _ := strings.Cut(p.Body, "\n")
+	return "https://pr/" + p.Base + "/" + p.Title + "/" + body, nil
+}
+
+func (*services) Publish(_ context.Context, path string) (string, error) {
 	text, err := os.ReadFile(path)
 	return "https://report/" + filepath.Base(path) + "/" + string(text), err
 }
@@ -200,6 +244,8 @@ type world struct {
 	folder, origin string
 	silence        time.Duration
 	minFree        int64
+	runner         shell
+	services       services
 	stop           func()
 }
 
@@ -229,7 +275,7 @@ func (w *world) start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	ended := make(chan error, 1)
 	go func() {
-		ended <- Run(ctx, Config{Server: w.server, Runner: shell{}, PullRequests: services{}, Reports: services{}, Folder: w.folder, Capacity: 2, Every: 20 * time.Millisecond, Silence: w.silence, MinFree: w.minFree, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		ended <- Run(ctx, Config{Server: w.server, Runner: w.runner, PullRequests: &w.services, Reports: &w.services, Folder: w.folder, Capacity: 2, Every: 20 * time.Millisecond, Silence: w.silence, MinFree: w.minFree, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	}()
 	w.stop = sync.OnceFunc(func() {
 		cancel()
@@ -263,7 +309,7 @@ func (w *world) hears(want ...string) {
 }
 
 func (w *world) until(is func() bool) bool {
-	for range 1500 {
+	for range 6000 {
 		if is() {
 			return true
 		}
@@ -301,9 +347,11 @@ func TestOneThingGetsStuck(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	w.chokes = "stuck.html"
-	stuck := w.one("a", 1, `flume report stuck.html text; flume done; echo > said`, "")
+	stuck := w.one("a", 1, `flume report stuck.html text; flume done`, "")
 	w.list(stuck)
-	w.file(filepath.Join(w.folder, "runs", strings.ReplaceAll(strings.TrimPrefix(stuck.Branch, "vessel/"), "/", "_"), "repo", "said"))
+	if !w.until(func() bool { p, _ := steps.Load(w.at(stuck).steps()); return p.Next == steps.HandIn }) {
+		t.Fatal("the agent did not get as far")
+	}
 	w.list(stuck, w.one("b", 1, `flume done`, ""))
 	w.hears("done")
 	w.mu.Lock()
@@ -443,11 +491,8 @@ func TestHandingIn(t *testing.T) {
 	say := func(what string) string { return "{ " + what + "; } > '" + out + "' 2>&1; flume done" }
 	commit := `echo mine > b; git add b; git commit -qm mine; `
 
-	w.list(w.one("a", 1, commit+`flume report r.html text; `+say(`flume pr title body`), ""))
+	w.list(w.one("a", 1, commit+`flume pr title body; `+say(`flume report r.html text`), ""))
 	w.hears("report: https://report/r.html/text", "pull_request: https://pr/main/title/body", "done")
-	if got := w.file(out); got != "https://pr/main/title/body" {
-		t.Errorf("the agent got %q", got)
-	}
 	branch := w.one("a", 1, "", "").Branch
 	if got := w.sh("git show '" + branch + "':b; git branch | wc -l"); strings.Join(strings.Fields(got), " ") != "mine 2" {
 		t.Errorf("origin has %q", got)
@@ -490,14 +535,32 @@ func TestHandingIn(t *testing.T) {
 	w.hears("pull_request: https://pr/main/title/body", "done")
 }
 
-func TestNothingAfterTheEnd(t *testing.T) {
-	a := &agent{Work: api.Work{Outputs: []string{output.Report}}}
-	heard := func(context.Context) error { return nil }
-	if err := errors.Join(a.may(output.Report), a.says(t.Context(), heard, false), a.may(output.Report), a.says(t.Context(), heard, true)); err != nil {
+// TestOnlyInItsTurn: an agent can say something only while it writes, and
+// nothing after the last.
+func TestOnlyInItsTurn(t *testing.T) {
+	a := &agent{Work: api.Work{Outputs: []string{output.Report}}, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	if err := a.begin(filepath.Join(t.TempDir(), "steps.json"), "told"); err != nil {
 		t.Fatal(err)
 	}
-	if a.may(output.Report) != errSaid || a.says(t.Context(), heard, false) != errSaid || a.says(t.Context(), heard, true) != errSaid {
-		t.Error("the agent can say more after the last")
+	nothing := func(*steps.Progress) {}
+	refused := func(when string) {
+		t.Helper()
+		if a.may(output.Report) != errSaid || a.says(nothing, false) != errSaid || a.says(nothing, true) != errSaid {
+			t.Errorf("%s: it was taken", when)
+		}
+	}
+	refused("before its turn")
+	first := a.listen().pass
+	if err := errors.Join(a.may(output.Report), a.says(nothing, false), a.may(output.Report), a.says(nothing, true)); err != nil || !a.has(first) {
+		t.Fatal(err)
+	}
+	refused("after the last")
+	a.silence()
+	if a.has(first) || a.has("") {
+		t.Error("a pass works when nobody has a turn")
+	}
+	if second := a.listen().pass; a.has(first) || !a.has(second) {
+		t.Error("the pass of an earlier turn works")
 	}
 }
 
@@ -902,7 +965,7 @@ func TestLimit(t *testing.T) {
 	}()
 	var why error
 	began := time.Now()
-	watch(ctx, func(err error) { why = err }, log, Silence, 400*time.Millisecond)
+	watch(ctx, func(err error) { why = err }, log, Silence, 400*time.Millisecond, 0)
 	stop()
 	if took := time.Since(began); took < 600*time.Millisecond || why == nil || !strings.Contains(why.Error(), "it worked for 600ms") {
 		t.Errorf("after %s: %v", took, why)
@@ -911,7 +974,7 @@ func TestLimit(t *testing.T) {
 	// Without an allowance only silence counts, and the end of the run ends it.
 	short, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
 	defer cancel()
-	watch(short, func(err error) { t.Errorf("gave up: %v", err) }, log, Silence, 0)
+	watch(short, func(err error) { t.Errorf("gave up: %v", err) }, log, Silence, 0, time.Hour)
 }
 
 func TestSpell(t *testing.T) {

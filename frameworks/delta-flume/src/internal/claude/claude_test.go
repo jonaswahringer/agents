@@ -43,11 +43,11 @@ func TestFindRefusesAnOldVersion(t *testing.T) {
 	}
 }
 
-func TestCommandGoesOnWithASession(t *testing.T) {
+func TestWriteGoesOnWithASession(t *testing.T) {
 	j := job(t)
 	start := func(want, flag string) (session string) {
 		t.Helper()
-		cmd, err := Runner{Program: "/bin/claude"}.Command(j)
+		cmd, err := Runner{Program: "/bin/claude"}.Write(j)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -79,7 +79,7 @@ func TestCommandGoesOnWithASession(t *testing.T) {
 // Claude Code keeps to them can only be tried with a real one.
 func TestTheWall(t *testing.T) {
 	j := job(t)
-	cmd, err := Runner{Program: "/bin/claude"}.Command(j)
+	cmd, err := Runner{Program: "/bin/claude"}.Write(j)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestOnlySomeReadTheWeb(t *testing.T) {
 	j := job(t)
 	for _, reads := range []bool{false, true} {
 		j.ReadsWeb = reads
-		cmd, err := Runner{Program: "/bin/claude"}.Command(j)
+		cmd, err := Runner{Program: "/bin/claude"}.Write(j)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -180,6 +180,65 @@ func TestOnlySomeReadTheWeb(t *testing.T) {
 		if h := got.Hooks.PreToolUse; len(h) != 1 || h[0].Matcher != "WebFetch" || !strings.HasSuffix(h[0].Hooks[0].Command, "check-web || exit 2") {
 			t.Errorf("nothing checks the pages: %s", text)
 		}
+	}
+}
+
+// TestTheReviewer: it starts from nothing, and has no tool that changes or runs
+// something.
+func TestTheReviewer(t *testing.T) {
+	j := job(t)
+	for reads, tools := range map[bool]string{false: "Read,Glob,Grep", true: "Read,Glob,Grep,WebSearch,WebFetch"} {
+		j.ReadsWeb = reads
+		cmd, err := Runner{Program: "/bin/claude"}.Review(j)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prompt, _ := io.ReadAll(cmd.Stdin)
+		args := strings.Join(cmd.Args, "\x00")
+		if string(prompt) != "the task" || !strings.Contains(args, "--tools\x00"+tools+"\x00") || !strings.Contains(args, "--no-session-persistence") || strings.Contains(args, "--session-id") {
+			t.Errorf("got %q with %q", prompt, cmd.Args)
+		}
+		i := slices.Index(cmd.Args, "--json-schema")
+		if i < 0 || !json.Valid([]byte(cmd.Args[i+1])) {
+			t.Errorf("the form of the verdict is missing or broken: %q", cmd.Args)
+		}
+		text, err := os.ReadFile(filepath.Join(j.Folder, "claude.json"))
+		if err != nil || strings.Contains(string(text), `"Write"`) || strings.Contains(string(text), `"Bash"`) {
+			t.Errorf("its settings: %s, %v", text, err)
+		}
+	}
+}
+
+func TestVerdict(t *testing.T) {
+	for output, want := range map[string]string{
+		`{"type":"system"}` + "\n" + `{"type":"result","result":"","structured_output":{"problems":["a","b"],"remarks":["c"]}}`: "[a b] [c] <nil>",
+		`{"type":"result","structured_output":{"problems":[],"remarks":[]}}`:                                                    "[] [] <nil>",
+		`{"type":"result","structured_output":{"problems":[]}}`:                                                                 "[] [] its verdict does not have the form it was asked for",
+		`{"type":"result","result":"looks good"}`:                                                                               "[] [] its verdict does not have the form it was asked for",
+		`{"type":"result","is_error":true,"result":"You've hit your limit"}`:                                                    "[] [] You've hit your limit",
+		"Error: no space left": "[] [] Error: no space left",
+		`{"type":"assistant"}`: "[] [] it ended without a verdict",
+	} {
+		v, err := Runner{}.Verdict([]byte(output))
+		if got := fmt.Sprint(v.Problems, v.Remarks, err); got != want {
+			t.Errorf("%s: got %s, want %s", output, got, want)
+		}
+	}
+}
+
+// TestCheck: it runs in the checkout and behind the wall of the agent, and may
+// write there.
+func TestCheck(t *testing.T) {
+	j := job(t)
+	cmd, err := Runner{}.Check(j, "npm test")
+	if err != nil {
+		t.Skip(err) // no bubblewrap
+	}
+	if args := strings.Join(cmd.Args, "\n"); cmd.Dir != j.Repo || !strings.HasSuffix(args, "\n/bin/sh\n-c\nnpm test") || !strings.Contains(args, os.Getenv("HOME")) || !slices.Equal(cmd.Env, j.Env) {
+		t.Errorf("got %q in %s", cmd.Args, cmd.Dir)
+	}
+	if w := wallFor(j, j.Repo); !slices.Equal(w.Writable, append([]string{j.Repo}, j.MayWrite...)) || slices.Contains(w.Open, j.Folder) {
+		t.Errorf("the wall is %+v", w)
 	}
 }
 

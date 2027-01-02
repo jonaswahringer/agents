@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"go.yaml.in/yaml/v3"
@@ -103,6 +104,9 @@ type Instance struct {
 	// runs with the project's secrets as soon as it is pushed, before a human
 	// has seen it.
 	MayChangeCI bool
+	// Check is the project's own command that checks a change, such as npm test.
+	// Only the default branch counts, so an agent cannot change it for itself.
+	Check string
 	// Text is the file without its front matter. The agent gets it.
 	Text string
 }
@@ -118,6 +122,7 @@ func ParseInstance(file []byte) (i Instance, err error) {
 		Allowance int    `yaml:"allowance_minutes"`
 		Needs     words  `yaml:"needs"`
 		CI        bool   `yaml:"may_change_ci"`
+		Check     string `yaml:"check"`
 		Schedule  string `yaml:"schedule"`
 	}{Allowance: int(DefaultAllowance / time.Minute)}
 	i.Text, err = split(file, &head)
@@ -144,7 +149,7 @@ func ParseInstance(file []byte) (i Instance, err error) {
 		}
 	}
 	i.Vessel, i.Paused, i.Needs, i.MayChangeCI = *head.Vessel, head.Status == "paused", head.Needs, head.CI
-	i.Allowance = time.Duration(head.Allowance) * time.Minute
+	i.Allowance, i.Check = time.Duration(head.Allowance)*time.Minute, strings.TrimSpace(head.Check)
 	return i, nil
 }
 

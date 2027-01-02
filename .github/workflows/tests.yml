@@ -35,5 +35,14 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
 
+      # delta-flume's tests run a project's check in a sandbox. macOS has one. On
+      # Linux it is bubblewrap, which Ubuntu only lets make its own user
+      # namespace when told to.
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       # Go and Python come with the runner. Go gets the version a go.mod asks for.
       - run: /bin/bash tests/all.sh

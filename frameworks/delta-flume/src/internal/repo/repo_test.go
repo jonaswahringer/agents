@@ -95,7 +95,11 @@ func (h hands) in(guarded ...string) error {
 	if err != nil {
 		return err
 	}
-	return h.clone.Hand(h.Context(), pack, "mine", guarded)
+	commit, err := h.clone.Take(h.Context(), pack, "mine", guarded)
+	if err != nil {
+		return err
+	}
+	return h.clone.Push(h.Context(), "mine", commit, guarded)
 }
 
 func (h hands) onOrigin(want string) {
@@ -149,6 +153,48 @@ func TestHand(t *testing.T) {
 	}
 	run(t, h.agent, "checkout", "-q", "--detach")
 	hand(errDetached, "four human better first")
+}
+
+// TestPushComesLater: time passes between the two, and a lot can happen.
+func TestPushComesLater(t *testing.T) {
+	h := newHands(t)
+	human := h.checkout("human")
+	take := func() (commit string) {
+		t.Helper()
+		pack, err := Pack(t.Context(), h.agent)
+		if err == nil {
+			commit, err = h.clone.Take(t.Context(), pack, "mine", []string{".github"})
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return commit
+	}
+	push := func(commit string) error { return h.clone.Push(t.Context(), "mine", commit, []string{".github"}) }
+
+	h.commit(h.agent, "one")
+	one := take()
+	h.onOrigin("")
+	h.commit(h.agent, "two")
+	two := take()
+	if err := push(one); err != nil {
+		t.Errorf("an earlier commit: %v", err)
+	}
+	h.onOrigin("one first")
+
+	h.commit(h.origin, "ci", ".github/workflows/x.yml")
+	if err := push(two); !errors.Is(err, ErrGuarded) {
+		t.Errorf("the default branch has another workflow now: %v", err)
+	}
+	run(t, h.agent, "fetch", "-q")
+	run(t, h.agent, "merge", "-q", "-m", "merge", "origin/main")
+	merged := take()
+	h.commit(human, "human")
+	run(t, human, "push", "-qf", "origin", "mine")
+	if err := push(merged); !errors.Is(err, ErrOthers) {
+		t.Errorf("someone else has pushed meanwhile: %v", err)
+	}
+	h.onOrigin("human first")
 }
 
 func TestHandGuardsFolders(t *testing.T) {
@@ -219,7 +265,7 @@ func TestHandDoesNotTrustThePack(t *testing.T) {
 		t.Fatal(err)
 	}
 	link := []byte("gitdir: " + linked + "/.git\n")
-	if err := h.clone.Hand(t.Context(), link, "mine", nil); err == nil || strings.Contains(err.Error(), "DECOY") {
+	if _, err := h.clone.Take(t.Context(), link, "mine", nil); err == nil || strings.Contains(err.Error(), "DECOY") {
 		t.Errorf("a link: %v", err)
 	}
 	// A repository of the user's that the agent cannot read, but knows of.
@@ -231,7 +277,7 @@ func TestHandDoesNotTrustThePack(t *testing.T) {
 	for name, pack := range map[string][]byte{
 		"nothing": nil, "a link to a private one": []byte("gitdir: " + private + "/.git\n"), "a newer kind": bytes.Replace(good, []byte("v2"), []byte("v3"), 1), "cut off": good[:len(good)-30], "another branch": other, "commits it does not have": borrowed,
 	} {
-		if err := h.clone.Hand(t.Context(), pack, "mine", nil); err == nil {
+		if _, err := h.clone.Take(t.Context(), pack, "mine", nil); err == nil {
 			t.Errorf("%s: it was taken", name)
 		}
 	}

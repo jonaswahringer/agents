@@ -34,8 +34,8 @@ A vessel works on **units**, one piece of work each. Every vessel follows the sa
 Trigger ─► Queue ─► Agent: write ⇄ verify ─► Land (human) ─► Output
 ```
 
-- **The agent works alone until Land.** It repeats writing and checking until no check finds anything. If only a human can decide something, it asks and waits.
-- **Checks come before the human.** A PR whose checks fail goes back to the same agent, at most twice.
+- **The agent works alone until Land.** If only a human can decide something, it asks and waits.
+- **Checks come before the human.** The program decides what comes next, and not the agent: after writing come the project's own check and a review by a second agent. What they find goes back to the first one. A PR whose CI fails goes back too, at most twice.
 - **A human decides at Land:** accept, such as by merging, ask for changes, or turn it down. An output that needs no decision, such as a research report, skips Land.
 - **A watcher stops an agent** that goes silent or takes too long. The unit has failed, and a human can retry it.
 - **A unit has a key.** The same message for a key is dropped, and a new one goes to the same agent.
@@ -141,7 +141,7 @@ Everyone who uses the server has a **token** of their own, which you can take aw
 
 If you lose every `device` token, move `~/.delta-flume/connection.json` away on the server's machine and start the server again. It makes a new one.
 
-**A machine that runs agents** needs Claude Code 2.1.355 or newer, logged in. Connect the computer first, and then its node, which has a token of its own:
+**A machine that runs agents** needs Claude Code 2.1.355 or newer, logged in, and on Linux what its sandbox needs, which is `bubblewrap` and `socat`. Ubuntu 24.04 and newer also have to allow it, with `kernel.apparmor_restrict_unprivileged_userns=0` in a file in `/etc/sysctl.d`. Connect the computer first, and then its node, which has a token of its own:
 
 ```
 delta-flume token create --name mac-mini --kind node | delta-flume connect --with-token --server http://100.64.0.1:7420
@@ -175,21 +175,40 @@ What it can read, it could still send to a package registry, which takes uploads
 
 The demo ran with scripted models. Not tried yet: a real model, two VMs at once, CocoaPods, Swift packages and signing.
 
-**How an agent ends its work.** It has these commands, and the node carries them out with your logins:
+**How an agent hands in its work.** It has these commands, and the node carries them out with your logins:
 
 | Command | What happens |
 |---|---|
-| `flume pr` | its branch is pushed, and a PR opened or updated |
+| `flume pr` | the node takes its commits, for a PR |
 | `flume report` | its report goes to your report store |
 | `flume vessels`, `flume propose` | for triage: see where work can go, and propose a route for you to accept |
 | `flume ask` | the unit waits for your answer |
-| `flume done` | the run ends |
+| `flume done` | the agent is finished, and the node goes on |
+
+**The node decides what comes next,** in the same order every time. No agent can leave out a step:
+
+```
+write ─► verify ─► review ─► hand in ─► done
+  ▲        │          │
+  └────────┴──────────┘  something was found
+```
+
+| Step | What happens |
+|---|---|
+| Write | The agent works until it says `flume done`. What it has handed in is held back. |
+| Verify | For a PR, the node looks whether everything is committed, and runs the project's check. |
+| Review | A second agent reads the work. It knows only the task, and can change nothing. Real problems go back; small remarks go into the PR. |
+| Hand in | Exactly the commit that was reviewed is pushed and its PR opened or updated. You hear of reports and routes only now. |
+
+- **The check** is one line in the instance file, such as `check: npm test`. Only the default branch counts, so an agent cannot change it for itself. It runs in the unit's checkout, in a sandbox like the agent's but without any network, and for 10 minutes at most. Tests that start a local server fail there on a Mac, so name a check without them and leave those to CI. Without the line, the review still takes place, and the PR says that no check has run. Update the server and the nodes before you add it: an older server refuses the whole file, and an older node ignores the line.
+- **It stops when it gets no further:** the same finding twice in a row, work that comes back unchanged, or the fifth round. Then you get a question with what was found. Your answer starts new rounds, and the next review hears it.
+- **After a crash** it goes on at the step that was cut off. The node saves every finished step in `steps.json` in the unit's folder, where no agent can read or write. The same counts for `flume retry`; with a `--note`, the agent writes again first.
 
 - **Only its own:** a node pushes nothing but the unit's branch, and never over someone else's commits. An agent can hand in only what its vessel type lists.
 - **CI:** a PR that changes what runs in CI, such as `.github`, is refused unless the instance file says `may_change_ci: true`. The workflows you have still run an agent's code before you see it, so give them no secret that this code may not have.
-- **Only green PRs:** you hear of a PR once its checks are through. A failed check or a merge conflict goes back to the same agent, at most twice, and then to you with the reason.
+- **Only green PRs:** you hear of a PR once its CI is through. A failed CI check or a merge conflict goes back to the same agent, at most twice, and then to you with the reason.
 - **Logins:** PRs need the GitHub CLI `gh`, logged in, on each node and on the server's machine.
-- **Report store:** `delta-flume node --report-command "<command>"` names the program that uploads a report. It gets the file's path, and the first address it prints is where the report is. An agent wrote it, so open it as you would a page from a stranger.
+- **Report store:** `delta-flume node --report-command "<command>"` names the program that uploads a report. It does so before the review, because a PR can link to the report. It gets the file's path, and the first address it prints is where the report is. An agent wrote it, so open it as you would a page from a stranger.
 
 A trigger hands in work with one command:
 

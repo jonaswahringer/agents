@@ -20,7 +20,8 @@ import (
 // The commands here are the ones an agent uses. They talk to the node that
 // started it.
 
-const prUsage = `flume pr pushes your branch and opens its pull request, or updates the open one.
+const prUsage = `flume pr hands in your commits. After flume done they are checked and reviewed, and then your
+branch is pushed and its pull request opened, or the open one updated.
 
   --title      what changes, in one line
   --body-file  a file with the description in Markdown; - reads it from the input
@@ -44,11 +45,10 @@ func pr(ctx context.Context, c call) error {
 	if err != nil {
 		return err
 	}
-	url, err := node.PR(ctx, api.Change{Title: *title, Body: body, Pack: pack})
-	if err != nil {
+	if err := node.PR(ctx, api.Change{Title: *title, Body: body, Pack: pack}); err != nil {
 		return err
 	}
-	fmt.Fprintln(c.stdout, url)
+	fmt.Fprintln(c.stdout, "taken; its pull request is opened after flume done, once the check and the review have found nothing")
 	return nil
 }
 
@@ -133,7 +133,7 @@ func propose(ctx context.Context, c call) error {
 	if err := node.Propose(ctx, to); err != nil {
 		return err
 	}
-	fmt.Fprintln(c.stdout, "proposed", to.Key)
+	fmt.Fprintln(c.stdout, "taken:", to.Key)
 	return nil
 }
 
@@ -149,8 +149,9 @@ func (c call) read(file string) (string, error) {
 
 const doneUsage = `flume done says that you are finished with your unit, and ends your work.
 
-Hand in what you have first, such as with flume pr or flume report. If there was nothing
-to do, there is nothing to hand in.
+Hand in what you have first, such as with flume pr or flume report. It is checked and reviewed
+then, and comes back to you when something is found. If there was nothing to do, there is
+nothing to hand in.
 `
 
 func done(ctx context.Context, c call) error {

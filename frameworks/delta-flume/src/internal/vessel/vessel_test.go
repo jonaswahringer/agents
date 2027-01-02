@@ -13,10 +13,10 @@ import (
 )
 
 func TestInstance(t *testing.T) {
-	got, err := ParseInstance([]byte("---\nvessel: maintenance@2\nstatus: paused\nallowance_minutes: 30\nneeds: macos\nmay_change_ci: true\nschedule: every sunday at 05:00\n---\n\n# Docs\n\ntext\n"))
+	got, err := ParseInstance([]byte("---\nvessel: maintenance@2\nstatus: paused\nallowance_minutes: 30\nneeds: macos\nmay_change_ci: true\ncheck: npm test\nschedule: every sunday at 05:00\n---\n\n# Docs\n\ntext\n"))
 	want := Instance{
 		Vessel: Ref{"maintenance", 2}, Paused: true, Allowance: 30 * time.Minute, Needs: []string{"macos"},
-		Schedule: Schedule{often: weekly, weekday: time.Sunday, hour: 5}, MayChangeCI: true, Text: "# Docs\n\ntext\n",
+		Schedule: Schedule{often: weekly, weekday: time.Sunday, hour: 5}, MayChangeCI: true, Check: "npm test", Text: "# Docs\n\ntext\n",
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, %v; want %+v", got, err, want)

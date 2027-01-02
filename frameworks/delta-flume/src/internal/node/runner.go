@@ -3,15 +3,30 @@ package node
 import "os/exec"
 
 // Runner starts one kind of agent, such as Claude Code. The node does the
-// rest: it prepares the folder, and stops the agent.
+// rest: it prepares the folder, decides what comes next, and stops the agent.
+// Nothing that a runner starts may reach anything that the job does not name.
 type Runner interface {
-	// Command is the program that works on a job until it is finished. It goes
-	// on with the session it had in the job's folder, if there is one. The
-	// agent must not reach anything that the job does not name.
-	Command(Job) (*exec.Cmd, error)
+	// Write is an agent that works on a job until it is finished. It goes on
+	// with the session it had in the job's folder, if there is one.
+	Write(Job) (*exec.Cmd, error)
+	// Review is an agent that can only read, and always starts from nothing.
+	// Its task asks for a Verdict.
+	Review(Job) (*exec.Cmd, error)
+	// Verdict reads it from what Review printed.
+	Verdict(output []byte) (Verdict, error)
+	// Check is a command of the project's. The agent has written what it runs,
+	// so it is held back like the agent, and has no network.
+	Check(job Job, command string) (*exec.Cmd, error)
 	// Problem finds out from what the program printed why it stopped, or
 	// returns "" when it saw no problem.
 	Problem(output []byte) string
+}
+
+// Verdict is what a review came to.
+type Verdict struct {
+	// Problems have to be repaired before anyone else sees the work, and
+	// Remarks are only worth knowing.
+	Problems, Remarks []string
 }
 
 // Job is what an agent works on, and with.
@@ -24,7 +39,8 @@ type Job struct {
 	// Task is for an agent that starts from nothing, and Update for one that
 	// goes on.
 	Task, Update string
-	// Env is the whole environment of the program.
+	// Env is the whole environment of the program. Only one that writes has the
+	// pass for the flume commands in it.
 	Env []string
 	// Temp is for temporary files. It is one of MayWrite, and its path is short.
 	Temp string

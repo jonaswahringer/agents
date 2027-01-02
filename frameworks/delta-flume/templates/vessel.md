@@ -32,7 +32,7 @@ What does it cost if this waits? The trigger decides by this table:
 
 ### Verify
 
-<!-- Which checks does the agent run before a human looks, cheapest first: static analysis and tests, a runtime check, a review agent? -->
+<!-- Which checks come before a human looks, cheapest first: static analysis and tests, a runtime check, a review agent? delta-flume runs the check of the instance file and starts the review agent itself. That one reads this file too, so say what it should look for. -->
 
 ### Output
 

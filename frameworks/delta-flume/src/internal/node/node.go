@@ -4,7 +4,6 @@ package node
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"log/slog"
 	"net"
@@ -92,91 +91,10 @@ type Node struct {
 	mayAsk bool
 }
 
-// agent is one run on this machine, from the preparation of its folder on.
-type agent struct {
-	api.Work
-	pass string
-	stop context.CancelFunc
-	// over is closed when nothing of the run is left, and reason says why it
-	// ended then.
-	over   chan struct{}
-	reason string
-
-	mu sync.Mutex
-	// unsent is what the agent has said and the server has not heard yet, in
-	// order.
-	unsent []statement
-	// said is set once the agent has said how its run ended.
-	said bool
-}
-
-// statement tells the server something that an agent has said.
-type statement func(context.Context) error
-
-var errSaid = errors.New("you have already said how this run ended")
-
-// says takes in something that the agent says, and nothing more after the
-// last. When the server is away, the agent need not wait for it: tell brings it
-// there later.
-func (a *agent) says(ctx context.Context, s statement, last bool) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.said {
-		return errSaid
-	}
-	err := a.send(ctx)
-	if err == nil {
-		err = s(ctx)
-	}
-	if isRefusal(err) {
-		return err // so the agent can put it right
-	}
-	if err != nil {
-		a.unsent = append(a.unsent, s)
-	}
-	a.said = last
-	return nil
-}
-
-func (a *agent) hasSaid() bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.said
-}
-
-// tell brings the server what the agent has said, unless it knows. It fails
-// only when the server is away.
-func (a *agent) tell(ctx context.Context) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.send(ctx)
-}
-
-func (a *agent) send(ctx context.Context) error {
-	for len(a.unsent) > 0 {
-		// A refusal is the end of it too: the agent is no longer there to
-		// put it right, and the server has a reason.
-		if err := a.unsent[0](ctx); err != nil && !isRefusal(err) {
-			return err
-		}
-		a.unsent = a.unsent[1:]
-	}
-	return nil
-}
-
 // isRefusal: the server has answered, and would answer the same again.
 func isRefusal(err error) bool {
 	refused := (*client.Refused)(nil)
 	return errors.As(err, &refused)
-}
-
-func (a *agent) isOver() bool {
-	select {
-	case <-a.over:
-		return true
-	default:
-		return false
-	}
 }
 
 // loopback is another way to write 127.0.0.1. Package managers never use a
@@ -230,16 +148,8 @@ func (n *Node) sync(ctx context.Context) error {
 		report.Holds = held
 	}
 	reported := map[*agent]bool{}
-	var stuck error
 	for _, a := range n.all() {
-		over := a.isOver() // before it is told, because an agent speaks before it is over
-		if err := a.tell(ctx); err != nil {
-			// The server may only be unable to take in this one thing, so the
-			// other agents and their units must not wait for it.
-			stuck = errors.Join(stuck, err)
-			continue
-		}
-		if over {
+		if a.isOver() {
 			report.Ended = append(report.Ended, api.Ended{Run: a.Run, Reason: short(a.reason)})
 			reported[a] = true
 		}
@@ -284,7 +194,7 @@ func (n *Node) sync(ctx context.Context) error {
 		n.busy[p] = true
 	}
 	n.sweep(ctx, held)
-	return stuck
+	return nil
 }
 
 // short cuts a reason to what a person wants to read. An agent can have
@@ -301,8 +211,8 @@ func short(reason string) string {
 // start runs an agent in the background.
 func (n *Node) start(ctx context.Context, w api.Work) *agent {
 	ctx, stop := context.WithCancel(ctx)
-	a := &agent{Work: w, pass: rand.Text(), stop: stop, over: make(chan struct{})}
 	log := n.Log.With("key", w.Key.String(), "run", w.Run.Run)
+	a := &agent{Work: w, log: log, stop: stop, over: make(chan struct{})}
 	log.Info("starting")
 	go func() {
 		defer stop()

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/node"
+	"github.com/jonaswahringer/delta-flume/src/internal/wall"
 )
 
 // Runner starts Claude Code with the login it has on this machine.
@@ -53,22 +54,89 @@ func Find(ctx context.Context) (Runner, error) {
 	return Runner{Program: program}, nil
 }
 
-// Command is node.Runner's.
-func (r Runner) Command(job node.Job) (*exec.Cmd, error) {
+// Write is node.Runner's.
+func (r Runner) Write(job node.Job) (*exec.Cmd, error) {
+	session, known, err := sessionOf(job)
+	if err != nil {
+		return nil, err
+	}
+	cmd, err := r.open(job, toolsFor(job))
+	if err != nil {
+		return nil, err
+	}
+	if known {
+		cmd.Args = append(cmd.Args, "--resume", session)
+		cmd.Stdin = strings.NewReader(job.Update)
+	} else {
+		cmd.Args = append(cmd.Args, "--session-id", session)
+		cmd.Stdin = strings.NewReader(job.Task)
+	}
+	return cmd, nil
+}
+
+// Review is node.Runner's.
+func (r Runner) Review(job node.Job) (*exec.Cmd, error) {
+	tools := []string{"Read", "Glob", "Grep"}
+	if job.ReadsWeb {
+		tools = append(tools, web...)
+	}
+	cmd, err := r.open(job, tools)
+	if err != nil {
+		return nil, err
+	}
+	cmd.Args = append(cmd.Args, "--no-session-persistence", "--json-schema", verdict)
+	cmd.Stdin = strings.NewReader(job.Task)
+	return cmd, nil
+}
+
+// verdict is the form of a node.Verdict.
+const verdict = `{"type":"object","properties":{` +
+	`"problems":{"type":"array","items":{"type":"string"},"description":"what has to change before anyone else sees the work, one entry each, with the place and the reason"},` +
+	`"remarks":{"type":"array","items":{"type":"string"},"description":"what is only worth knowing, one short sentence each"}},` +
+	`"required":["problems","remarks"],"additionalProperties":false}`
+
+// Verdict is node.Runner's.
+func (Runner) Verdict(output []byte) (v node.Verdict, err error) {
+	said, plain := result(output)
+	switch {
+	case said == nil && plain != "":
+		return v, errors.New(plain)
+	case said == nil:
+		return v, errors.New("it ended without a verdict")
+	case said.IsError:
+		return v, errors.New(said.problem())
+	}
+	var form struct{ Problems, Remarks *[]string }
+	if err := json.Unmarshal(said.Structured, &form); err != nil || form.Problems == nil || form.Remarks == nil {
+		return v, errors.New("its verdict does not have the form it was asked for")
+	}
+	return node.Verdict{Problems: *form.Problems, Remarks: *form.Remarks}, nil
+}
+
+// Check is node.Runner's.
+func (Runner) Check(job node.Job, command string) (*exec.Cmd, error) {
+	return wallFor(job, job.Repo).Command(job.Repo, command, job.Env)
+}
+
+// wallFor is the wall around the commands of a job. Claude Code opens the
+// checkout for writing by itself, and others need it among the writable folders.
+func wallFor(job node.Job, writable ...string) wall.Wall {
+	return wall.Around(append([]string{job.Repo}, job.MayRead...), append(writable, job.MayWrite...), job.Private)
+}
+
+// open is Claude Code inside its wall, with only these tools. It still needs a
+// session and a prompt.
+func (r Runner) open(job node.Job, tools []string) (*exec.Cmd, error) {
 	settings := filepath.Join(job.Folder, "claude.json")
 	check, err := webCheck()
 	if err != nil {
 		return nil, err
 	}
-	text, err := json.MarshalIndent(settingsFor(job, check), "", "  ")
+	text, err := json.MarshalIndent(settingsFor(job, tools, check), "", "  ")
 	if err != nil {
 		return nil, err
 	}
 	if err := os.WriteFile(settings, text, 0o600); err != nil {
-		return nil, err
-	}
-	session, known, err := sessionOf(job)
-	if err != nil {
 		return nil, err
 	}
 	args := []string{
@@ -78,16 +146,10 @@ func (r Runner) Command(job node.Job) (*exec.Cmd, error) {
 		// Both can name programs that run outside the sandbox, and an agent
 		// can change the project's.
 		"--setting-sources", "", "--strict-mcp-config",
-		"--tools", strings.Join(toolsFor(job), ","),
+		"--tools", strings.Join(tools, ","),
 	}
 	if r.Model != "" {
 		args = append(args, "--model", r.Model)
-	}
-	prompt := job.Task
-	if known {
-		args, prompt = append(args, "--resume", session), job.Update
-	} else {
-		args = append(args, "--session-id", session)
 	}
 	cmd := exec.Command(r.Program, args...)
 	cmd.Dir = job.Repo
@@ -104,17 +166,18 @@ func (r Runner) Command(job node.Job) (*exec.Cmd, error) {
 		// most.
 		"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1", "BASH_MAX_TIMEOUT_MS=600000",
 	)
-	cmd.Stdin = strings.NewReader(prompt)
 	return cmd, nil
 }
 
 func toolsFor(job node.Job) []string {
 	tools := []string{"Bash", "Read", "Edit", "Write", "Glob", "Grep", "Task", "TodoWrite"}
 	if job.ReadsWeb {
-		tools = append(tools, "WebSearch", "WebFetch")
+		tools = append(tools, web...)
 	}
 	return tools
 }
+
+var web = []string{"WebSearch", "WebFetch"}
 
 // registries are where packages come from. They are the only places outside
 // this machine that a command of the agent can reach. Go's is missing, because
@@ -129,16 +192,17 @@ var registries = []string{
 // settingsFor is the wall around the agent. Claude Code's own tools stay in the
 // checkout and the unit's temporary folder, and its shell runs in a sandbox of the operating system. If that
 // sandbox is missing, Claude Code does not start.
-func settingsFor(job node.Job, webCheck string) any {
+func settingsFor(job node.Job, tools []string, webCheck string) any {
 	type object = map[string]any
 	type list = []any
+	files := wallFor(job)
 	return object{
 		"includeCoAuthoredBy": false, // the commits are the user's
 		"permissions": object{
 			// What is not allowed below would need a person's yes. Nobody is
 			// there, so it is refused, unless the hook below says yes.
 			"defaultMode": "default",
-			"allow":       toolsFor(job),
+			"allow":       tools,
 			"deny":        []string{"Edit(/.git/**)", "Edit(/.claude/**)"},
 			// Where it writes a report before it hands it in.
 			"additionalDirectories":                []string{job.Temp},
@@ -165,9 +229,9 @@ func settingsFor(job node.Job, webCheck string) any {
 			"autoAllowBashIfSandboxed": true,
 			"network":                  object{"allowedDomains": slices.Concat(job.Reach, registries)},
 			"filesystem": object{
-				"denyRead":   private(job.Private),
-				"allowRead":  slices.Concat([]string{job.Repo}, job.MayRead, job.MayWrite, certificates()),
-				"allowWrite": job.MayWrite,
+				"denyRead":   files.Closed,
+				"allowRead":  files.Open,
+				"allowWrite": files.Writable, // and the checkout, without being told
 				"denyWrite":  shared(),
 			},
 		},
@@ -176,27 +240,6 @@ func settingsFor(job node.Job, webCheck string) any {
 
 // yes is how a hook answers when Claude Code asks for permission.
 const yes = `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}`
-
-// private are the folders on this machine that can hold something of a
-// person's: every home folder, what other programs put aside for a moment, the
-// data and settings of services such as a database, and other disks.
-//
-// They are the real ones and not links to them. When the link /tmp is closed,
-// Claude Code's shell cannot write the file in which it notes the folder it is
-// in, and then every command that went well looks like one that failed.
-func private(more []string) (folders []string) {
-	home, _ := os.UserHomeDir()
-	for _, folder := range append([]string{
-		home, "/Users", "/home", "/root", "/tmp", "/var/tmp", "/var/folders", "/Volumes", "/mnt", "/media", "/srv",
-		"/opt/homebrew/var", "/opt/homebrew/etc", "/usr/local/var", "/usr/local/etc", "/var/lib", "/var/log", "/var/backups",
-	}, more...) {
-		real, err := filepath.EvalSymlinks(folder)
-		if err == nil && !slices.Contains(folders, real) {
-			folders = append(folders, real)
-		}
-	}
-	return folders
-}
 
 // shared are the temporary folders that all Claude Code sessions of this user
 // have in common. Claude Code opens them for writing by itself. A file that an
@@ -207,18 +250,6 @@ func shared() []string {
 		tmp = "/tmp"
 	}
 	return []string{filepath.Join(tmp, "claude"), filepath.Join(tmp, fmt.Sprintf("claude-%d", os.Getuid()))}
-}
-
-// certificates are what programs need of the closed folders to check whom they
-// are talking to.
-func certificates() (paths []string) {
-	for _, pattern := range []string{"openssl*", "ca-certificates"} {
-		for _, etc := range []string{"/opt/homebrew/etc", "/usr/local/etc"} {
-			found, _ := filepath.Glob(filepath.Join(etc, pattern))
-			paths = append(paths, found...)
-		}
-	}
-	return paths
 }
 
 // sessionOf is the unit's session, and whether Claude Code has it already.
@@ -243,35 +274,51 @@ func sessionOf(job node.Job) (id string, known bool, err error) {
 	return string(text), len(found) > 0, err
 }
 
-// Problem is node.Runner's. Claude Code ends its output with a line that says
-// how it went. Without one, it has printed what went wrong as plain text.
+// Problem is node.Runner's.
 func (Runner) Problem(output []byte) string {
+	said, plain := result(output)
+	switch {
+	case said == nil:
+		return plain
+	case said.IsError:
+		return said.problem()
+	}
+	return ""
+}
+
+// line is one that Claude Code prints. The last says how it went.
+type line struct {
+	Type       string          `json:"type"`
+	Subtype    string          `json:"subtype"`
+	IsError    bool            `json:"is_error"`
+	Result     string          `json:"result"`
+	Structured json.RawMessage `json:"structured_output"`
+}
+
+func (l line) problem() string {
+	if l.Result == "" {
+		return l.Subtype
+	}
+	return l.Result
+}
+
+// result finds the line that says how it went. Without one, Claude Code has
+// printed what went wrong as plain text.
+func result(output []byte) (said *line, plain string) {
 	lines := bufio.NewScanner(bytes.NewReader(output))
 	lines.Buffer(nil, len(output)+1)
-	var plain string
 	for lines.Scan() {
-		var line struct {
-			Type    string `json:"type"`
-			Subtype string `json:"subtype"`
-			IsError bool   `json:"is_error"`
-			Result  string `json:"result"`
-		}
-		if json.Unmarshal(lines.Bytes(), &line) != nil {
+		var one line
+		if json.Unmarshal(lines.Bytes(), &one) != nil {
 			// A line of JSON that was cut off tells a person nothing.
 			if text := strings.TrimSpace(lines.Text()); text != "" && text[0] != '{' {
 				plain = text
 			}
 			continue
 		}
-		if line.Type == "result" {
-			if !line.IsError {
-				return ""
-			}
-			if line.Result == "" {
-				return line.Subtype
-			}
-			return line.Result
+		if one.Type == "result" {
+			return &one, ""
 		}
 	}
-	return plain
+	return nil, plain
 }
