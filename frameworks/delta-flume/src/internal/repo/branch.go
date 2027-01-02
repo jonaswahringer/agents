@@ -60,72 +60,92 @@ func Pack(ctx context.Context, checkout string) ([]byte, error) {
 	return os.ReadFile(file)
 }
 
-// Hand pushes a branch that Pack has packed to origin. It touches no other
-// branch. An agent may rewrite its own commits, but not drop someone else's,
-// and it may change nothing in the guarded folders.
-func (c *Clone) Hand(ctx context.Context, pack []byte, branch string, guarded []string) error {
+// Take brings a branch that Pack has packed into the clone, and returns its
+// newest commit. Nothing reaches origin yet, but it refuses what Push would.
+func (c *Clone) Take(ctx context.Context, pack []byte, branch string, guarded []string) (commit string, err error) {
+	if err := c.Fetch(ctx); err != nil {
+		return "", err
+	}
+	c.busy.Lock()
+	defer c.busy.Unlock()
+	mine := "refs/flume/taken/" + branch
+	if err := c.take(ctx, pack, branch, mine); err != nil {
+		return "", err
+	}
+	if commit, err = c.commit(ctx, mine); err != nil {
+		return "", err
+	}
+	_, err = c.check(ctx, branch, commit, guarded)
+	return commit, err
+}
+
+// Push brings a commit that Take has returned to its branch on origin. It
+// touches no other branch. An agent may rewrite its own commits, but not drop
+// someone else's, and it may change nothing in the guarded folders. Origin can
+// have changed since Take, so all of this is checked again.
+func (c *Clone) Push(ctx context.Context, branch, commit string, guarded []string) error {
 	if err := c.Fetch(ctx); err != nil {
 		return err
 	}
 	c.busy.Lock()
 	defer c.busy.Unlock()
+	there, err := c.check(ctx, branch, commit, guarded)
+	if err != nil {
+		return err
+	}
+	// It is noted first, so a push that is cut off is not taken for someone
+	// else's afterwards.
+	if _, err := c.git(ctx, "update-ref", "refs/flume/sent/"+branch+"/"+commit, commit); err != nil {
+		return err
+	}
+	if there == commit {
+		return nil
+	}
+	_, err = c.git(ctx, "push", "--quiet", "--no-verify", "--force-with-lease="+branch+":"+there,
+		"origin", commit+":refs/heads/"+branch)
+	return err
+}
+
+// check says whether a commit may become the branch on origin, and which one is
+// there now, or "" when there is none.
+func (c *Clone) check(ctx context.Context, branch, commit string, guarded []string) (there string, err error) {
+	if n, err := c.git(ctx, "rev-list", "--count", DefaultBranch+".."+commit); err != nil {
+		return "", err
+	} else if n == "0" {
+		return "", ErrNothingNew
+	}
+	if len(guarded) > 0 {
+		// The two are compared as they are now. What the branch started from
+		// says nothing, because the agent can start from any old commit.
+		changed, err := c.git(ctx, append([]string{"diff", "--name-only", "--no-renames", DefaultBranch, commit, "--"}, guarded...)...)
+		if err != nil {
+			return "", err
+		}
+		if changed != "" {
+			first, _, _ := strings.Cut(changed, "\n")
+			return "", fmt.Errorf("%w: %s", ErrGuarded, first)
+		}
+	}
 	var (
-		mine   = "refs/flume/taken/" + branch
-		theirs = "refs/remotes/origin/" + branch
 		// sent has every commit that was pushed from here.
 		sent = "refs/flume/sent/" + branch + "/"
 		// kept is the newest commit there that did not come from here.
 		kept = "refs/flume/kept/" + branch
 	)
-	if err := c.take(ctx, pack, branch, mine); err != nil {
-		return err
-	}
-	commit, err := c.commit(ctx, mine)
-	if err != nil {
-		return err
-	}
-	if n, err := c.git(ctx, "rev-list", "--count", DefaultBranch+".."+mine); err != nil {
-		return err
-	} else if n == "0" {
-		return ErrNothingNew
-	}
-	if len(guarded) > 0 {
-		// The two are compared as they are now. What the branch started from
-		// says nothing, because the agent can start from any old commit.
-		changed, err := c.git(ctx, append([]string{"diff", "--name-only", "--no-renames", DefaultBranch, mine, "--"}, guarded...)...)
-		if err != nil {
-			return err
-		}
-		if changed != "" {
-			first, _, _ := strings.Cut(changed, "\n")
-			return fmt.Errorf("%w: %s", ErrGuarded, first)
-		}
-	}
-	there, _ := c.commit(ctx, theirs) // none when the branch is not there yet
+	there, _ = c.commit(ctx, "refs/remotes/origin/"+branch)
 	if there != "" {
 		if ours, _ := c.commit(ctx, sent+there); ours == "" {
 			if _, err := c.git(ctx, "update-ref", kept, there); err != nil {
-				return err
+				return "", err
 			}
 		}
 	}
 	if others, _ := c.commit(ctx, kept); others != "" {
-		if _, err := c.git(ctx, "merge-base", "--is-ancestor", others, mine); err != nil {
-			return fmt.Errorf("%w, and its commit %s is missing in yours. If you have rebased, undo that first; git reflog says where your branch was. Then run: git fetch origin && git merge origin/%s", ErrOthers, others[:10], branch)
+		if _, err := c.git(ctx, "merge-base", "--is-ancestor", others, commit); err != nil {
+			return "", fmt.Errorf("%w, and its commit %s is missing in yours. If you have rebased, undo that first; git reflog says where your branch was. Then run: git fetch origin && git merge origin/%s", ErrOthers, others[:10], branch)
 		}
 	}
-	// It is noted first, so a push that is cut off is not taken for someone
-	// else's afterwards.
-	if _, err := c.git(ctx, "update-ref", sent+commit, commit); err != nil {
-		return err
-	}
-	if there != commit {
-		if _, err := c.git(ctx, "push", "--quiet", "--no-verify", "--force-with-lease="+branch+":"+there,
-			"origin", mine+":refs/heads/"+branch); err != nil {
-			return err
-		}
-	}
-	return nil
+	return there, nil
 }
 
 // packStart is how a pack begins. Git takes a file that begins in another way

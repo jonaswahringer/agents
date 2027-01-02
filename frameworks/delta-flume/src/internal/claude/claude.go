@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jonaswahringer/delta-flume/src/internal/node"
+	"github.com/jonaswahringer/delta-flume/src/internal/wall"
 )
 
 // Runner starts Claude Code with the login it has on this machine.
@@ -55,20 +56,37 @@ func Find(ctx context.Context) (Runner, error) {
 
 // Command is node.Runner's.
 func (r Runner) Command(job node.Job) (*exec.Cmd, error) {
+	session, known, err := sessionOf(job)
+	if err != nil {
+		return nil, err
+	}
+	cmd, err := r.open(job, toolsFor(job))
+	if err != nil {
+		return nil, err
+	}
+	if known {
+		cmd.Args = append(cmd.Args, "--resume", session)
+		cmd.Stdin = strings.NewReader(job.Update)
+	} else {
+		cmd.Args = append(cmd.Args, "--session-id", session)
+		cmd.Stdin = strings.NewReader(job.Task)
+	}
+	return cmd, nil
+}
+
+// open is Claude Code inside its wall, with only these tools. It still needs a
+// session and a prompt.
+func (r Runner) open(job node.Job, tools []string) (*exec.Cmd, error) {
 	settings := filepath.Join(job.Folder, "claude.json")
 	check, err := webCheck()
 	if err != nil {
 		return nil, err
 	}
-	text, err := json.MarshalIndent(settingsFor(job, check), "", "  ")
+	text, err := json.MarshalIndent(settingsFor(job, tools, check), "", "  ")
 	if err != nil {
 		return nil, err
 	}
 	if err := os.WriteFile(settings, text, 0o600); err != nil {
-		return nil, err
-	}
-	session, known, err := sessionOf(job)
-	if err != nil {
 		return nil, err
 	}
 	args := []string{
@@ -78,16 +96,10 @@ func (r Runner) Command(job node.Job) (*exec.Cmd, error) {
 		// Both can name programs that run outside the sandbox, and an agent
 		// can change the project's.
 		"--setting-sources", "", "--strict-mcp-config",
-		"--tools", strings.Join(toolsFor(job), ","),
+		"--tools", strings.Join(tools, ","),
 	}
 	if r.Model != "" {
 		args = append(args, "--model", r.Model)
-	}
-	prompt := job.Task
-	if known {
-		args, prompt = append(args, "--resume", session), job.Update
-	} else {
-		args = append(args, "--session-id", session)
 	}
 	cmd := exec.Command(r.Program, args...)
 	cmd.Dir = job.Repo
@@ -104,7 +116,6 @@ func (r Runner) Command(job node.Job) (*exec.Cmd, error) {
 		// most.
 		"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1", "BASH_MAX_TIMEOUT_MS=600000",
 	)
-	cmd.Stdin = strings.NewReader(prompt)
 	return cmd, nil
 }
 
@@ -129,16 +140,17 @@ var registries = []string{
 // settingsFor is the wall around the agent. Claude Code's own tools stay in the
 // checkout and the unit's temporary folder, and its shell runs in a sandbox of the operating system. If that
 // sandbox is missing, Claude Code does not start.
-func settingsFor(job node.Job, webCheck string) any {
+func settingsFor(job node.Job, tools []string, webCheck string) any {
 	type object = map[string]any
 	type list = []any
+	files := wall.Around(append([]string{job.Repo}, job.MayRead...), job.MayWrite, job.Private)
 	return object{
 		"includeCoAuthoredBy": false, // the commits are the user's
 		"permissions": object{
 			// What is not allowed below would need a person's yes. Nobody is
 			// there, so it is refused, unless the hook below says yes.
 			"defaultMode": "default",
-			"allow":       toolsFor(job),
+			"allow":       tools,
 			"deny":        []string{"Edit(/.git/**)", "Edit(/.claude/**)"},
 			// Where it writes a report before it hands it in.
 			"additionalDirectories":                []string{job.Temp},
@@ -165,9 +177,9 @@ func settingsFor(job node.Job, webCheck string) any {
 			"autoAllowBashIfSandboxed": true,
 			"network":                  object{"allowedDomains": slices.Concat(job.Reach, registries)},
 			"filesystem": object{
-				"denyRead":   private(job.Private),
-				"allowRead":  slices.Concat([]string{job.Repo}, job.MayRead, job.MayWrite, certificates()),
-				"allowWrite": job.MayWrite,
+				"denyRead":   files.Closed,
+				"allowRead":  files.Open,
+				"allowWrite": files.Writable, // and the checkout, without being told
 				"denyWrite":  shared(),
 			},
 		},
@@ -176,27 +188,6 @@ func settingsFor(job node.Job, webCheck string) any {
 
 // yes is how a hook answers when Claude Code asks for permission.
 const yes = `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}`
-
-// private are the folders on this machine that can hold something of a
-// person's: every home folder, what other programs put aside for a moment, the
-// data and settings of services such as a database, and other disks.
-//
-// They are the real ones and not links to them. When the link /tmp is closed,
-// Claude Code's shell cannot write the file in which it notes the folder it is
-// in, and then every command that went well looks like one that failed.
-func private(more []string) (folders []string) {
-	home, _ := os.UserHomeDir()
-	for _, folder := range append([]string{
-		home, "/Users", "/home", "/root", "/tmp", "/var/tmp", "/var/folders", "/Volumes", "/mnt", "/media", "/srv",
-		"/opt/homebrew/var", "/opt/homebrew/etc", "/usr/local/var", "/usr/local/etc", "/var/lib", "/var/log", "/var/backups",
-	}, more...) {
-		real, err := filepath.EvalSymlinks(folder)
-		if err == nil && !slices.Contains(folders, real) {
-			folders = append(folders, real)
-		}
-	}
-	return folders
-}
 
 // shared are the temporary folders that all Claude Code sessions of this user
 // have in common. Claude Code opens them for writing by itself. A file that an
@@ -207,18 +198,6 @@ func shared() []string {
 		tmp = "/tmp"
 	}
 	return []string{filepath.Join(tmp, "claude"), filepath.Join(tmp, fmt.Sprintf("claude-%d", os.Getuid()))}
-}
-
-// certificates are what programs need of the closed folders to check whom they
-// are talking to.
-func certificates() (paths []string) {
-	for _, pattern := range []string{"openssl*", "ca-certificates"} {
-		for _, etc := range []string{"/opt/homebrew/etc", "/usr/local/etc"} {
-			found, _ := filepath.Glob(filepath.Join(etc, pattern))
-			paths = append(paths, found...)
-		}
-	}
-	return paths
 }
 
 // sessionOf is the unit's session, and whether Claude Code has it already.
